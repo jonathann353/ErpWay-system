@@ -131,5 +131,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_REDIRECT_URL = '/aluno/'
 LOGOUT_URL = 'accounts/login/'
 
+MERCADO_PAGO_ACCESS_TOKEN = '***REMOVIDO***'
 SUPABASE_URL = "https://pgdldfqzqgxowqedrldh.supabase.co"
 SUPABASE_KEY = "***REMOVIDO***"
+
