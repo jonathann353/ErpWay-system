@@ -8,7 +8,7 @@ import io
 import matplotlib.pyplot as plt
 from django.http import HttpResponse
 from django.template.loader import render_to_string
-from weasyprint import HTML
+# from weasyprint import HTML
 from dateutil import parser
 from django.conf import settings
 from datetime import datetime
@@ -28,10 +28,7 @@ from datetime import datetime
 
 
 sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
-url = "https://pgdldfqzqgxowqedrldh.supabase.co"
-key = "***REMOVIDO***"
-supabase: Client = create_client(url, key)
-
+supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
 
 logger = logging.getLogger(__name__)
 
@@ -972,10 +969,10 @@ def gerar_relatorio_pdf(request, cod_aluno):
             "grafico_imc": grafico_imc,
         })
 
-        # Gera PDF com WeasyPrint (tudo em memória)
-        pdf_file = HTML(string=html_string).write_pdf()
-        response = HttpResponse(pdf_file, content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="relatorio_aluno_{cod_aluno}.pdf"'
+        # # Gera PDF com WeasyPrint (tudo em memória)
+        # pdf_file = HTML(string=html_string).write_pdf()
+        # response = HttpResponse(pdf_file, content_type='application/pdf')
+        # response['Content-Disposition'] = f'inline; filename="relatorio_aluno_{cod_aluno}.pdf"'
         return response
 
     except Exception as e:
