@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from django.shortcuts import redirect
 
 class SimpleUserMiddleware:
     def __init__(self, get_response):
@@ -9,11 +10,11 @@ class SimpleUserMiddleware:
         username = request.session.get('username')
 
         if user_id and username:
-            # Cria um objeto simples para simular o user do Django
             request.user = SimpleNamespace(id=user_id, username=username, is_authenticated=True)
         else:
-            # usuário anônimo
             request.user = SimpleNamespace(is_authenticated=False)
+            if request.path != '/' and not request.path.startswith(('/register/', '/webhook/', '/static/', '/favicon.ico')):
+                return redirect('login')
 
         response = self.get_response(request)
         return response
