@@ -14,6 +14,7 @@ from django.conf import settings
 from datetime import datetime
 from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest, JsonResponse
+from django.http import HttpResponseForbidden
 import requests
 from types import SimpleNamespace
 import hashlib
@@ -51,7 +52,7 @@ def pode_ver_instrutor(request, cod_instrutor):
 def Aluno(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     try:
         # Requisição GET para a API externa que lista os alunos
@@ -74,7 +75,7 @@ def Aluno(request):
 def editar_aluno(request, cod_aluno):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method == "POST":
         dados = {
@@ -101,7 +102,7 @@ def perfil(request, cod_aluno):
     ano = datetime.now().year
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     # 🔍 Buscar dados do aluno
     try:
@@ -345,7 +346,7 @@ def perfil(request, cod_aluno):
 def listar_treinos_do_aluno(request, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method != "GET":
         return JsonResponse({"message": "Método não permitido."}, status=405)
@@ -364,7 +365,7 @@ def listar_treinos_do_aluno(request, cod_aluno):
 def atualizar_status(request, cod_exercicio, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method == 'POST':
         status = request.POST.get('status') == 'on'  # Checkbox retorna 'on' se estiver marcado
@@ -395,7 +396,7 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
 def cadastrar_aluno(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method == 'POST':
         aluno = {
@@ -451,7 +452,7 @@ def dashboard(request):
     mapa_instrutores = {}
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     # --- Consulta de alunos ---
     try:
@@ -536,7 +537,7 @@ def dashboard(request):
 def buscar_global(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     q = request.GET.get('q', '')
     resultados = Aluno.objects.filter(
@@ -547,7 +548,7 @@ def buscar_global(request):
 def filtrar_alunos(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     status = request.GET.get('status')
     
@@ -649,7 +650,7 @@ def dashboard_instrutor(request, cod_instrutor):
     dia = datetime.today().strftime('%d/%m/%Y')
 
     if not pode_ver_instrutor(request, cod_instrutor):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     # Primeiro busca os dados dos alunos do instrutor
     try:
@@ -782,7 +783,7 @@ def dashboard_instrutor(request, cod_instrutor):
 def salvar_avaliacao(request, cod_instrutor):
 
     if not pode_ver_instrutor(request, cod_instrutor):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method == 'POST':
         try:
@@ -827,7 +828,7 @@ def salvar_avaliacao(request, cod_instrutor):
 def listar_avaliacoes(request, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
         response = requests.get(url, timeout=10)
@@ -882,7 +883,7 @@ def listar_avaliacoes(request, cod_aluno):
 def adicionar_treino(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
@@ -943,7 +944,7 @@ def adicionar_treino(request):
 def adicionar_exercicios_ao_treino(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
@@ -989,7 +990,7 @@ def adicionar_exercicios_ao_treino(request):
 def gerar_relatorio_pdf(request, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     try:
         cod_instrutor = request.GET.get("cod_instrutor")
@@ -1088,7 +1089,7 @@ def register_view(request):
 def listar_instrutores(request):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     try:
         response = requests.get('https://api-flask-academia.onrender.com/listar/instrutor')
@@ -1125,7 +1126,7 @@ def listar_instrutores(request):
 def criar_pagamento_pix(request, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     if request.method == 'POST':
         nome = request.POST.get('nome')
@@ -1218,7 +1219,7 @@ def listar_pagamentos(request, cod_aluno):
     pagamentos = pagamentos_resp.data or []
 
     if not pode_ver_aluno(request, cod_aluno):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     # Converter strings de criado_em para datetime
     for pag in pagamentos:
@@ -1237,7 +1238,7 @@ def listar_pagamentos(request, cod_aluno):
 def atualizar_status_pagamento(request, payment_id):
 
     if not so_equipe(request):
-        return redirect('login')
+        return render(request, '403.html', status=403)
 
     try:
         pagamento = sdk.payment().get(payment_id)
