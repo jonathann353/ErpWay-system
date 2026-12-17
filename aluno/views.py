@@ -611,6 +611,7 @@ def login_view(request):
                         request.session['cod_aluno'] = cod_aluno
                         return redirect('perfil', cod_aluno=cod_aluno)
 
+                    request.session.flush()
                     messages.error(request, "Usuário autenticado, mas não vinculado como aluno ou instrutor.")
                     return redirect('login')
 
@@ -1078,7 +1079,7 @@ def register_view(request):
 
             if response.status_code == 201:
                 messages.success(request, "Registro realizado com sucesso! Faça login.")
-                return redirect("accounts/login")
+                return redirect("login")
             else:
                 messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
         except requests.exceptions.RequestException:
