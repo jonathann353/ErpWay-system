@@ -32,8 +32,27 @@ supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET
 
 logger = logging.getLogger(__name__)
 
+def pode_ver_aluno(request, cod_aluno):
+    papel = request.session.get('papel')
+    if papel in ('admin', 'instrutor'):
+        return True
+    return papel == 'aluno' and request.session.get('cod_aluno') == cod_aluno
+
+def so_equipe(request):
+    return request.session.get('papel') in ('admin', 'instrutor')
+
+def pode_ver_instrutor(request, cod_instrutor):
+    papel = request.session.get('papel')
+    if papel == 'admin':
+        return True
+    return papel == 'instrutor' and request.session.get('cod_instrutor') == cod_instrutor
+
 @login_required_custom
 def Aluno(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     try:
         # Requisição GET para a API externa que lista os alunos
         response = requests.get('https://api-flask-academia.onrender.com/listar/aluno')
@@ -53,8 +72,11 @@ def Aluno(request):
     return render(request, 'aluno/aluno.html', {'alunos': alunos})
 
 def editar_aluno(request, cod_aluno):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     if request.method == "POST":
-        cod_aluno = request.POST.get("cod_aluno")
         dados = {
             "nome": request.POST.get("nome"),
             "cpf": request.POST.get("cpf"),
@@ -77,6 +99,9 @@ def perfil(request, cod_aluno):
     dia = datetime.now()
     data_formatada = dia.strftime('%d/%m/%Y')
     ano = datetime.now().year
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
 
     # 🔍 Buscar dados do aluno
     try:
@@ -318,6 +343,10 @@ def perfil(request, cod_aluno):
 
 @csrf_exempt
 def listar_treinos_do_aluno(request, cod_aluno):
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
+
     if request.method != "GET":
         return JsonResponse({"message": "Método não permitido."}, status=405)
 
@@ -333,6 +362,10 @@ def listar_treinos_do_aluno(request, cod_aluno):
 
     
 def atualizar_status(request, cod_exercicio, cod_aluno):
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
+
     if request.method == 'POST':
         status = request.POST.get('status') == 'on'  # Checkbox retorna 'on' se estiver marcado
 
@@ -360,6 +393,10 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
 
 @csrf_exempt
 def cadastrar_aluno(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     if request.method == 'POST':
         aluno = {
             'nome': request.POST.get('nome'),
@@ -412,6 +449,9 @@ def graficos(request):
 def dashboard(request):
     alunos = []
     mapa_instrutores = {}
+
+    if not so_equipe(request):
+        return redirect('login')
 
     # --- Consulta de alunos ---
     try:
@@ -494,6 +534,10 @@ def dashboard(request):
     })
     
 def buscar_global(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     q = request.GET.get('q', '')
     resultados = Aluno.objects.filter(
         q(nome__icontains=q) | q(cpf__icontains=q) | q(email__icontains=q)
@@ -501,6 +545,10 @@ def buscar_global(request):
     return render(request, 'resultados_busca.html', {'resultados': resultados})
 
 def filtrar_alunos(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     status = request.GET.get('status')
     
 
@@ -539,6 +587,7 @@ def login_view(request):
 
                     # Verifica se é superusuário
                     if user.get('is_superuser', False):
+                        request.session['papel'] = 'admin'
                         return redirect('dashboard')
 
                     # Verifica se é instrutor
@@ -547,14 +596,18 @@ def login_view(request):
 
                     if instrutor_data:
                         cod_instrutor = instrutor_data[0]['cod_instrutor']
+                        request.session['papel'] = 'instrutor'
+                        request.session['cod_instrutor'] = cod_instrutor
                         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
-
+                    
                     # Verifica se é aluno
                     aluno_response = supabase.table("aluno").select("cod_aluno").eq("ID_auth", user['id']).execute()
                     aluno_data = aluno_response.data
 
                     if aluno_data:
                         cod_aluno = aluno_data[0]['cod_aluno']
+                        request.session['papel'] = 'aluno'
+                        request.session['cod_aluno'] = cod_aluno
                         return redirect('perfil', cod_aluno=cod_aluno)
 
                     messages.error(request, "Usuário autenticado, mas não vinculado como aluno ou instrutor.")
@@ -594,6 +647,9 @@ def obter_nome_instrutor(data):
 
 def dashboard_instrutor(request, cod_instrutor):
     dia = datetime.today().strftime('%d/%m/%Y')
+
+    if not pode_ver_instrutor(request, cod_instrutor):
+        return redirect('login')
 
     # Primeiro busca os dados dos alunos do instrutor
     try:
@@ -724,6 +780,10 @@ def dashboard_instrutor(request, cod_instrutor):
 
 @csrf_exempt
 def salvar_avaliacao(request, cod_instrutor):
+
+    if not pode_ver_instrutor(request, cod_instrutor):
+        return redirect('login')
+
     if request.method == 'POST':
         try:
             cod_aluno = request.POST.get('cod_aluno')
@@ -765,6 +825,9 @@ def salvar_avaliacao(request, cod_instrutor):
     return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
 def listar_avaliacoes(request, cod_aluno):
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
         response = requests.get(url, timeout=10)
@@ -817,6 +880,10 @@ def listar_avaliacoes(request, cod_aluno):
 
 @csrf_exempt
 def adicionar_treino(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
 
@@ -871,8 +938,13 @@ def adicionar_treino(request):
         return JsonResponse({"message": "Dados inválidos no corpo da requisição."}, status=400)
     except Exception as e:
         return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
+
 @csrf_exempt
 def adicionar_exercicios_ao_treino(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
 
@@ -915,6 +987,10 @@ def adicionar_exercicios_ao_treino(request):
         return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
 
 def gerar_relatorio_pdf(request, cod_aluno):
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
+
     try:
         cod_instrutor = request.GET.get("cod_instrutor")
         if not cod_instrutor:
@@ -1010,6 +1086,10 @@ def register_view(request):
     return render(request, "accounts/register.html")
 
 def listar_instrutores(request):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     try:
         response = requests.get('https://api-flask-academia.onrender.com/listar/instrutor')
 
@@ -1043,6 +1123,10 @@ def listar_instrutores(request):
 })
     
 def criar_pagamento_pix(request, cod_aluno):
+
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
+
     if request.method == 'POST':
         nome = request.POST.get('nome')
         email = request.POST.get('email')
@@ -1133,6 +1217,9 @@ def listar_pagamentos(request, cod_aluno):
     pagamentos_resp = supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).execute()
     pagamentos = pagamentos_resp.data or []
 
+    if not pode_ver_aluno(request, cod_aluno):
+        return redirect('login')
+
     # Converter strings de criado_em para datetime
     for pag in pagamentos:
         if 'criado_em' in pag and pag['criado_em']:
@@ -1148,6 +1235,10 @@ def listar_pagamentos(request, cod_aluno):
     })
     
 def atualizar_status_pagamento(request, payment_id):
+
+    if not so_equipe(request):
+        return redirect('login')
+
     try:
         pagamento = sdk.payment().get(payment_id)
         status = pagamento["response"]["status"]
