@@ -366,7 +366,7 @@ def perfil(request, cod_aluno):
 
     return render(request, 'aluno/perfil.html', contexto)
 
-@csrf_exempt
+
 def listar_treinos_do_aluno(request, cod_aluno):
 
     if not pode_ver_aluno(request, cod_aluno):
@@ -416,7 +416,7 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
     return render(request, 'aluno/perfil.html', {'cod_exercicio': cod_exercicio, 'cod_aluno': cod_aluno})
 
 
-@csrf_exempt
+
 def cadastrar_aluno(request):
 
     if not so_equipe(request):
@@ -425,7 +425,8 @@ def cadastrar_aluno(request):
     if request.method == 'POST':
         aluno = {
             'nome': request.POST.get('nome'),
-            'cpf': request.POST.get('cpf'),
+            'sobrenome': request.POST.get('sobrenome', ''),
+            'documento': request.POST.get('cpf'),
             'email': request.POST.get('email'),
             'telefone': request.POST.get('telefone'),
             'Cod_instrutor': request.POST.get('Cod_instrutor'),
@@ -440,7 +441,7 @@ def cadastrar_aluno(request):
             if response.status_code == 201:
                 messages.success(request, 'Aluno cadastrado com sucesso!')
             else:
-                messages.error(request, f'Erro ao cadastrar aluno: {response.json().get("message", "Erro desconhecido")}')
+                messages.error(request, f'Erro ao cadastrar aluno: {response.json().get("erro", "Erro desconhecido")}')
         except requests.exceptions.RequestException as e:
             messages.error(request, f'Erro ao conectar com a API: {str(e)}')
 
@@ -804,7 +805,7 @@ def dashboard_instrutor(request, cod_instrutor):
 
 
 
-@csrf_exempt
+
 def salvar_avaliacao(request, cod_instrutor):
 
     if not pode_ver_instrutor(request, cod_instrutor):
@@ -904,7 +905,7 @@ def listar_avaliacoes(request, cod_aluno):
     # ✅ Corrigido — envia apenas o código do aluno
     return redirect('perfil', cod_aluno=cod_aluno)
 
-@csrf_exempt
+
 def adicionar_treino(request):
 
     if not so_equipe(request):
@@ -965,7 +966,7 @@ def adicionar_treino(request):
     except Exception as e:
         return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
 
-@csrf_exempt
+
 def adicionar_exercicios_ao_treino(request):
 
     if not so_equipe(request):
@@ -992,7 +993,8 @@ def adicionar_exercicios_ao_treino(request):
                 "exercicio": ex["exercicio"],
                 "serie": int(ex["serie"]),
                 "repeticao": int(ex["repeticao"]),
-                "intervalo": ex["intervalo"]
+                "intervalo": ex["intervalo"],
+                "carga": float(ex.get("carga") or 0),
             }
 
             response = requests.post(f"{BASE_URL}/criar/exercicio/treino", json=payload)
@@ -1227,7 +1229,7 @@ def criar_pagamento_pix(request, cod_aluno):
 
     return redirect('perfil', cod_aluno=cod_aluno)
 
-@csrf_exempt
+
 def webhook_mercadopago(request):
     if request.method == 'POST':
         try:
