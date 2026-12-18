@@ -52,7 +52,7 @@ async function verificarStatusPagamento() {
     if (response.ok) {
       const texto = await response.text();
       if (texto.includes("approved")) {
-        window.location.href = "{% url 'pagamento_sucesso' %}";
+        window.location.href = "{% url 'perfil' cod_aluno=cod_aluno %}";
       }
     }
   } catch (err) {

@@ -2,6 +2,8 @@ import uuid
 import random
 import logging
 import mercadopago
+import hashlib
+import hmac
 import json
 import base64
 import io
@@ -17,7 +19,6 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.http import HttpResponseForbidden
 import requests
 from types import SimpleNamespace
-import hashlib
 from pyexpat.errors import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -47,6 +48,29 @@ def pode_ver_instrutor(request, cod_instrutor):
     if papel == 'admin':
         return True
     return papel == 'instrutor' and request.session.get('cod_instrutor') == cod_instrutor
+
+def assinatura_webhook_valida(request, payment_id):
+    segredo = settings.MERCADO_PAGO_WEBHOOK_SECRET
+    if not segredo:
+        return False
+
+    x_signature = request.headers.get('x-signature', '')
+    x_request_id = request.headers.get('x-request-id', '')
+
+    partes = dict(
+        item.split('=', 1) for item in x_signature.split(',') if '=' in item
+    )
+    ts = partes.get('ts')
+    v1 = partes.get('v1')
+    if not ts or not v1:
+        return False
+
+    manifest = f"id:{payment_id};request-id:{x_request_id};ts:{ts};"
+    esperado = hmac.new(
+        segredo.encode(), manifest.encode(), hashlib.sha256
+    ).hexdigest()
+
+    return hmac.compare_digest(esperado, v1)
 
 @login_required_custom
 def Aluno(request):
@@ -1134,8 +1158,21 @@ def criar_pagamento_pix(request, cod_aluno):
         email = request.POST.get('email')
         documento_tipo = request.POST.get('identificationType')
         documento_numero = request.POST.get('identificationNumber')
-        valor = float(request.POST.get('valor'))
+        aluno_resp = supabase.table('aluno').select('Cod_plano').eq('cod_aluno', cod_aluno).single().execute()
+        cod_plano = aluno_resp.data.get('Cod_plano') if aluno_resp.data else None
 
+        if not cod_plano:
+            messages.error(request, 'Aluno sem plano definido. Fale com a academia.')
+            return redirect('perfil', cod_aluno=cod_aluno)
+
+        plano_resp = supabase.table('planos').select('valor_mensal').eq('id', cod_plano).single().execute()
+        valor = plano_resp.data.get('valor_mensal') if plano_resp.data else None
+
+        if not valor or float(valor) <= 0:
+            messages.error(request, 'Valor do plano não definido. Fale com a academia.')
+            return redirect('perfil', cod_aluno=cod_aluno)
+
+        valor = round(float(valor), 2)
         pagamento_data = {
     "transaction_amount": valor,
     "description": "Mensalidade Academia",
@@ -1195,7 +1232,13 @@ def webhook_mercadopago(request):
     if request.method == 'POST':
         try:
             data = json.loads(request.body)
-            payment_id = str(data.get('data', {}).get('id'))
+            payment_id = data.get('data', {}).get('id')
+            if not payment_id:
+                return JsonResponse({"error": "ID do pagamento ausente"}, status=400)
+            payment_id = str(payment_id)
+
+            if not assinatura_webhook_valida(request, payment_id):
+                return JsonResponse({"error": "Assinatura inválida"}, status=401)
 
             if not payment_id:
                 return JsonResponse({"error": "ID do pagamento ausente"}, status=400)
@@ -1256,8 +1299,8 @@ def atualizar_status_pagamento(request, payment_id):
 def consultar_planos_supabase():
     url = "https://pgdldfqzqgxowqedrldh.supabase.co/rest/v1/planos"
     headers = {
-        "apikey": settings.SUPABASE_KEY,
-        "Authorization": f"Bearer {settings.SUPABASE_KEY}",
+        "apikey": settings.SUPABASE_SECRET_KEY,
+        "Authorization": f"Bearer {settings.SUPABASE_SECRET_KEY}",
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
