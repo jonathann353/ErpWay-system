@@ -1,16 +1,12 @@
 {% load static %}
 {% load extras %}
-
 <!DOCTYPE html>
 <html lang="pt-br">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel do Instrutor | ERP Way</title>
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -22,164 +18,479 @@
       }
     }
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
 </head>
+<body>
+<div class="erp-shell">
 
-<body class="erp-app  min-h-screen flex flex-col">
-  <header class="bg-gray-800 text-white shadow-lg sticky top-0 z-10">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-      <div class="flex justify-between items-center">
-
-        <!-- Logo -->
-        <div class="flex items-center space-x-3">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-400" fill="none" viewBox="0 0 24 24"
-            stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-          </svg>
-          <h1 class="text-xl md:text-2xl font-bold">ERP Way - Instrutor</h1>
-        </div>
-
-        <!-- Botão Hamburger Mobile -->
-        <button id="menuBtn" class="md:hidden focus:outline-none" aria-label="Abrir menu">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-
-        <!-- Ações Desktop -->
-        <div class="hidden md:flex items-center space-x-4">
-
-          <!-- Dropdown de Alertas -->
-          <div class="relative">
-            <button id="btnAlertas"
-              class="relative p-2 erp-card rounded-full shadow hover: focus:outline-none">
-              <svg class="w-6 h-6 text-gray-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0a3 3 0 11-6 0h6z">
-                </path>
-              </svg>
-              <span class="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold px-1.5 py-0.5 rounded-full">
-                2
-              </span>
-            </button>
-
-            <div id="dropdownAlertas"
-              class="hidden absolute right-0 mt-2 w-80 erp-card-lg border border-gray-200 z-50">
-              <div class="p-4">
-                <h3 class="text-sm font-medium text-gray-700 mb-2">Alertas</h3>
-                <div class="space-y-4">
-                  <div class="p-3 bg-red-50 rounded-lg">
-                    <h4 class="font-medium text-red-800">Avaliação vencida</h4>
-                    <p class="text-sm text-red-600">João Silva está com avaliação física atrasada</p>
-                    <p class="text-xs text-red-500 mt-1">Venceu há 5 dias</p>
-                  </div>
-                  <div class="p-3 bg-yellow-50 rounded-lg">
-                    <h4 class="font-medium text-yellow-800">Treino expirando</h4>
-                    <p class="text-sm text-yellow-600">Treino de Maria Souza termina amanhã</p>
-                    <p class="text-xs text-yellow-500 mt-1">Criado em 15/05/2023</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Dropdown de Perfil -->
-          <div class="relative">
-            <button onclick="toggleDropdown()"
-              class="flex items-center gap-2 hover:bg-gray-700 px-3 py-2 rounded-full transition">
-              <span class="text-xl md:text-2xl font-bold uppercase text-white">
-                {{ instrutor_nome }}
-              </span>
-              <svg id="gearIcon" class="w-5 h-5 text-white transition-transform" fill="none" stroke="currentColor"
-                viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M11.049 2.927c.3-.921 1.603-.921 1.902 0a1.724 1.724 0 002.592 1.01c.829-.524 1.905.252 1.633 1.149a1.724 1.724 0 001.48 2.362c.958 0 1.45 1.151.747 1.809a1.724 1.724 0 000 2.52c.703.658.211 1.809-.747 1.809a1.724 1.724 0 00-1.48 2.362c.272.897-.804 1.673-1.633 1.149a1.724 1.724 0 00-2.592 1.01c-.3.921-1.603.921-1.902 0a1.724 1.724 0 00-2.592-1.01c-.829.524-1.905-.252-1.633-1.149a1.724 1.724 0 00-1.48-2.362c-.958 0-1.45-1.151-.747-1.809a1.724 1.724 0 000-2.52c-.703-.658-.211-1.809.747-1.809.672 0 1.265-.42 1.48-1.01.272-.897.804-1.673 1.633-1.149a1.724 1.724 0 002.592-1.01zM12 15a3 3 0 100-6 3 3 0 000 6z" />
-              </svg>
-            </button>
-
-            <div id="dropdownProfile"
-              class="hidden absolute right-0 mt-2 w-80 erp-card border border-gray-200 rounded-xl shadow-2xl z-50">
-              <div class="flex flex-col items-center p-5">
-                <h3 class="text-xl font-semibold uppercase text-gray-900">
-                  {{ instrutor_nome }}
-                </h3>
-                <p class="text-gray-500 text-sm">Bem-vindo ao painel do Instrutor</p>
-
-                <div class="w-full mt-5 space-y-3 text-sm">
-                  <div class="flex justify-between">
-                    <span class="text-gray-500">✔️ Função:</span>
-                    <span class="font-medium text-gray-700">Instrutor</span>
-                  </div>
-                </div>
-
-                <button onclick="openModal('editProfileModal')"
-                  class="bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium mt-6 w-full transition">
-                  Editar Perfil
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Botão Sair -->
-          <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}
-            <button type="submit"
-              class="flex items-center gap-2 bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-1 text-white px-5 py-2 rounded-md text-sm font-semibold transition shadow-md hover:shadow-lg">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2h4a2 2 0 012 2v1" />
-              </svg>
-              Sair
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-
-    <!-- Menu Mobile -->
-    <div id="mobileMenu"
-      class="fixed top-0 left-0 h-full w-64 bg-gray-900 text-white transform -translate-x-full transition-transform z-50 p-5 flex flex-col">
-      <button id="closeMenuBtn" class="self-end mb-5 focus:outline-none" aria-label="Fechar menu">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none" stroke="currentColor"
-          viewBox="0 0 24 24" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
-
-      <div class="mb-8">
-        <h3 class="text-xl font-semibold uppercase">{{ instrutor_nome }}</h3>
-        <p class="text-gray-400 text-sm mb-2">Bem-vindo ao painel do Instrutor</p>
-
-        <div class="space-y-2 text-sm">
-          <div class="flex justify-between">
-            <span class="text-gray-400">✔️ Função:</span>
-            <span>Instrutor</span>
-          </div>
-        </div>
-
-        <button onclick="openModal('editProfileModal')"
-          class="bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium mt-6 w-full transition">
-          Editar Perfil
-        </button>
-      </div>
-
+  <!-- ===== Sidebar (desktop) ===== -->
+  <aside class="erp-sidebar">
+    <a class="erp-brand" href="#inicio">
+      <img src="{% static 'img/logo-min.png' %}" alt="logo da academia">
+      <span><small>ERP Way Systems</small>AtleticaFit</span>
+    </a>
+    <p class="erp-eyebrow">Instrutor</p>
+    <nav aria-label="Navegação do instrutor">
+      <a class="erp-nav-item ativo" href="#inicio">Início</a>
+      <a class="erp-nav-item" href="#alunos">Alunos</a>
+      <a class="erp-nav-item" href="#treinos">Treinos</a>
+      <a class="erp-nav-item" href="#progresso">Progresso</a>
+      <button type="button" class="erp-nav-item" onclick="openModal('treinoModal')">Novo Treino</button>
+      <button type="button" class="erp-nav-item" onclick="openModal('avaliacaoModal')">Nova Avaliação</button>
+      <button type="button" class="erp-nav-item" onclick="openModal('relatorioModal')">Gerar Relatório</button>
+    </nav>
+    <div>
+      <p class="font-bold uppercase">{{ instrutor_nome }}</p>
+      <p class="erp-muted text-sm">Instrutor</p>
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
-        <button type="submit"
-          class="flex items-center gap-2 bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-1 text-white px-5 py-2 rounded-md text-sm font-semibold transition shadow-md hover:shadow-lg w-full">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"
-            stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round"
-              d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2h4a2 2 0 012 2v1" />
-          </svg>
-          Sair
-        </button>
+        <button type="submit" class="erp-btn erp-btn-ghost w-full">Sair</button>
       </form>
     </div>
-  </header>
-  <script>
+  </aside>
+
+  <!-- ===== Menu mobile (drawer) ===== -->
+  <div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] z-50 transform -translate-x-full transition-transform flex flex-col overflow-y-auto">
+    <button id="closeMenuBtn" class="erp-btn erp-btn-ghost erp-btn-sm self-end" aria-label="Fechar menu">&times;</button>
+    <p class="erp-eyebrow">Painel do Instrutor</p>
+    <h3 class="text-xl font-bold uppercase">{{ instrutor_nome }}</h3>
+    <p class="erp-muted text-sm">Bem-vindo ao painel do Instrutor</p>
+    <p class="text-sm"><span class="erp-muted">Função:</span> Instrutor</p>
+    <button onclick="openModal('editProfileModal')" class="erp-btn w-full">Editar Perfil</button>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="erp-btn erp-btn-ghost w-full">Sair</button>
+    </form>
+  </div>
+
+  <!-- ===== Página ===== -->
+  <div class="erp-page" id="inicio">
+
+    <header class="erp-page-head">
+      <div>
+        <p class="erp-eyebrow">Painel do instrutor{% if dia %} · {{ dia }}{% endif %}</p>
+        <h1 class="erp-title">Olá, {{ instrutor_nome }}</h1>
+        <p class="erp-muted">Seu progresso está incrível esta semana. Continue assim.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="menuBtn" class="erp-btn erp-btn-ghost erp-btn-sm lg:hidden" aria-label="Abrir menu">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
+        <div class="relative">
+          <button id="btnAlertas" class="erp-btn erp-btn-ghost erp-btn-sm relative" aria-label="Alertas">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0a3 3 0 11-6 0h6z"></path></svg>
+            <span class="erp-chip bg-red-500/20 text-red-300">2</span>
+          </button>
+          <div id="dropdownAlertas" class="erp-panel hidden absolute right-0 mt-2 w-80 max-w-[85vw] z-50">
+            <p class="erp-eyebrow">Alertas</p>
+            <div class="erp-panel">
+              <h4 class="font-semibold">Avaliação vencida</h4>
+              <p class="text-sm erp-muted">João Silva está com avaliação física atrasada</p>
+              <p class="text-xs erp-muted">Venceu há 5 dias</p>
+            </div>
+            <div class="erp-panel">
+              <h4 class="font-semibold">Treino expirando</h4>
+              <p class="text-sm erp-muted">Treino de Maria Souza termina amanhã</p>
+              <p class="text-xs erp-muted">Criado em 15/05/2023</p>
+            </div>
+          </div>
+        </div>
+        <div class="relative">
+          <button onclick="toggleDropdown()" class="erp-btn erp-btn-ghost erp-btn-sm">
+            <span class="font-bold uppercase">{{ instrutor_nome }}</span>
+            <svg id="gearIcon" class="w-5 h-5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0a1.724 1.724 0 002.592 1.01c.829-.524 1.905.252 1.633 1.149a1.724 1.724 0 001.48 2.362c.958 0 1.45 1.151.747 1.809a1.724 1.724 0 000 2.52c.703.658.211 1.809-.747 1.809a1.724 1.724 0 00-1.48 2.362c.272.897-.804 1.673-1.633 1.149a1.724 1.724 0 00-2.592 1.01c-.3.921-1.603.921-1.902 0a1.724 1.724 0 00-2.592-1.01c-.829.524-1.905-.252-1.633-1.149a1.724 1.724 0 00-1.48-2.362c-.958 0-1.45-1.151-.747-1.809a1.724 1.724 0 000-2.52c-.703-.658-.211-1.809.747-1.809.672 0 1.265-.42 1.48-1.01.272-.897.804-1.673 1.633-1.149a1.724 1.724 0 002.592-1.01zM12 15a3 3 0 100-6 3 3 0 000 6z" /></svg>
+          </button>
+          <div id="dropdownProfile" class="erp-panel hidden absolute right-0 mt-2 w-80 max-w-[85vw] z-50">
+            <p class="erp-eyebrow">Perfil</p>
+            <h3 class="text-xl font-bold uppercase">{{ instrutor_nome }}</h3>
+            <p class="erp-muted text-sm">Bem-vindo ao painel do Instrutor</p>
+            <p class="text-sm"><span class="erp-muted">Função:</span> Instrutor</p>
+            <button onclick="openModal('editProfileModal')" class="erp-btn w-full">Editar Perfil</button>
+          </div>
+        </div>
+        <button onclick="openModal('treinoModal')" class="erp-btn">Novo Treino</button>
+        <button onclick="openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost">Nova Avaliação</button>
+        <button onclick="openModal('relatorioModal')" class="erp-btn erp-btn-ghost">Gerar Relatório</button>
+      </div>
+    </header>
+
+    <!-- ===== KPIs ===== -->
+    <section class="erp-kpi-grid" aria-label="Resumo">
+      <article class="erp-kpi-card">
+        <p class="erp-eyebrow">Alunos</p>
+        <p class="text-4xl font-black">{{ alunos|length }}</p>
+        <p class="erp-muted text-sm">alunos vinculados a você</p>
+      </article>
+      <article class="erp-kpi-card">
+        <p class="erp-eyebrow">Treinos</p>
+        <p class="text-4xl font-black">{{ treino_count }}</p>
+        <p class="erp-muted text-sm">treinos cadastrados</p>
+      </article>
+      <article class="erp-kpi-card">
+        <p class="erp-eyebrow">Avaliações</p>
+        <p class="text-4xl font-black">{{ avaliacao_count }}</p>
+        <p class="erp-muted text-sm">avaliações físicas realizadas</p>
+      </article>
+      <article class="erp-kpi-card">
+        <p class="erp-eyebrow">Treinos recentes</p>
+        <p class="text-4xl font-black">{{ ultimos_treinos|length }}</p>
+        <p class="erp-muted text-sm">últimos treinos registrados</p>
+      </article>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+      <!-- ===== Seus Alunos ===== -->
+      <section class="erp-panel lg:col-span-2" id="alunos">
+        <div class="erp-panel-head">
+          <div>
+            <p class="erp-eyebrow">Alunos</p>
+            <h2 class="text-2xl font-bold">Seus Alunos</h2>
+            <p class="erp-muted text-sm">Os cinco primeiros da sua lista.</p>
+          </div>
+          <a href="#" id="openAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</a>
+        </div>
+        <div class="erp-table-wrap">
+          <table class="erp-table">
+            <thead>
+              <tr><th>Aluno</th><th>Status</th><th>Último Treino</th><th>Ações</th><th>Relatório</th></tr>
+            </thead>
+            <tbody>
+              {% for aluno in alunos|slice:":5" %}
+              <tr>
+                <td>
+                  <div class="flex items-center gap-3">
+                    <img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">
+                    <div>
+                      <div class="font-semibold">{{ aluno.nome }}</div>
+                      <div class="erp-muted text-sm">{{ aluno.email }}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <span class="erp-chip {% if aluno.status == 'Ativo' %}bg-emerald-500/15 text-emerald-300{% elif aluno.status == 'Inativo' %}bg-red-500/15 text-red-300{% else %}bg-amber-500/15 text-amber-300{% endif %}">{{ aluno.status }}</span>
+                </td>
+                <td class="erp-muted">{{ aluno.ultimo_treino|default:"Nenhum" }}</td>
+                <td>
+                  <button onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
+                  <button onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
+                </td>
+                <td>
+                  <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" class="erp-btn erp-btn-sm">PDF</a>
+                </td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="5" class="erp-muted">Nenhum aluno vinculado ainda.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===== Gerenciar Treinos ===== -->
+      <section class="erp-panel" id="treinos">
+        <div class="erp-panel-head">
+          <div>
+            <p class="erp-eyebrow">Treinos</p>
+            <h2 class="text-2xl font-bold">Gerenciar Treinos</h2>
+            <p class="erp-muted text-sm">Treinos de cada aluno.</p>
+          </div>
+        </div>
+        <div class="grid gap-4" id="alunosContainer">
+          {% for aluno in alunos %}
+          <div class="aluno-card erp-panel {% if forloop.counter > 3 %}hidden aluno-extra{% endif %}" data-cod-aluno="{{ aluno.cod_aluno }}" data-nome-aluno="{{ aluno.nome }}">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-lg font-semibold">{{ aluno.nome }}</h3>
+                <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
+              </div>
+              <button id="btn-ver-treinos-{{ aluno.cod_aluno }}" class="erp-btn erp-btn-ghost erp-btn-sm hidden" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver todos</button>
+            </div>
+            <div id="ultimosTreinos-{{ aluno.cod_aluno }}"><p class="erp-muted text-sm">Carregando...</p></div>
+          </div>
+          {% empty %}
+          <p class="erp-muted text-sm">Nenhum aluno vinculado ainda.</p>
+          {% endfor %}
+        </div>
+        <div class="text-center">
+          <button id="toggleAlunosBtn" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos os alunos</button>
+        </div>
+      </section>
+
+      <!-- ===== Progresso / Gráficos ===== -->
+      <section class="erp-panel lg:col-span-3" id="progresso">
+        <div class="erp-panel-head">
+          <div>
+            <p class="erp-eyebrow">Progresso</p>
+            <h2 class="text-2xl font-bold">Progresso dos Alunos</h2>
+            <p class="erp-muted text-sm">Treinos e avaliações da sua turma.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="erp-panel">
+            <p class="erp-eyebrow">Atividades</p>
+            <h3 class="text-xl font-bold">Estatísticas Gerais</h3>
+            <canvas id="graficoTotais" height="350"></canvas>
+          </div>
+          <div class="erp-panel">
+            <p class="erp-eyebrow">Treinos</p>
+            <h3 class="text-xl font-bold">Tipos de Treino Recentes</h3>
+            <canvas id="graficoUltimosTreinos" height="350"></canvas>
+          </div>
+        </div>
+        {{ ultimos_treinos|default:"[]"|json_script:"ultimos-treinos" }}
+        {{ alunos_ids|default:"[]"|json_script:"alunos-ids" }}
+      </section>
+    </div>
+
+    <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3">
+      <p>© {{ year }} ERP Way. Todos os direitos reservados.</p>
+      <nav class="flex gap-4">
+        <a href="#">Termos de uso</a>
+        <a href="#">Política de privacidade</a>
+        <a href="#">Contato</a>
+      </nav>
+    </footer>
+  </div><!-- /erp-page -->
+
+  <!-- ===== Barra inferior (mobile) ===== -->
+  <nav class="erp-bottombar" aria-label="Navegação principal">
+    <a class="ativo" href="{% url 'dashboard' %}">Início</a>
+    <a href="#alunos">Alunos</a>
+    <a href="#treinos">Treinos</a>
+    <a href="#progresso">Progresso</a>
+  </nav>
+</div><!-- /erp-shell -->
+
+<!-- ===== Modal: lista completa de alunos ===== -->
+<div id="alunosModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-5xl max-h-[90vh] overflow-y-auto relative">
+    <button id="closeAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Alunos</p>
+    <h3 class="text-2xl font-bold">Lista Completa de Alunos</h3>
+    <div class="erp-search">
+      <input type="text" id="searchInput" placeholder="Buscar por nome, CPF, telefone ou e-mail..." class="erp-input">
+    </div>
+    <div class="erp-table-wrap">
+      <table class="erp-table">
+        <thead><tr><th>Aluno</th><th>Status</th><th>Último Treino</th><th>Ações</th></tr></thead>
+        <tbody id="alunosTableBody"></tbody>
+      </table>
+    </div>
+    <div class="flex justify-center items-center gap-4">
+      <button id="prevPage" class="erp-btn erp-btn-ghost erp-btn-sm disabled:opacity-50">Anterior</button>
+      <span id="pageInfo" class="text-sm erp-muted"></span>
+      <button id="nextPage" class="erp-btn erp-btn-ghost erp-btn-sm disabled:opacity-50">Próxima</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal: ver aluno ===== -->
+<div id="verAlunoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-lg relative">
+    <button onclick="fecharVerAluno()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Aluno</p>
+    <div class="flex items-center gap-4">
+      <img id="verFoto" class="erp-avatar" src="" alt="">
+      <div>
+        <h2 id="verNome" class="text-xl font-bold"></h2>
+        <p id="verEmail" class="erp-muted"></p>
+      </div>
+    </div>
+    <div class="grid gap-2">
+      <p><strong>Telefone:</strong> <span id="verTelefone"></span></p>
+      <p><strong>CPF:</strong> <span id="verCpf"></span></p>
+      <p><strong>Status:</strong> <span id="verStatus"></span></p>
+      <p><strong>Último Treino:</strong> <span id="verTreino"></span></p>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal: editar aluno ===== -->
+<div id="editarAlunoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto relative">
+    <button onclick="fecharEditarAluno()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Aluno</p>
+    <h3 class="text-2xl font-bold">Editar Aluno</h3>
+    <form class="grid gap-4" onsubmit="event.preventDefault(); salvarAluno();">
+      <div><label class="text-sm font-semibold">Nome</label><input id="editNome" type="text" class="erp-input" required></div>
+      <div><label class="text-sm font-semibold">Email</label><input id="editEmail" type="email" class="erp-input" required></div>
+      <div><label class="text-sm font-semibold">Telefone</label><input id="editTelefone" type="text" class="erp-input"></div>
+      <div><label class="text-sm font-semibold">CPF</label><input id="editCpf" type="text" class="erp-input"></div>
+      <div><label class="text-sm font-semibold">Status</label>
+        <select id="editStatus" class="erp-select"><option>Ativo</option><option>Inativo</option></select>
+      </div>
+      <div><label class="text-sm font-semibold">Último Treino</label><input id="editTreino" type="text" class="erp-input"></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="fecharEditarAluno()" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="submit" class="erp-btn">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Modal: treinos do aluno ===== -->
+<div id="GerenciatreinoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-3xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="fecharModalTreinos()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treinos</p>
+    <h2 class="text-2xl font-bold" id="modalTitulo"></h2>
+    <div id="modalConteudo" class="grid gap-4"></div>
+  </div>
+</div>
+
+<!-- ===== Modal: exercícios ===== -->
+<div id="modalExercicios" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="fecharModalExercicios()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treino</p>
+    <h2 class="text-2xl font-bold">Exercícios do Treino</h2>
+    <ul id="listaExercicios" class="grid gap-3 text-sm"></ul>
+    <div class="text-right">
+      <button onclick="voltarParaTreinos()" class="erp-btn erp-btn-ghost erp-btn-sm">Voltar aos treinos</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal: todos os alunos (treinos) ===== -->
+<div id="modalAlunos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-4xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="fecharModalAlunos()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treinos</p>
+    <h2 class="text-2xl font-bold">Todos os Alunos</h2>
+    <div id="listaTodosAlunos" class="grid gap-3">
+      {% for aluno in alunos %}
+      <div class="erp-panel">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="font-semibold">{{ aluno.nome }}</p>
+            <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
+          </div>
+          <button class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver treinos</button>
+        </div>
+      </div>
+      {% empty %}
+      <p class="erp-muted text-sm">Nenhum aluno vinculado ainda.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal: novo treino ===== -->
+<div id="treinoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="closeModal('treinoModal')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treino</p>
+    <h3 class="text-2xl font-bold">Cadastrar Novo Treino</h3>
+    <form id="formTreino" class="grid gap-4">
+      {% csrf_token %}
+      <select name="cod_aluno" required class="erp-select">
+        <option value="">Selecione um aluno</option>
+        {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+      </select>
+      <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
+      <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required class="erp-input">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div><label class="text-sm font-semibold">Data de início</label><input name="data_inicio" type="date" required class="erp-input"></div>
+        <div><label class="text-sm font-semibold">Data final</label><input name="data_final" type="date" class="erp-input"></div>
+      </div>
+      <select name="dia_semana" required class="erp-select">
+        <option value="">Selecione o dia da semana</option>
+        <option value="segunda">Segunda-feira</option>
+        <option value="terca">Terça-feira</option>
+        <option value="quarta">Quarta-feira</option>
+        <option value="quinta">Quinta-feira</option>
+        <option value="sexta">Sexta-feira</option>
+        <option value="sabado">Sábado</option>
+        <option value="domingo">Domingo</option>
+      </select>
+      <textarea name="objetivo" rows="2" class="erp-input" placeholder="Objetivo do treino"></textarea>
+      <input name="observacoes" type="text" class="erp-input" placeholder="Observações">
+      <div class="flex flex-wrap justify-between gap-2">
+        <button type="button" onclick="closeModal('treinoModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="submit" class="erp-btn">Salvar Treino</button>
+      </div>
+      <button type="button" onclick="abrirModalExercicioManualmente()" class="erp-btn erp-btn-ghost w-full">Adicionar Exercícios</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Modal: exercícios do treino (cadastro) ===== -->
+<div id="exercicioModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="closeModal('exercicioModal')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treino</p>
+    <h2 class="text-2xl font-bold">Adicionar Exercícios ao Treino</h2>
+    <form id="formExercicio" class="grid gap-4">
+      {% csrf_token %}
+      <input type="hidden" name="cod_aluno" id="codAlunoExercicio">
+      <select name="cod_treino" id="treinosDropdown" required class="erp-select">
+        <option value="">Selecione um treino</option>
+      </select>
+      <input name="tipo_treino" type="text" placeholder="Tipo de treino" required class="erp-input">
+      <div id="exerciciosContainer" class="grid gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
+          <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
+          <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
+          <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
+        </div>
+      </div>
+      <button type="button" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('exercicioModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="submit" class="erp-btn">Salvar Exercícios</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Modal: nova avaliação ===== -->
+<div id="avaliacaoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
+    {% if mensagem_sucesso %}<div class="erp-chip bg-emerald-500/15 text-emerald-300">{{ mensagem_sucesso }}</div>{% endif %}
+    {% if mensagem_erro %}<div class="erp-chip bg-red-500/15 text-red-300">{{ mensagem_erro }}</div>{% endif %}
+    <form id="formAvaliacao" action="{% url 'salvar_avaliacao' cod_instrutor=cod_instrutor %}" method="POST" class="grid gap-4">
+      {% csrf_token %}
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <p class="erp-eyebrow">Avaliação</p>
+          <h3 class="text-2xl font-bold">Nova Avaliação Física</h3>
+        </div>
+        <button type="button" onclick="closeModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm" aria-label="Fechar">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div>
+        <label class="text-sm font-semibold">Aluno</label>
+        <select name="cod_aluno" id="codAluno" class="erp-select" required>
+          <option value="">Selecione um aluno</option>
+          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="text-sm font-semibold">Instrutor</label>
+        <input type="text" class="erp-input" value="{{ instrutor_nome }}" readonly>
+        <input type="hidden" name="cod_instrutor" id="codInstrutorId" value="{{ instrutor_id }}">
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div><label class="text-sm font-semibold">Data da Avaliação</label><input type="date" name="data_avaliacao" id="dataAvaliacao" class="erp-input" required></div>
+        <div><label class="text-sm font-semibold">Peso (kg)</label><input type="number" name="peso" id="peso" step="0.1" class="erp-input" oninput="calcularIMC()" required></div>
+        <div><label class="text-sm font-semibold">Altura (m)</label><input type="number" name="altura" id="altura" step="0.01" class="erp-input" oninput="calcularIMC()" required></div>
+        <div><label class="text-sm font-semibold">IMC</label><input type="number" name="imc" id="imc" step="0.01" class="erp-input" readonly></div>
+        <div><label class="text-sm font-semibold">Meta</label><input type="number" name="meta" id="meta" step="0.1" class="erp-input"></div>
+        <div><label class="text-sm font-semibold">Observações</label><textarea name="observacoes" id="observacoes" class="erp-input" rows="3"></textarea></div>
+      </div>
+      <div class="flex flex-col sm:flex-row justify-end gap-2">
+        <button type="button" onclick="closeModal('avaliacaoModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="submit" class="erp-btn">Salvar Avaliação</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
     const btn = document.getElementById('btnAlertas');
     const dropdown = document.getElementById('dropdownAlertas');
     btn.addEventListener('click', (e) => {
@@ -206,269 +517,7 @@
       mobileMenu.classList.add('-translate-x-full');
     });
   </script>
-
-
-  <!-- Main Content -->
-  <main class="flex-grow py-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="card p-6 mb-8 erp-card rounded-xl shadow-md">
-        <div class="flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0">
-          <div>
-            <h2 class="text-2xl font-bold text-gray-900">Bem-vindo, {{ instrutor_nome }}!</h2>
-            <p class="text-gray-600 mt-1">Seu progresso está incrível esta semana! Continue assim.</p>
-          </div>
-        </div>
-
-
-        <!-- AÇÕES (estilo padrão solicitado com gradiente) -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-10 mb-12">
-
-          <!-- Botão: Novo Treino -->
-          <button onclick="openModal('treinoModal')"
-            class="bg-gradient-to-r from-blue-600 to-blue-800 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-            <div class="erp-card/20 p-4 rounded-xl">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-              </svg>
-            </div>
-            <span class="text-white text-sm text-center">Novo Treino</span>
-          </button>
-
-          <!-- Botão: Nova Avaliação -->
-          <button onclick="openModal('avaliacaoModal')"
-            class="bg-gradient-to-r from-green-500 to-green-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-            <div class="erp-card/20 p-4 rounded-xl">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10" />
-              </svg>
-            </div>
-            <span class="text-white text-sm text-center">Nova Avaliação</span>
-          </button>
-
-          <!-- Botão: Gerar Relatório -->
-          <button onclick="openModal('relatorioModal')"
-            class="bg-gradient-to-r from-indigo-500 to-indigo-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-            <div class="erp-card/20 p-4 rounded-xl">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none" viewBox="0 0 24 24"
-                stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-            </div>
-            <span class="text-white text-sm text-center">Gerar Relatório</span>
-          </button>
-
-        </div>
-
-
-        <!-- Main Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <!-- Alunos Recentes -->
-          <div class="erp-card rounded-2xl shadow-lg p-6 lg:col-span-2">
-            <div class="flex justify-between items-center mb-6">
-              <h2 class="text-2xl font-semibold text-gray-800">Seus Alunos</h2>
-              <a href="#" id="openAlunosModal"
-                class="text-sm text-blue-600 hover:text-blue-800 font-medium underline">Ver todos</a>
-            </div>
-
-            <div class="overflow-x-auto max-h-[500px] rounded-lg border border-gray-200">
-              <table class="min-w-full divide-y divide-gray-200 text-sm">
-                <thead class=" sticky top-0 z-10">
-                  <tr>
-                    <th class="px-6 py-3 text-left font-semibold text-gray-600 uppercase tracking-wider">Aluno</th>
-                    <th class="px-6 py-3 text-left font-semibold text-gray-600 uppercase tracking-wider">Status</th>
-                    <th class="px-6 py-3 text-left font-semibold text-gray-600 uppercase tracking-wider">Último Treino
-                    </th>
-                    <th class="px-6 py-3 text-left font-semibold text-gray-600 uppercase tracking-wider">Ações</th>
-                    <th class="px-6 py-3 text-left font-semibold text-gray-600 uppercase tracking-wider">Relatório</th>
-                  </tr>
-                </thead>
-                <tbody class="erp-card divide-y divide-gray-100">
-                  {% for aluno in alunos|slice:":5" %}
-                  <tr class="hover:">
-                    <!-- Aluno -->
-                    <td class="px-6 py-4">
-                      <div class="flex items-center space-x-4">
-                        <img class="h-10 w-10 rounded-full object-cover border" src="{{ aluno.foto_url }}"
-                          alt="{{ aluno.nome }}">
-                        <div>
-                          <div class="font-medium text-gray-900">{{ aluno.nome }}</div>
-                          <div class="text-gray-500 text-sm">{{ aluno.email }}</div>
-                        </div>
-                      </div>
-                    </td>
-
-                    <!-- Status -->
-                    <td class="px-6 py-4">
-                      <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold
-              {% if aluno.status == 'Ativo' %}
-                bg-green-100 text-green-800
-              {% elif aluno.status == 'Inativo' %}
-                bg-red-100 text-red-800
-              {% else %}
-                bg-yellow-100 text-yellow-800
-              {% endif %}
-            ">
-                        {{ aluno.status }}
-                      </span>
-                    </td>
-
-                    <!-- Último Treino -->
-                    <td class="px-6 py-4 text-gray-600">
-                      {{ aluno.ultimo_treino|default:"Nenhum" }}
-                    </td>
-
-                    <!-- Ações -->
-                    <td class="px-6 py-4 space-x-2">
-                      <button onclick="verAluno(
-              '{{ aluno.nome|escapejs }}',
-              '{{ aluno.email|escapejs }}',
-              '{{ aluno.telefone|default:''|escapejs }}',
-              '{{ aluno.cpf|default:''|escapejs }}',
-              '{{ aluno.status|escapejs }}',
-              '{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}',
-              '{{ aluno.foto_url|escapejs }}'
-            )" class="text-blue-600 hover:underline font-medium">Ver</button>
-
-                      <button onclick="editarAluno(
-              '{{ aluno.nome|escapejs }}',
-              '{{ aluno.email|escapejs }}',
-              '{{ aluno.telefone|default:''|escapejs }}',
-              '{{ aluno.cpf|default:''|escapejs }}',
-              '{{ aluno.status|escapejs }}',
-              '{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}',
-              '{{ aluno.foto_url|escapejs }}'
-            )" class="text-green-600 hover:underline font-medium">Editar</button>
-                    </td>
-
-                    <!-- Relatório PDF -->
-                    <td class="px-6 py-4">
-                      <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}"
-                        target="_blank"
-                        class="inline-flex items-center px-4 py-2 rounded-xl bg-yellow-400 text-black text-white hover:bg-yellow-300 shadow text-sm">
-                        📄 PDF
-                      </a>
-                    </td>
-                  </tr>
-                  {% endfor %}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Modal Alunos -->
-          <div id="alunosModal"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
-            <div class="erp-card p-6 max-w-5xl w-full relative max-h-[90vh] overflow-auto">
-              <button id="closeAlunosModal"
-                class="absolute top-3 right-3 text-gray-500 hover:text-gray-700 font-bold text-xl">&times;</button>
-              <h3 class="text-lg font-bold mb-4">Lista Completa de Alunos</h3>
-
-              <div class="mb-4">
-                <input type="text" id="searchInput" placeholder="Buscar por nome, CPF, telefone ou e-mail..."
-                  class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-400">
-              </div>
-
-              <div class="erp-scroll-x">
-                <table class="min-w-full divide-y divide-gray-200">
-                  <thead class="">
-                    <tr>
-                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Aluno
-                      </th>
-                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status
-                      </th>
-                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Último
-                        Treino</th>
-                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ações
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody id="alunosTableBody" class="erp-card divide-y divide-gray-200">
-                    <!-- Conteúdo gerado pelo JavaScript -->
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="flex justify-center items-center space-x-4 mt-4">
-                <button id="prevPage"
-                  class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded disabled:opacity-50">Anterior</button>
-                <span id="pageInfo" class="text-sm text-gray-700"></span>
-                <button id="nextPage"
-                  class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded disabled:opacity-50">Próxima</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Modal Ver Aluno -->
-          <div id="verAlunoModal"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
-            <div class="erp-card p-6 w-full max-w-lg relative">
-              <button onclick="fecharVerAluno()"
-                class="absolute top-3 right-3 text-gray-500 hover:text-gray-700 font-bold text-xl">&times;</button>
-              <div class="flex items-center space-x-4 mb-4">
-                <img id="verFoto" class="h-20 w-20 rounded-full" src="" alt="">
-                <div>
-                  <h2 id="verNome" class="text-xl font-bold"></h2>
-                  <p id="verEmail" class="text-gray-600"></p>
-                </div>
-              </div>
-              <div class="space-y-2">
-                <p><strong>Telefone:</strong> <span id="verTelefone"></span></p>
-                <p><strong>CPF:</strong> <span id="verCpf"></span></p>
-                <p><strong>Status:</strong> <span id="verStatus"></span></p>
-                <p><strong>Último Treino:</strong> <span id="verTreino"></span></p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Modal Editar Aluno -->
-          <div id="editarAlunoModal"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50">
-            <div class="erp-card p-6 w-full max-w-lg relative">
-              <button onclick="fecharEditarAluno()"
-                class="absolute top-3 right-3 text-gray-500 hover:text-gray-700 font-bold text-xl">&times;</button>
-              <h3 class="text-lg font-bold mb-4">Editar Aluno</h3>
-              <form class="space-y-4" onsubmit="event.preventDefault(); salvarAluno();">
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">Nome</label>
-                  <input id="editNome" type="text" class="w-full px-4 py-2 border rounded-md" required>
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">Email</label>
-                  <input id="editEmail" type="email" class="w-full px-4 py-2 border rounded-md" required>
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">Telefone</label>
-                  <input id="editTelefone" type="text" class="w-full px-4 py-2 border rounded-md">
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">CPF</label>
-                  <input id="editCpf" type="text" class="w-full px-4 py-2 border rounded-md">
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">Status</label>
-                  <select id="editStatus" class="w-full px-4 py-2 border rounded-md">
-                    <option>Ativo</option>
-                    <option>Inativo</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700">Último Treino</label>
-                  <input id="editTreino" type="text" class="w-full px-4 py-2 border rounded-md">
-                </div>
-                <div class="flex justify-end">
-                  <button type="button" onclick="fecharEditarAluno()"
-                    class="px-4 py-2 bg-gray-300 rounded mr-2">Cancelar</button>
-                  <button type="submit" class="px-4 py-2 bg-yellow-400 text-black text-white rounded">Salvar</button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <script>
+<script>
             const openModalBtn = document.getElementById('openAlunosModal');
             const closeModalBtn = document.getElementById('closeAlunosModal');
             const modal = document.getElementById('alunosModal');
@@ -525,7 +574,7 @@
               if (alunosPagina.length === 0) {
                 const linha = document.createElement('tr');
                 linha.innerHTML = `
-        <td colspan="4" class="text-center px-6 py-4 text-sm text-gray-500">
+        <td colspan="4" class="text-center text-sm erp-muted">
           Nenhum aluno encontrado.
         </td>
       `;
@@ -534,26 +583,26 @@
                 alunosPagina.forEach((aluno, i) => {
                   const linha = document.createElement('tr');
                   linha.innerHTML = `
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td>
             <div class="flex items-center">
-              <div class="flex-shrink-0 h-10 w-10">
-                <img class="h-10 w-10 rounded-full" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">
+              <div class="flex-shrink-0">
+                <img class="erp-avatar" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">
               </div>
               <div class="ml-4">
-                <div class="text-sm font-medium text-gray-900">${esc(aluno.nome)}</div>
-                <div class="text-sm text-gray-500">${esc(aluno.email)}</div>
+                <div class="text-sm font-semibold">${esc(aluno.nome)}</div>
+                <div class="text-sm erp-muted">${esc(aluno.email)}</div>
               </div>
             </div>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
-            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${aluno.status === 'Ativo' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+          <td>
+            <span class="erp-chip ${aluno.status === 'Ativo' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}">
               ${esc(aluno.status)}
             </span>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${esc(aluno.ultimo_treino)}</td>
-          <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-            <a href="#" class="text-blue-600 hover:text-blue-900 mr-3" onclick="verAlunoPorIndice(${i})">Ver</a>
-            <a href="#" class="text-green-600 hover:text-green-900" onclick="editarAlunoPorIndice(${i})">Editar</a>
+          <td class="text-sm erp-muted">${esc(aluno.ultimo_treino)}</td>
+          <td class="text-sm font-medium">
+            <a href="#" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="verAlunoPorIndice(${i})">Ver</a>
+            <a href="#" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="editarAlunoPorIndice(${i})">Editar</a>
           </td>
         `;
                   tableBody.appendChild(linha);
@@ -652,89 +701,7 @@
               fecharEditarAluno();
             }
           </script>
-          <!-- Lista de Alunos -->
-          <div class="erp-card rounded-xl shadow p-6">
-            <h2 class="text-2xl font-bold text-gray-800 mb-6">Gerenciar Treinos</h2>
-
-            <div class="space-y-6" id="alunosContainer">
-              {% for aluno in alunos %}
-              <div
-                class="aluno-card bg-gradient-to-br from-blue-50 to-white p-4 rounded-xl shadow-md border border-blue-100 {% if forloop.counter > 3 %}hidden aluno-extra{% endif %}"
-                data-cod-aluno="{{ aluno.cod_aluno }}" data-nome-aluno="{{ aluno.nome }}">
-                <div class="flex items-center justify-between mb-2">
-                  <div>
-                    <h3 class="text-lg font-semibold text-blue-800">{{ aluno.nome }}</h3>
-                    <p class="text-sm text-gray-500">Código: {{ aluno.cod_aluno }}</p>
-                  </div>
-                  <button id="btn-ver-treinos-{{ aluno.cod_aluno }}"
-                    class="text-blue-600 text-sm font-medium hover:underline hidden"
-                    onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver todos</button>
-                </div>
-                <div id="ultimosTreinos-{{ aluno.cod_aluno }}">
-                  <p class="text-gray-500 text-sm">Carregando...</p>
-                </div>
-              </div>
-              {% endfor %}
-            </div>
-
-            <div class="text-center mt-4">
-              <button id="toggleAlunosBtn" class="text-sm text-blue-700 hover:underline font-medium transition">Ver
-                todos os alunos</button>
-            </div>
-          </div>
-
-          <!-- Modal de Treinos -->
-          <div id="GerenciatreinoModal"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden px-4">
-            <div class="erp-card rounded-2xl shadow-2xl w-full max-w-3xl p-6 relative overflow-y-auto max-h-[90vh]">
-              <button onclick="fecharModalTreinos()"
-                class="absolute top-4 right-6 text-gray-400 hover:text-red-600 text-2xl font-bold transition">&times;</button>
-              <h2 class="text-2xl font-bold text-gray-800 mb-6" id="modalTitulo"></h2>
-              <div id="modalConteudo" class="space-y-6"></div>
-            </div>
-          </div>
-
-          <!-- Modal de Exercícios -->
-          <div id="modalExercicios"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden px-4">
-            <div class="erp-card rounded-2xl shadow-xl w-full max-w-xl p-6 relative max-h-[90vh] overflow-y-auto">
-              <button onclick="fecharModalExercicios()"
-                class="absolute top-4 right-6 text-gray-400 hover:text-red-600 text-2xl font-bold transition">&times;</button>
-              <h2 class="text-xl font-bold text-gray-800 mb-4">Exercícios do Treino</h2>
-              <ul id="listaExercicios" class="list-disc ml-5 space-y-2 text-sm text-gray-700"></ul>
-              <div class="mt-4 text-right">
-                <button onclick="voltarParaTreinos()" class="text-blue-600 hover:underline text-sm">Voltar aos
-                  treinos</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Modal de Todos os Alunos -->
-          <div id="modalAlunos"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden px-4">
-            <div class="erp-card rounded-xl shadow-2xl w-full max-w-4xl p-6 overflow-y-auto max-h-[90vh] relative">
-              <button onclick="fecharModalAlunos()"
-                class="absolute top-4 right-6 text-gray-400 hover:text-red-600 text-2xl font-bold transition">&times;</button>
-              <h2 class="text-2xl font-bold text-gray-800 mb-4">Todos os Alunos</h2>
-              <div id="listaTodosAlunos" class="space-y-4">
-                {% for aluno in alunos %}
-                <div class=" border border-blue-100 p-4 rounded-xl shadow-sm">
-                  <div class="flex justify-between">
-                    <div>
-                      <p class="font-semibold text-blue-800">{{ aluno.nome }}</p>
-                      <p class="text-sm text-gray-500">Código: {{ aluno.cod_aluno }}</p>
-                    </div>
-                    <button class="text-sm text-blue-600 hover:underline"
-                      onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver treinos</button>
-                  </div>
-                </div>
-                {% endfor %}
-              </div>
-            </div>
-          </div>
-
-          <!-- Script -->
-          <script>
+<script>
             let exerciciosPorTreino = {};
             let codAlunoAtual = null;
             let nomeAlunoAtual = null;
@@ -754,15 +721,15 @@
                 const data = await response.json();
 
                 if (!data || data.length === 0) {
-                  container.innerHTML = `<p class="text-gray-500 text-sm">Aluno sem treino.</p>`;
+                  container.innerHTML = `<p class="erp-muted text-sm">Aluno sem treino.</p>`;
                   botao?.classList.add('hidden');
                   return;
                 }
 
-                container.innerHTML = `<p class="text-gray-500 text-sm">Treinos disponíveis. Clique em 'Ver todos'.</p>`;
+                container.innerHTML = `<p class="erp-muted text-sm">Treinos disponíveis. Clique em 'Ver todos'.</p>`;
                 botao?.classList.remove('hidden');
               } catch (error) {
-                container.innerHTML = `<p class="text-gray-500 text-sm">Aluno sem treino.</p>`;
+                container.innerHTML = `<p class="erp-muted text-sm">Aluno sem treino.</p>`;
                 botao?.classList.add('hidden');
               }
             }
@@ -779,13 +746,13 @@
 
               modal.classList.remove('hidden');
               titulo.innerText = `Treinos de ${nomeAluno}`;
-              conteudo.innerHTML = `<p class="text-gray-500">Carregando...</p>`;
+              conteudo.innerHTML = `<p class="erp-muted">Carregando...</p>`;
 
               fetch(`/api/treinos/aluno/${cod_aluno}`)
                 .then(response => response.json())
                 .then(data => {
                   if (!data || data.length === 0) {
-                    conteudo.innerHTML = `<p class="text-gray-500">Nenhum treino encontrado.</p>`;
+                    conteudo.innerHTML = `<p class="erp-muted">Nenhum treino encontrado.</p>`;
                     return;
                   }
 
@@ -800,23 +767,23 @@
                     exerciciosPorTreino[codTreino] = exercicios;
 
                     const div = document.createElement('div');
-                    div.className = 'p-4 rounded-xl  shadow-inner border-l-4 border-blue-500';
+                    div.className = 'erp-panel';
 
                     div.innerHTML = `
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <h3 class="text-blue-700 font-semibold text-lg">Tipo: ${esc(treino.tipo_treino || '-')}</h3>
-              <p class="text-sm text-gray-600">Data Início: ${formatarDataBR(treino.data_inicio)}</p>
-              <p class="text-sm text-gray-600">Data Final: ${formatarDataBR(treino.data_final)}</p>
+              <h3 class="font-semibold text-lg">Tipo: ${esc(treino.tipo_treino || '-')}</h3>
+              <p class="text-sm erp-muted">Data Início: ${formatarDataBR(treino.data_inicio)}</p>
+              <p class="text-sm erp-muted">Data Final: ${formatarDataBR(treino.data_final)}</p>
             </div>
             <div>
-              <p class="text-sm text-gray-600">Objetivo: ${esc(treino.objetivo || '-')}</p>
-              <p class="text-sm text-gray-600">Observações: ${esc(treino.observacoes || '-')}</p>
-              <p class="text-sm text-gray-600">Concluído: ${treino.treino_concluido ? 'Sim' : 'Não'}</p>
+              <p class="text-sm erp-muted">Objetivo: ${esc(treino.objetivo || '-')}</p>
+              <p class="text-sm erp-muted">Observações: ${esc(treino.observacoes || '-')}</p>
+              <p class="text-sm erp-muted">Concluído: ${treino.treino_concluido ? 'Sim' : 'Não'}</p>
             </div>
           </div>
           <div class="mt-3 text-right">
-            <button onclick="abrirModalExercicios(${codTreino})" class="text-sm text-blue-600 hover:underline">Ver exercícios</button>
+            <button onclick="abrirModalExercicios(${codTreino})" class="erp-btn erp-btn-ghost erp-btn-sm">Ver exercícios</button>
           </div>
         `;
 
@@ -839,12 +806,12 @@
               lista.innerHTML = '';
 
               if (exercicios.length === 0) {
-                lista.innerHTML = `<li class="text-gray-500">Nenhum exercício encontrado.</li>`;
+                lista.innerHTML = `<li class="erp-muted">Nenhum exercício encontrado.</li>`;
               } else {
                 exercicios.forEach(ex => {
                   const li = document.createElement('li');
                   li.innerHTML = `
-        <div class=" p-3 rounded-md shadow-sm">
+        <div class="erp-panel">
           <p><strong>ID:</strong> ${esc(ex.cod_exercicio)}</p>
           <p><strong>Exercício:</strong> ${esc(ex.exercicio)}</p>
           <p><strong>Séries:</strong> ${esc(ex.serie)}</p>
@@ -889,54 +856,9 @@
               });
             });
           </script>
-
-          <!-- Card de Progresso dos Alunos + Estatísticas -->
-          <div class="erp-card rounded-xl shadow p-6 lg:col-span-3">
-            <!-- Cabeçalho -->
-            <div class="flex justify-between items-center mb-6">
-              <h2 class="text-xl font-bold text-gray-900">Progresso dos Alunos</h2>
-            </div>
-
-            <!-- Cards de Estatísticas -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-              <!-- Treinos na Semana -->
-              <button class="bg-blue-50 hover:bg-blue-100 p-4 rounded-lg w-full text-left shadow-sm transition">
-                <p class="text-sm text-blue-600 font-medium">Treinos na Semana</p>
-                <p class="text-2xl font-bold text-blue-800">{{ treino_count }}</p>
-              </button>
-
-              <!-- Avaliações -->
-              <button class="bg-green-50 hover:bg-green-100 p-4 rounded-lg w-full text-left shadow-sm transition">
-                <p class="text-sm text-green-600 font-medium">Avaliações</p>
-                <p class="text-2xl font-bold text-green-800">{{ avaliacao_count }}</p>
-              </button>
-
-              <!-- Novos Alunos -->
-              <button class="bg-purple-50 hover:bg-purple-100 p-4 rounded-lg w-full text-left shadow-sm transition">
-                <p class="text-sm text-purple-600 font-medium">Novos Alunos</p>
-                <p class="text-2xl font-bold text-purple-800">3</p>
-              </button>
-            </div>
-            <!-- 📊 Container Responsivo para os Gráficos -->
-            <div class="flex flex-col lg:flex-row gap-6 mt-8">
-
-              <!-- 📊 Gráfico de Estatísticas Gerais -->
-              <div class="erp-card p-6 rounded-xl shadow-lg w-full lg:w-1/2">
-                <h2 class="text-xl font-bold text-gray-900 mb-6">Estatísticas Gerais</h2>
-                <canvas id="graficoTotais" height="350"></canvas>
-              </div>
-
-              <!-- 📊 Gráfico de Tipos de Treino -->
-              <div class="erp-card p-6 rounded-xl shadow-lg w-full lg:w-1/2">
-                <h2 class="text-xl font-bold text-gray-900 mb-6">Tipos de Treino Recentes</h2>
-                <canvas id="graficoUltimosTreinos" height="350"></canvas>
-              </div>
-
-            </div>
-
-            {{ ultimos_treinos|default:"[]"|json_script:"ultimos-treinos" }}
-            {{ alunos_ids|default:"[]"|json_script:"alunos-ids" }}
-            <script>
+<script>
+              Chart.defaults.color = '#a1a1aa';
+              Chart.defaults.borderColor = 'rgba(255,255,255,0.08)';
               const treinoCount = {{ treino_count|default:0 }};
               const avaliacaoCount = {{ avaliacao_count|default:0 }};
               const ultimosTreinos = JSON.parse(document.getElementById('ultimos-treinos').textContent);
@@ -950,8 +872,8 @@
                   datasets: [{
                     label: 'Atividades Totais',
                     data: [treinoCount, avaliacaoCount],
-                    backgroundColor: ['rgba(59, 130, 246, 0.6)', 'rgba(16, 185, 129, 0.6)'],
-                    borderColor: ['rgb(59, 130, 246)', 'rgb(16, 185, 129)'],
+                    backgroundColor: ['rgba(255, 208, 0, 0.75)', 'rgba(161, 161, 170, 0.55)'],
+                    borderColor: ['rgb(255, 208, 0)', 'rgb(161, 161, 170)'],
                     borderWidth: 1,
                     borderRadius: 8
                   }]
@@ -1005,8 +927,8 @@
                   datasets: [{
                     label: 'Qtd por Tipo de Treino',
                     data: Object.values(tipoCounts),
-                    backgroundColor: 'rgba(99, 102, 241, 0.6)',
-                    borderColor: 'rgb(99, 102, 241)',
+                    backgroundColor: 'rgba(255, 208, 0, 0.75)',
+                    borderColor: 'rgb(255, 208, 0)',
                     borderWidth: 1,
                     borderRadius: 8
                   }]
@@ -1043,125 +965,7 @@
                 }
               });
             </script>
-
-          </div>
-
-        </div>
-      </div>
-  </main>
-
-  <!-- Footer -->
-  <footer class="bg-gray-800 text-white py-6 mt-8">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex flex-col md:flex-row justify-between items-center">
-        <div class="mb-4 md:mb-0">
-          <p class="text-sm">© {{year}} ERP Way. Todos os direitos reservados.</p>
-        </div>
-        <div class="flex space-x-6">
-          <a href="#" class="text-gray-300 hover:text-white">
-            <span class="text-sm">Termos de uso</span>
-          </a>
-          <a href="#" class="text-gray-300 hover:text-white">
-            <span class="text-sm">Política de privacidade</span>
-          </a>
-          <a href="#" class="text-gray-300 hover:text-white">
-            <span class="text-sm">Contato</span>
-          </a>
-        </div>
-      </div>
-    </div>
-  </footer>
-  <!-- MODAL DE TREINO -->
-  <div id="treinoModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-    <div class="erp-card rounded-xl shadow-xl w-full max-w-2xl p-6">
-      <div class="flex justify-between items-center mb-4">
-        <h3 class="text-xl font-bold text-gray-900">Cadastrar Novo Treino</h3>
-        <button onclick="closeModal('treinoModal')" class="text-gray-500 hover:text-gray-700">✕</button>
-      </div>
-
-      <form id="formTreino">
-        {% csrf_token %}
-        <div class="space-y-4">
-          <select name="cod_aluno" required class="w-full p-2 border rounded-md">
-            <option value="">Selecione um aluno</option>
-            {% for aluno in alunos %}
-            <option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>
-            {% endfor %}
-          </select>
-          <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
-          <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required
-            class="w-full p-2 border rounded-md">
-          <input name="data_inicio" type="date" required class="w-full p-2 border rounded-md">
-          <input name="data_final" type="date" class="w-full p-2 border rounded-md">
-          <select name="dia_semana" required class="w-full p-2 border rounded-md">
-            <option value="">Selecione o dia da semana</option>
-            <option value="segunda">Segunda-feira</option>
-            <option value="terca">Terça-feira</option>
-            <option value="quarta">Quarta-feira</option>
-            <option value="quinta">Quinta-feira</option>
-            <option value="sexta">Sexta-feira</option>
-            <option value="sabado">Sábado</option>
-            <option value="domingo">Domingo</option>
-          </select>
-          <textarea name="objetivo" rows="2" class="w-full p-2 border rounded-md"
-            placeholder="Objetivo do treino"></textarea>
-          <input name="observacoes" type="text" class="w-full p-2 border rounded-md" placeholder="Observações">
-
-          <div class="flex justify-between gap-2 pt-4">
-            <button type="button" onclick="closeModal('treinoModal')" class="border p-2 rounded-md">Cancelar</button>
-            <button type="submit" class="bg-yellow-400 text-black text-white p-2 rounded-md">Salvar Treino</button>
-          </div>
-          <!-- Botão para abrir manualmente o modal de exercício -->
-          <button type="button" onclick="abrirModalExercicioManualmente()"
-            class="mt-2 bg-purple-600 text-white p-2 rounded-md w-full">
-            Adicionar Exercícios
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL DE EXERCÍCIO -->
-  <div id="exercicioModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-    <div class="erp-card rounded-xl shadow-xl w-full max-w-2xl p-6">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-xl font-bold text-gray-900">Adicionar Exercícios ao Treino</h2>
-        <button onclick="closeModal('exercicioModal')" class="text-gray-500 hover:text-gray-700">✕</button>
-      </div>
-
-      <form id="formExercicio">
-        {% csrf_token %}
-        <input type="hidden" name="cod_aluno" id="codAlunoExercicio">
-
-        <div class="space-y-4">
-          <select name="cod_treino" id="treinosDropdown" required class="w-full p-2 border rounded-md">
-            <option value="">Selecione um treino</option>
-          </select>
-
-          <input name="tipo_treino" type="text" placeholder="Tipo de treino" required
-            class="w-full p-2 border rounded-md">
-
-          <div id="exerciciosContainer" class="space-y-3">
-            <div class="grid grid-cols-4 gap-2">
-              <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="p-2 border rounded-md" required>
-              <input name="serie[]" type="number" placeholder="Séries" class="p-2 border rounded-md" required>
-              <input name="repeticao[]" type="number" placeholder="Repetições" class="p-2 border rounded-md" required>
-              <input name="intervalo[]" type="text" placeholder="Intervalo" class="p-2 border rounded-md" required>
-            </div>
-          </div>
-
-          <button type="button" onclick="addExercicio()" class="text-blue-600 text-sm">+ Adicionar exercício</button>
-
-          <div class="flex justify-end gap-2 pt-4">
-            <button type="button" onclick="closeModal('exercicioModal')" class="border p-2 rounded-md">Cancelar</button>
-            <button type="submit" class="bg-green-600 text-white p-2 rounded-md">Salvar Exercícios</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <script>
+<script>
     function closeModal(id) {
       document.getElementById(id).classList.add("hidden");
     }
@@ -1172,12 +976,12 @@
     function addExercicio() {
       const container = document.getElementById("exerciciosContainer");
       const div = document.createElement("div");
-      div.className = "grid grid-cols-4 gap-2";
+      div.className = "grid grid-cols-2 sm:grid-cols-4 gap-2";
       div.innerHTML = `
-    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="p-2 border rounded-md" required>
-    <input name="serie[]" type="number" placeholder="Séries" class="p-2 border rounded-md" required>
-    <input name="repeticao[]" type="number" placeholder="Repetições" class="p-2 border rounded-md" required>
-    <input name="intervalo[]" type="text" placeholder="Intervalo" class="p-2 border rounded-md" required>
+    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
+    <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
+    <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
+    <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
   `;
       container.appendChild(div);
     }
@@ -1336,8 +1140,7 @@
     });
 
   </script>
-  <!-- SCRIPTS treino -->
-  <script>
+<script>
     function closeModal(id) {
       document.getElementById(id).classList.add("hidden");
     }
@@ -1348,12 +1151,12 @@
     function addExercicio() {
       const container = document.getElementById("exerciciosContainer");
       const div = document.createElement("div");
-      div.className = "grid grid-cols-4 gap-2";
+      div.className = "grid grid-cols-2 sm:grid-cols-4 gap-2";
       div.innerHTML = `
-    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="p-2 border rounded-md" required>
-    <input name="serie[]" type="number" placeholder="Séries" class="p-2 border rounded-md" required>
-    <input name="repeticao[]" type="number" placeholder="Repetições" class="p-2 border rounded-md" required>
-    <input name="intervalo[]" type="text" placeholder="Intervalo" class="p-2 border rounded-md" required>
+    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
+    <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
+    <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
+    <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
   `;
       container.appendChild(div);
     }
@@ -1402,114 +1205,7 @@
       openModal('exercicioModal');
     }
   </script>
-
-
-
-  <!-- Avaliação Modal -->
-  <div id="avaliacaoModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-    <div class="erp-card rounded-xl shadow-xl w-full max-w-2xl mx-4 sm:my-10 p-4 sm:p-6 overflow-y-auto max-h-screen">
-
-      {% if mensagem_sucesso %}
-      <div class="mb-4 px-4 py-3 rounded-md bg-green-100 text-green-800 border border-green-300">
-        {{ mensagem_sucesso }}
-      </div>
-      {% endif %}
-
-      {% if mensagem_erro %}
-      <div class="mb-4 px-4 py-3 rounded-md bg-red-100 text-red-800 border border-red-300">
-        {{ mensagem_erro }}
-      </div>
-      {% endif %}
-
-      <form id="formAvaliacao" action="{% url 'salvar_avaliacao' cod_instrutor=cod_instrutor %}" method="POST">
-        {% csrf_token %}
-        <div class="flex justify-between items-center mb-4">
-          <h3 class="text-xl font-bold text-gray-900">Nova Avaliação Física</h3>
-          <button type="button" onclick="closeModal('avaliacaoModal')" class="text-gray-500 hover:text-gray-700">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
-              stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="space-y-4">
-          <!-- Aluno -->
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Aluno</label>
-            <select name="cod_aluno" id="codAluno" class="w-full p-2 border border-gray-300 rounded-md" required>
-              <option value="">Selecione um aluno</option>
-              {% for aluno in alunos %}
-              <option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <!-- Instrutor -->
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Instrutor</label>
-            <input type="text" class="w-full p-2 border border-gray-300 rounded-md "
-              value="{{ instrutor_nome }}" readonly>
-            <input type="hidden" name="cod_instrutor" id="codInstrutorId" value="{{ instrutor_id }}">
-          </div>
-
-          <!-- Dados -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">Data da Avaliação</label>
-              <input type="date" name="data_avaliacao" id="dataAvaliacao"
-                class="w-full p-2 border border-gray-300 rounded-md" required>
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">Peso (kg)</label>
-              <input type="number" name="peso" id="peso" step="0.1" class="w-full p-2 border border-gray-300 rounded-md"
-                oninput="calcularIMC()" required>
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">Altura (m)</label>
-              <input type="number" name="altura" id="altura" step="0.01"
-                class="w-full p-2 border border-gray-300 rounded-md" oninput="calcularIMC()" required>
-            </div>
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">IMC</label>
-              <input type="number" name="imc" id="imc" step="0.01"
-                class="w-full p-2 border border-gray-300 rounded-md " readonly>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <!-- Meta -->
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">Meta</label>
-              <input type="number" name="meta" id="meta" step="0.1"
-                class="w-full p-2 border border-gray-300 rounded-md">
-            </div>
-
-            <!-- Observações -->
-            <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">Observações</label>
-              <textarea name="observacoes" id="observacoes" class="w-full p-2 border border-gray-300 rounded-md"
-                rows="3"></textarea>
-            </div>
-          </div>
-
-          <!-- Botões -->
-          <div class="flex flex-col sm:flex-row justify-end sm:space-x-3 pt-4 space-y-2 sm:space-y-0">
-            <button type="button" onclick="closeModal('avaliacaoModal')"
-              class="w-full sm:w-auto px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:">
-              Cancelar
-            </button>
-            <button type="submit"
-              class="w-full sm:w-auto px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">
-              Salvar Avaliação
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-  <!-- script calcula imc -->
-  <script>
+<script>
     function calcularIMC() {
       const peso = parseFloat(document.getElementById('peso').value);
       const altura = parseFloat(document.getElementById('altura').value);
@@ -1530,8 +1226,7 @@
       document.getElementById(id).classList.remove('hidden');
     }
   </script>
-  <!-- ################# -->
-  <script>
+<script>
     // Modal functions
     function openModal(id) {
       document.getElementById(id).classList.remove('hidden');
@@ -1545,12 +1240,12 @@
     function addExercicio() {
       const container = document.getElementById('exerciciosContainer');
       const div = document.createElement('div');
-      div.className = 'grid grid-cols-4 gap-2';
+      div.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
       div.innerHTML = `
-        <input type="text" class="p-2 border border-gray-300 rounded-md" placeholder="Exercício">
-        <input type="number" class="p-2 border border-gray-300 rounded-md" placeholder="Séries">
-        <input type="number" class="p-2 border border-gray-300 rounded-md" placeholder="Repetições">
-        <input type="text" class="p-2 border border-gray-300 rounded-md" placeholder="Intervalo">
+        <input type="text" class="erp-input" placeholder="Exercício">
+        <input type="number" class="erp-input" placeholder="Séries">
+        <input type="number" class="erp-input" placeholder="Repetições">
+        <input type="text" class="erp-input" placeholder="Intervalo">
       `;
       container.appendChild(div);
     }
@@ -1587,7 +1282,5 @@
       });
     });
   </script>
-<nav class="erp-bottombar" aria-label="Navegação principal"><a class="ativo" href="{% url 'dashboard' %}">Início</a><a href="../instrutores">Instrutores</a><a href="../test">Alunos</a></nav>
 </body>
-
 </html>
