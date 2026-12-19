@@ -499,7 +499,23 @@
             } {% if not forloop.last %}, {% endif %}
             {% endfor %}
   ];
+                        function esc(v) {
+              return String(v ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+              }[c]));
+            }
 
+            let alunosPaginaAtual = [];
+
+            function verAlunoPorIndice(i) {
+              const a = alunosPaginaAtual[i];
+              verAluno(a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
+            }
+
+            function editarAlunoPorIndice(i) {
+              const a = alunosPaginaAtual[i];
+              editarAluno(a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
+            }
             const alunosPorPagina = 5;
             let paginaAtual = 1;
             let alunosFiltrados = alunos;
@@ -509,10 +525,11 @@
             const prevBtn = document.getElementById('prevPage');
             const nextBtn = document.getElementById('nextPage');
 
-            function renderTabela() {
+                        function renderTabela() {
               const inicio = (paginaAtual - 1) * alunosPorPagina;
               const fim = inicio + alunosPorPagina;
               const alunosPagina = alunosFiltrados.slice(inicio, fim);
+              alunosPaginaAtual = alunosPagina;
 
               tableBody.innerHTML = '';
 
@@ -525,45 +542,29 @@
       `;
                 tableBody.appendChild(linha);
               } else {
-                alunosPagina.forEach(aluno => {
+                alunosPagina.forEach((aluno, i) => {
                   const linha = document.createElement('tr');
                   linha.innerHTML = `
           <td class="px-6 py-4 whitespace-nowrap">
             <div class="flex items-center">
               <div class="flex-shrink-0 h-10 w-10">
-                <img class="h-10 w-10 rounded-full" src="${aluno.foto}" alt="${aluno.nome}">
+                <img class="h-10 w-10 rounded-full" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">
               </div>
               <div class="ml-4">
-                <div class="text-sm font-medium text-gray-900">${aluno.nome}</div>
-                <div class="text-sm text-gray-500">${aluno.email}</div>
+                <div class="text-sm font-medium text-gray-900">${esc(aluno.nome)}</div>
+                <div class="text-sm text-gray-500">${esc(aluno.email)}</div>
               </div>
             </div>
           </td>
           <td class="px-6 py-4 whitespace-nowrap">
             <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${aluno.status === 'Ativo' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
-              ${aluno.status}
+              ${esc(aluno.status)}
             </span>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${aluno.ultimo_treino}</td>
+          <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${esc(aluno.ultimo_treino)}</td>
           <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-            <a href="#" class="text-blue-600 hover:text-blue-900 mr-3" onclick="verAluno(
-              '${aluno.nome.replace(/'/g, "\\'")}',
-              '${aluno.email.replace(/'/g, "\\'")}',
-              '${aluno.telefone.replace(/'/g, "\\'")}',
-              '${aluno.cpf.replace(/'/g, "\\'")}',
-              '${aluno.status.replace(/'/g, "\\'")}',
-              '${aluno.ultimo_treino.replace(/'/g, "\\'")}',
-              '${aluno.foto.replace(/'/g, "\\'")}'
-            )">Ver</a>
-            <a href="#" class="text-green-600 hover:text-green-900" onclick="editarAluno(
-              '${aluno.nome.replace(/'/g, "\\'")}',
-              '${aluno.email.replace(/'/g, "\\'")}',
-              '${aluno.telefone.replace(/'/g, "\\'")}',
-              '${aluno.cpf.replace(/'/g, "\\'")}',
-              '${aluno.status.replace(/'/g, "\\'")}',
-              '${aluno.ultimo_treino.replace(/'/g, "\\'")}',
-              '${aluno.foto.replace(/'/g, "\\'")}'
-            )">Editar</a>
+            <a href="#" class="text-blue-600 hover:text-blue-900 mr-3" onclick="verAlunoPorIndice(${i})">Ver</a>
+            <a href="#" class="text-green-600 hover:text-green-900" onclick="editarAlunoPorIndice(${i})">Editar</a>
           </td>
         `;
                   tableBody.appendChild(linha);
@@ -815,13 +816,13 @@
                     div.innerHTML = `
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <h3 class="text-blue-700 font-semibold text-lg">Tipo: ${treino.tipo_treino || '-'}</h3>
+              <h3 class="text-blue-700 font-semibold text-lg">Tipo: ${esc(treino.tipo_treino || '-')}</h3>
               <p class="text-sm text-gray-600">Data Início: ${formatarDataBR(treino.data_inicio)}</p>
               <p class="text-sm text-gray-600">Data Final: ${formatarDataBR(treino.data_final)}</p>
             </div>
             <div>
-              <p class="text-sm text-gray-600">Objetivo: ${treino.objetivo || '-'}</p>
-              <p class="text-sm text-gray-600">Observações: ${treino.observacoes || '-'}</p>
+              <p class="text-sm text-gray-600">Objetivo: ${esc(treino.objetivo || '-')}</p>
+              <p class="text-sm text-gray-600">Observações: ${esc(treino.observacoes || '-')}</p>
               <p class="text-sm text-gray-600">Concluído: ${treino.treino_concluido ? 'Sim' : 'Não'}</p>
             </div>
           </div>
@@ -855,11 +856,11 @@
                   const li = document.createElement('li');
                   li.innerHTML = `
         <div class="bg-gray-100 p-3 rounded-md shadow-sm">
-          <p><strong>ID:</strong> ${ex.cod_exercicio}</p>
-          <p><strong>Exercício:</strong> ${ex.exercicio}</p>
-          <p><strong>Séries:</strong> ${ex.serie}</p>
-          <p><strong>Repetições:</strong> ${ex.repeticao}</p>
-          <p><strong>Intervalo:</strong> ${ex.intervalo}</p>
+          <p><strong>ID:</strong> ${esc(ex.cod_exercicio)}</p>
+          <p><strong>Exercício:</strong> ${esc(ex.exercicio)}</p>
+          <p><strong>Séries:</strong> ${esc(ex.serie)}</p>
+          <p><strong>Repetições:</strong> ${esc(ex.repeticao)}</p>
+          <p><strong>Intervalo:</strong> ${esc(ex.intervalo)}</p>
           <p><strong>Concluído:</strong> ${ex.concluido ? 'Sim' : 'Não'}</p>
         </div>
       `;
@@ -944,12 +945,13 @@
 
             </div>
 
+            {{ ultimos_treinos|default:"[]"|json_script:"ultimos-treinos" }}
+            {{ alunos_ids|default:"[]"|json_script:"alunos-ids" }}
             <script>
               const treinoCount = {{ treino_count|default:0 }};
               const avaliacaoCount = {{ avaliacao_count|default:0 }};
-              const ultimosTreinos = {{ ultimos_treinos|default:"[]"|safe }};
-              const alunosIds = {{ alunos_ids|default:"[]"|safe }};
-
+              const ultimosTreinos = JSON.parse(document.getElementById('ultimos-treinos').textContent);
+              const alunosIds = JSON.parse(document.getElementById('alunos-ids').textContent);
               // 📊 Gráfico 1: Estatísticas Gerais
               const ctxTotais = document.getElementById('graficoTotais').getContext('2d');
               new Chart(ctxTotais, {

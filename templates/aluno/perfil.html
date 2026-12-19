@@ -703,10 +703,13 @@
     <canvas id="graficoProgresso" height="200"></canvas>
 </div>
 
+{{ grafico_labels|json_script:"grafico-labels" }}
+{{ grafico_pesos|json_script:"grafico-pesos" }}
+{{ grafico_imcs|json_script:"grafico-imcs" }}
 <script>
-    const labels = {{ grafico_labels|safe }};
-    const pesos = {{ grafico_pesos|safe }};
-    const imcs = {{ grafico_imcs|safe }};
+    const labels = JSON.parse(document.getElementById('grafico-labels').textContent);
+    const pesos = JSON.parse(document.getElementById('grafico-pesos').textContent);
+    const imcs = JSON.parse(document.getElementById('grafico-imcs').textContent);
     const meta = {{ meta_peso|default:"null" }};
 
     const ctx = document.getElementById('graficoProgresso').getContext('2d');

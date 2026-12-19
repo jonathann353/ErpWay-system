@@ -164,6 +164,7 @@
                     <div id="statusChart" class="h-68 w-full mx-auto"></div>
                 </div>
                     <script>
+                        
                         document.addEventListener('DOMContentLoaded', function () {
                             Highcharts.chart('statusChart', {
                                 chart: {
@@ -528,6 +529,12 @@
 </div>
 
 <script>
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
     const allStudents = [
         {% for aluno in alunos %}
         {
@@ -587,17 +594,17 @@
                 const row = document.createElement('tr');
                 row.classList.add('hover:bg-gray-50', 'transition-colors', 'duration-150');
                 row.innerHTML = `
-                    <td class="px-6 py-4 whitespace-nowrap">${aluno.nome}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${aluno.cpf}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${aluno.email}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${aluno.telefone}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(aluno.nome)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(aluno.cpf)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(aluno.email)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(aluno.telefone)}</td>
                     <td class="px-6 py-4 whitespace-nowrap">
                         <span class="inline-block px-3 py-1 rounded-full text-xs font-semibold
                         ${aluno.status === 'Ativo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
-                            ${aluno.status}
+                            ${esc(aluno.status)}
                         </span>
                     </td>
-                    <td class="px-6 py-4 whitespace-nowrap">${aluno.nome_instrutor}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(aluno.nome_instrutor)}</td>
                 `;
                 studentsTableBody.appendChild(row);
             });
@@ -687,11 +694,11 @@ clearStudentFilters.addEventListener('click', () => {
                 const row = document.createElement('tr');
                 row.classList.add('hover:bg-gray-50', 'transition-colors', 'duration-150');
                 row.innerHTML = `
-                    <td class="px-6 py-4 whitespace-nowrap">${instrutor.cod_instrutor}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${instrutor.nome}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${instrutor.num_confef}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${instrutor.telefone}</td>
-                    <td class="px-6 py-4 whitespace-nowrap">${instrutor.funcao}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(instrutor.cod_instrutor)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(instrutor.nome)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(instrutor.num_confef)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(instrutor.telefone)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${esc(instrutor.funcao)}</td>
                 `;
                 instructorsTableBody.appendChild(row);
             });
