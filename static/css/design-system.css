@@ -1,0 +1,196 @@
+/* ERP Way Systems — design system
+   Identidade: amarelo da marca sobre preto/grafite, superfícies claras.
+   Mobile-first: regras base para telas pequenas, ajustes com min-width. */
+
+:root {
+  --brand: rgb(255, 208, 0);
+  --brand-dark: #c9a400;
+  --ink: #141414;
+  --ink-soft: #2b2b2b;
+  --surface: #ffffff;
+  --surface-muted: #f6f6f4;
+  --border: #e5e3dc;
+  --text: #1c1c1a;
+  --text-muted: #6b6a63;
+  --success-bg: #dcfce7;
+  --success-text: #166534;
+  --warning-bg: #fef3c7;
+  --warning-text: #92400e;
+  --danger-bg: #fee2e2;
+  --danger-text: #991b1b;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(20, 20, 20, .06);
+  --shadow: 0 8px 24px rgba(20, 20, 20, .10);
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --touch: 44px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--surface-muted);
+  line-height: 1.5;
+}
+
+img, canvas, svg, video { max-width: 100%; }
+canvas { height: auto; }
+
+/* ---------- Componentes ---------- */
+
+.ds-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-4);
+}
+
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: .625rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, transform .1s ease;
+}
+.ds-btn:hover { background: var(--brand); color: var(--ink); }
+.ds-btn:active { transform: translateY(1px); }
+.ds-btn--ghost {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+.ds-btn--ghost:hover { background: var(--surface-muted); color: var(--text); }
+
+.ds-badge {
+  display: inline-block;
+  padding: .15rem .6rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 600;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+.ds-badge--success { background: var(--success-bg); color: var(--success-text); }
+.ds-badge--warning { background: var(--warning-bg); color: var(--warning-text); }
+.ds-badge--danger { background: var(--danger-bg); color: var(--danger-text); }
+
+.ds-alert {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.ds-alert--success { background: var(--success-bg); color: var(--success-text); }
+.ds-alert--danger { background: var(--danger-bg); color: var(--danger-text); }
+
+/* Formulários: fonte de 16px evita zoom automático no iOS */
+input, select, textarea {
+  font: inherit;
+  font-size: 16px;
+}
+.ds-field { display: grid; gap: var(--space-1); margin-bottom: var(--space-4); }
+.ds-field label { font-weight: 600; font-size: .9rem; }
+.ds-input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: .625rem .875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.ds-input:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+  border-color: var(--brand-dark);
+}
+
+/* Tabelas: rolagem horizontal controlada no mobile */
+.ds-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.ds-table { width: 100%; border-collapse: collapse; min-width: 560px; }
+.ds-table th, .ds-table td {
+  padding: .75rem 1rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.ds-table th {
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+}
+.ds-table tbody tr:hover { background: #fffbe6; }
+
+/* Alvos de toque confortáveis em qualquer tela */
+button, [role="button"], a.ds-btn { min-height: var(--touch); }
+@media (pointer: coarse) {
+  a { padding-top: .35rem; padding-bottom: .35rem; }
+}
+
+/* ---------- Ajustes sobre as utilidades existentes ----------
+   Recolore os acentos azuis/índigo das telas atuais para a marca,
+   sem tocar no HTML nem nos scripts. */
+.bg-blue-500, .bg-blue-600, .bg-indigo-500, .bg-indigo-600,
+.bg-primary-500, .bg-primary-600 {
+  background-color: var(--ink) !important;
+  color: var(--brand) !important;
+}
+.hover\:bg-blue-700:hover, .hover\:bg-indigo-700:hover,
+.hover\:bg-primary-700:hover {
+  background-color: var(--brand) !important;
+  color: var(--ink) !important;
+}
+.text-blue-500, .text-blue-600, .text-indigo-600,
+.text-primary-600, .text-primary-700 {
+  color: var(--brand-dark) !important;
+}
+.text-blue-300 { color: var(--brand) !important; }
+.border-blue-500, .focus\:border-indigo-500:focus,
+.focus\:ring-indigo-500:focus {
+  border-color: var(--brand-dark) !important;
+  --tw-ring-color: rgba(255, 208, 0, .45) !important;
+}
+.bg-gray-900, .bg-gray-800 { background-color: var(--ink) !important; }
+
+/* Modais e painéis fixos respiram no mobile */
+.fixed.inset-0 > div { max-height: 92dvh; overflow-y: auto; }
+
+/* ---------- Breakpoints ---------- */
+@media (min-width: 640px) {
+  .ds-card { padding: var(--space-6); }
+  input, select, textarea { font-size: 1rem; }
+}
+@media (min-width: 1024px) {
+  .ds-table { min-width: 0; }
+  .ds-table th, .ds-table td { white-space: normal; }
+}
