@@ -1,16 +1,14 @@
 {% load static %}
 
 {% block style %}
-<link rel="stylesheet" href="{% static 'css/base.css' %}">
-<link rel="stylesheet" href="{% static 'css/aluno.css' %}">
-<link rel="stylesheet" href="{% static 'css/design-system.css' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
 <script src="https://cdn.tailwindcss.com"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 <script src="https://code.highcharts.com/highcharts.js"></script>
 {% endblock style %}
 
 {% block content %}
-<div x-data="{ sidebarOpen: false }" class="flex h-screen bg-gray-100">
+<div x-data="{ sidebarOpen: false }" class="erp-app flex h-screen">
     <div :class="sidebarOpen ? 'block' : 'hidden'" @click="sidebarOpen = false"
         class="fixed inset-0 z-20 transition-opacity bg-black opacity-50 lg:hidden"></div>
 
@@ -18,7 +16,7 @@
         class="fixed inset-y-0 left-0 z-30 w-64 overflow-y-auto transition duration-300 transform bg-gray-900 lg:translate-x-0 lg:static lg:inset-0 shadow-lg">
         <div class="flex flex-col items-center justify-center mt-8 px-4">
             <div class="flex items-center">
-                <svg class="w-12 h-12 text-blue-500" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <svg class="w-12 h-12 text-yellow-400" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path
                         d="M364.61 390.213C304.625 450.196 207.37 450.196 147.386 390.213C117.394 360.22 102.398 320.911 102.398 281.6C102.398 242.291 117.394 202.981 147.386 172.989C147.386 230.4 153.6 281.6 230.4 307.2C230.4 256 256 102.4 294.4 76.7999C320 128 334.618 142.997 364.608 172.989C394.601 202.981 409.597 242.291 409.597 281.6C409.597 320.911 394.601 360.22 364.61 390.213Z"
                         fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -31,7 +29,7 @@
             </div>
             <div class="mt-4 text-xl font-medium text-white">
                 {% if user.is_authenticated %}
-                Bem-vindo(a), <span class="text-blue-300">{{ user.username }}</span>!
+                Bem-vindo(a), <span class="text-yellow-300">{{ user.username }}</span>!
                 {% else %}
                 Olá, visitante!
                 {% endif %}
@@ -96,7 +94,7 @@
     </div>
 
     <div class="flex-1 flex flex-col overflow-hidden">
-        <header class="flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200 shadow-md">
+        <header class="flex items-center justify-between px-6 py-4 erp-card border-b border-gray-200 shadow-md">
             <div class="flex items-center">
                 <button @click="sidebarOpen = true" class="text-gray-500 focus:outline-none lg:hidden">
                     <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -108,10 +106,10 @@
             </div>
         </header>
 
-        <main class="flex-1 overflow-x-hidden overflow-y-auto bg-gray-100 p-6">
+        <main class="flex-1 overflow-x-hidden overflow-y-auto  p-6">
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
                 <div
-                    class="bg-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-transform transform hover:scale-105">
+                    class="erp-card p-6 flex items-center justify-between transition-transform transform hover:scale-105">
                     <div>
                         <p class="text-sm font-medium text-gray-500 uppercase">Alunos Inativos</p>
                         <h4 class="text-3xl font-bold text-gray-900 mt-1">{{ total_inativos }}</h4>
@@ -122,7 +120,7 @@
                 </div>
 
                 <div
-                    class="bg-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-transform transform hover:scale-105">
+                    class="erp-card p-6 flex items-center justify-between transition-transform transform hover:scale-105">
                     <div>
                         <p class="text-sm font-medium text-gray-500 uppercase">Alunos Ativos</p>
                         <h4 class="text-3xl font-bold text-gray-900 mt-1">{{ total_alunos }}</h4>
@@ -133,7 +131,7 @@
                 </div>
 
                 <div
-                    class="bg-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-transform transform hover:scale-105">
+                    class="erp-card p-6 flex items-center justify-between transition-transform transform hover:scale-105">
                     <div>
                         <p class="text-sm font-medium text-gray-500 uppercase">Faturamento Mensal</p>
                         <h4 class="text-3xl font-bold text-gray-900 mt-1">R$ {{ soma_valores|floatformat:2 }}</h4>
@@ -144,7 +142,7 @@
                 </div>
 
                 <div
-                    class="bg-white rounded-xl shadow-lg p-6 flex items-center justify-between transition-transform transform hover:scale-105">
+                    class="erp-card p-6 flex items-center justify-between transition-transform transform hover:scale-105">
                     <div>
                         <p class="text-sm font-medium text-gray-500 uppercase">Último Pagamento</p>
                         <h4 class="text-3xl font-bold text-gray-900 mt-1">R$ {{ ultimo_pagamento|floatformat:2 }}</h4>
@@ -158,7 +156,7 @@
             {# Section for Charts #}
             <h2 class="text-2xl font-semibold text-gray-800 mb-6 mt-8">Análises Visuais</h2>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-                <div class="bg-white rounded-xl shadow-lg p-6">
+                <div class="erp-card p-6">
                     <h3 class="text-lg font-semibold text-gray-800 mb-4">
                         Distribuição de Alunos por Status
                     </h3>
@@ -225,14 +223,14 @@
                         });
                     </script>
 
-                <div class="bg-white rounded-xl shadow-lg p-6">
+                <div class="erp-card p-6">
                     <h3 class="text-lg font-semibold text-gray-800 mb-4">Tendência de Faturamento Mensal</h3>
                     <canvas id="faturamentoChart"></canvas>
                 </div>
             </div>
 
             <div class="flex flex-col lg:flex-row lg:space-x-6"> {# Changed to flex-col and lg:flex-row for better responsiveness and side-by-side layout #}
-                <div class="w-full bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden mb-6 lg:mb-0">
+                <div class="w-full erp-card border border-gray-200 overflow-hidden mb-6 lg:mb-0">
                     <div x-data="{
                         openTab: 1,
                         activeClasses: 'border-b-2 border-blue-600 text-blue-700',
@@ -263,7 +261,7 @@
                             </button>
                         </div>
                         <div class="w-full">
-                            <div x-show="openTab === 1" class="overflow-y-auto overflow-x-auto">
+                            <div x-show="openTab === 1" class="erp-scroll-x overflow-y-auto">
                                 {% if messages %}
                                 {% for message in messages %}
                                 <div id="alertBox" class="relative p-4 pr-12 mb-4 text-white border border-solid rounded-lg
@@ -295,18 +293,18 @@
                                 <div class="mb-4 flex flex-col md:flex-row md:items-center md:space-x-4 space-y-2 md:space-y-0">
                                 <!-- Campo de busca -->
                                 <input type="text" id="searchInputStudents" placeholder="Buscar por nome, CPF, telefone ou e-mail..."
-                                    class="w-full md:w-2/3 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    class="w-full md:w-2/3 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-400">
 
                                 <!-- Filtro de status -->
                                 <select id="statusFilterStudents"
-                                    class="w-full md:w-1/3 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    class="w-full md:w-1/3 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-400">
                                     <option value="">Todos os Status</option>
                                     <option value="Ativo">Ativo</option>
                                     <option value="Inativo">Inativo</option>
                                 </select>
                             </div>
                                 <table class="min-w-full text-sm text-gray-800">
-                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0 bg-white z-10">
+                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0 erp-card z-10">
                                         <tr>
                                             <th class="px-6 py-3 text-left font-medium uppercase tracking-wide">Nome</th>
                                             <th class="px-6 py-3 text-left font-medium uppercase tracking-wide">Cpf</th>
@@ -328,13 +326,13 @@
                                 </div>
                             </div>
 
-                            <div x-show="openTab === 2" class="overflow-y-auto overflow-x-auto">
+                            <div x-show="openTab === 2" class="erp-scroll-x overflow-y-auto">
                                 <div class="mb-4">
                                     <input type="text" id="searchInputInstructors" placeholder="Buscar por nome, número Confef, ou telefone..."
-                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-400">
                                 </div>
                                 <table class="min-w-full text-sm text-gray-800">
-                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0 bg-white z-10">
+                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0 erp-card z-10">
                                         <tr>
                                             <th class="px-6 py-3 text-left font-medium uppercase tracking-wide">ID</th>
                                             <th class="px-6 py-3 text-left font-medium uppercase tracking-wide">Nome</th>
@@ -358,14 +356,14 @@
                         </div>
                     </div>
                 </div>
-                <div class="w-full lg:w-5/12 bg-white rounded-xl shadow-lg p-6">
+                <div class="w-full lg:w-5/12 erp-card p-6">
                     <h2 class="text-xl font-semibold text-gray-800 mb-5 flex items-center">
                         <i class="fas fa-bolt mr-2 text-yellow-500"></i> Funcionalidades Rápidas
                     </h2>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                         <button onclick="openModal('modalAluno')"
-                            class="flex items-center justify-center px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors duration-200 text-base font-medium shadow-md">
+                            class="flex items-center justify-center px-4 py-3 bg-yellow-400 text-black text-white rounded-lg hover:bg-yellow-300 transition-colors duration-200 text-base font-medium shadow-md">
                             <i class="fas fa-user-plus mr-2"></i>Cadastrar Novo Aluno
                         </button>
                         <a href="#"
@@ -383,7 +381,7 @@
 
 <div id="modalAluno"
     class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-lg shadow-2xl p-8 w-full max-w-2xl relative animate-fade-in-up">
+    <div class="erp-card-2xl p-8 w-full max-w-2xl relative animate-fade-in-up">
         <h2 class="text-2xl font-bold text-gray-800 mb-6">Cadastrar Novo Aluno</h2>
         <form action="{% url 'cadastrar_aluno' %}" method="post" class="space-y-4">
             {% csrf_token %}
@@ -392,27 +390,27 @@
                 <div>
                     <label for="nome" class="block text-sm font-medium text-gray-700">Nome Completo</label>
                     <input type="text" id="nome" name="nome" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                 </div>
                 <div>
                     <label for="cpf" class="block text-sm font-medium text-gray-700">CPF</label>
                     <input type="text" id="cpf" name="cpf" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                 </div>
                 <div>
                     <label for="email" class="block text-sm font-medium text-gray-700">Email</label>
                     <input type="email" id="email" name="email" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                 </div>
                 <div>
                     <label for="telefone" class="block text-sm font-medium text-gray-700">Telefone</label>
                     <input type="text" id="telefone" name="telefone" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                 </div>
                 <div>
                     <label for="instrutor" class="block text-sm font-medium text-gray-700">Instrutor</label>
                     <select id="instrutor" name="Cod_instrutor" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                         <option value="">Selecione um instrutor</option>
                         {% for instrutor in instrutores %}
                         <option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>
@@ -422,7 +420,7 @@
                 <div>
                     <label for="status" class="block text-sm font-medium text-gray-700">Status</label>
                     <select id="status" name="status" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                         <option value="Ativo">Ativo</option>
                         <option value="Inativo">Inativo</option>
                     </select>
@@ -430,12 +428,12 @@
                 <div>
                     <label for="data_nascimento" class="block text-sm font-medium text-gray-700">Data de Nascimento</label>
                     <input type="date" id="data_nascimento" name="data_nascimento" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                 </div>
                 <div>
                     <label for="sexo" class="block text-sm font-medium text-gray-700">Sexo</label>
                     <select id="sexo" name="sexo" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                         <option value="Masculino">Masculino</option>
                         <option value="Feminino">Feminino</option>
                         <option value="Outro">Outro</option>
@@ -444,7 +442,7 @@
                 <div>
                     <label for="plano" class="block text-sm font-medium text-gray-700">Plano</label>
                     <select id="plano" name="plano" required
-                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                        class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                         <option value="">Selecione um plano</option>
                         {% for plano in planos %}
                         <option value="{{ plano.id }}">{{ plano.nome }} - R$ {{ plano.valor_mensal }}</option>
@@ -474,13 +472,13 @@
                     </script>
 
                     <h3 class="text-xl font-semibold text-gray-800 mb-4 mt-8 flex items-center">
-                        <i class="fas fa-filter mr-2 text-blue-500"></i> Filtros Avançados
+                        <i class="fas fa-filter mr-2 text-yellow-400"></i> Filtros Avançados
                     </h3>
                     <form method="get" action="#" class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label for="filter_status" class="block text-sm font-medium text-gray-700">Status</label>
                             <select id="filter_status" name="status"
-                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                                 <option value="">Todos</option>
                                 <option value="ativo">Ativo</option>
                                 <option value="inativo">Inativo</option>
@@ -490,7 +488,7 @@
                         <div>
                             <label for="filter_unidade" class="block text-sm font-medium text-gray-700">Unidade</label>
                             <select id="filter_unidade" name="unidade"
-                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500">
+                                class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500">
                                 <option value="">Todas</option>
                                 <option value="porto_alegre">Porto Alegre</option>
                                 <option value="caxias">Caxias do Sul</option>
@@ -502,9 +500,9 @@
                             <label class="block text-sm font-medium text-gray-700">Período de Cadastro</label>
                             <div class="flex flex-col sm:flex-row gap-3 mt-1">
                                 <input type="date" name="inicio"
-                                    class="w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                                    class="w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                                 <input type="date" name="fim"
-                                    class="w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-blue-500 focus:border-blue-500" />
+                                    class="w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-yellow-400 focus:border-blue-500" />
                             </div>
                         </div>
 
@@ -517,7 +515,7 @@
 
                         <div class="md:col-span-2 mt-4">
                             <button type="submit"
-                                class="w-full px-5 py-3 bg-blue-500 text-white rounded-md hover:bg-blue-600 transition-colors duration-200 text-lg font-medium shadow-md">
+                                class="w-full px-5 py-3 bg-blue-500 text-white rounded-md hover:bg-yellow-400 text-black transition-colors duration-200 text-lg font-medium shadow-md">
                                 <i class="fas fa-search mr-2"></i>Aplicar Filtros
                             </button>
                         </div>
@@ -749,3 +747,4 @@ clearStudentFilters.addEventListener('click', () => {
     });
 </script>
 {% endblock content %}
+<nav class="erp-bottombar" aria-label="Navegação principal"><a class="ativo" href="{% url 'dashboard' %}">Início</a><a href="../instrutores">Instrutores</a><a href="../test">Alunos</a></nav>
