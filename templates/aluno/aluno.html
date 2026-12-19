@@ -3,8 +3,7 @@
 {% load static %}
 
 {% block style %}
-<link rel="stylesheet" href="{% static 'css/base.css' %}">
-<link rel="stylesheet" href="{% static 'css/aluno.css' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
 <!-- Tailwind CSS CDN -->
 <script src="https://cdn.tailwindcss.com"></script>
 <!-- Alpine.js CDN -->
@@ -30,7 +29,7 @@
 
   <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
     {% for aluno in alunos %}
-    <div class="bg-white rounded-xl shadow-md p-6 hover:shadow-lg transition-shadow">
+    <div class="erp-card rounded-xl shadow-md p-6 hover:shadow-lg transition-shadow">
       <h3 class="text-lg font-semibold text-gray-800 mb-2">{{ aluno.nome }}</h3>
       <p class="text-sm text-gray-600"><strong>CPF:</strong> {{ aluno.cpf }}</p>
       <p class="text-sm text-gray-600"><strong>Email:</strong> {{ aluno.email }}</p>
@@ -38,7 +37,7 @@
       <p class="text-sm text-gray-600"><strong>Status:</strong> {{ aluno.status|yesno:"Ativo,Inativo" }}</p>
       <p class="text-sm text-gray-600"><strong>Instrutor:</strong> {{ aluno.nome_instrutor }}</p>
       <button type="button"
-        class="mt-4 inline-block px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700"
+        class="mt-4 inline-block px-4 py-2 text-sm font-medium text-white bg-yellow-400 text-black rounded hover:bg-yellow-300"
         data-bs-toggle="modal" data-bs-target="#editModal" data-id="{{ aluno.cod_aluno }}" data-nome="{{ aluno.nome }}"
         data-cpf="{{ aluno.cpf }}" data-email="{{ aluno.email }}" data-telefone="{{ aluno.telefone }}"
         data-status="{{ aluno.status }}" data-cod_instrutor="{{ aluno.cod_instrutor }}">
@@ -62,7 +61,7 @@
               <!-- Campo oculto com cod_aluno -->
               <input type="hidden" name="cod_aluno" id="edit-cod_aluno">
 
-              <div class="bg-white p-4 rounded-lg">
+              <div class="erp-card p-4 rounded-lg">
                 <div class="relative bg-inherit">
                   <input type="text" id="edit-nome" name="nome"
                     class="peer bg-transparent h-10 w-full rounded-lg text-gray-800 placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-none"
@@ -72,7 +71,7 @@
                 </div>
               </div>
 
-              <div class="bg-white p-4 rounded-lg mt-3">
+              <div class="erp-card p-4 rounded-lg mt-3">
                 <div class="relative bg-inherit">
                   <input type="text" id="edit-cpf" name="cpf"
                     class="peer bg-transparent h-10 w-full rounded-lg text-gray-800 placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-none"
@@ -82,7 +81,7 @@
                 </div>
               </div>
 
-              <div class="bg-white p-4 rounded-lg mt-3">
+              <div class="erp-card p-4 rounded-lg mt-3">
                 <div class="relative bg-inherit">
                   <input type="email" id="edit-email" name="email"
                     class="peer bg-transparent h-10 w-full rounded-lg text-gray-800 placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-none"
@@ -92,7 +91,7 @@
                 </div>
               </div>
 
-              <div class="bg-white p-4 rounded-lg mt-3">
+              <div class="erp-card p-4 rounded-lg mt-3">
                 <div class="relative bg-inherit">
                   <input type="text" id="edit-telefone" name="telefone"
                     class="peer bg-transparent h-10 w-full rounded-lg text-gray-800 placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-none"
@@ -102,7 +101,7 @@
                 </div>
               </div>
 
-              <div class="bg-white p-4 rounded-lg mt-3">
+              <div class="erp-card p-4 rounded-lg mt-3">
                 <div class="flex items-center space-x-3">
                   <input type="checkbox" id="edit-status" name="status"
                     class="h-5 w-5 text-sky-600 focus:ring-sky-500 border-gray-300 rounded" />
@@ -110,7 +109,7 @@
                 </div>
               </div>
 
-              <div class="bg-white p-4 rounded-lg mt-3">
+              <div class="erp-card p-4 rounded-lg mt-3">
                 <div class="relative bg-inherit">
                   <input type="text" id="edit-cod_instrutor" name="cod_instrutor"
                     class="peer bg-transparent h-10 w-full rounded-lg text-gray-800 placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-none"

@@ -1,47 +1,21 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acesso negado | ERP Way Systems</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f6fb;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-        }
-        .card {
-            background: #fff;
-            border-radius: 16px;
-            box-shadow: 0 10px 30px rgba(0,0,0,.08);
-            padding: 40px;
-            max-width: 420px;
-            text-align: center;
-        }
-        .codigo { font-size: 64px; font-weight: bold; color: #4f46e5; margin: 0; }
-        h1 { font-size: 22px; margin: 8px 0; }
-        p { color: #555; }
-        a {
-            display: inline-block;
-            margin-top: 16px;
-            background: #4f46e5;
-            color: #fff;
-            padding: 12px 24px;
-            border-radius: 8px;
-            text-decoration: none;
-        }
-    </style>
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
 </head>
 <body>
-    <div class="card">
-        <p class="codigo">403</p>
-        <h1>Acesso negado</h1>
-        <p>Você não tem permissão para acessar esta página.</p>
-        <a href="javascript:history.back()">Voltar</a>
-    </div>
+    <main class="erp-auth">
+        <section class="erp-auth-card" style="text-align:center">
+            <p class="erp-eyebrow">ERP Way Systems</p>
+            <p style="font-size:4.5rem;font-weight:900;color:rgb(255,208,0);margin:0;line-height:1">403</p>
+            <h1>Acesso negado</h1>
+            <p class="sub">Você não tem permissão para acessar esta página.</p>
+            <a class="erp-btn" href="javascript:history.back()">Voltar</a>
+        </section>
+    </main>
 </body>
 </html>
