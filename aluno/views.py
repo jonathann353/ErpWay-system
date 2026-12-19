@@ -31,6 +31,8 @@ from django.contrib.auth.hashers import make_password, check_password
 
 sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
+api = requests.Session()
+api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +82,7 @@ def Aluno(request):
 
     try:
         # Requisição GET para a API externa que lista os alunos
-        response = requests.get('https://api-flask-academia.onrender.com/listar/aluno')
+        response = api.get('https://api-flask-academia.onrender.com/listar/aluno')
 
         if response.status_code == 200:
             alunos = response.json().get('dados', [])
@@ -131,7 +133,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar dados do aluno
     try:
         url_aluno = f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}'
-        response = requests.get(url_aluno)
+        response = api.get(url_aluno)
 
         if response.status_code == 200:
             dados = response.json()
@@ -145,7 +147,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar dados dos instrutores
     try:
         url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        response = requests.get(url_instrutor)
+        response = api.get(url_instrutor)
 
         if response.status_code == 200:
             dados_instrutores_raw = response.json()
@@ -190,7 +192,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar treinos e exercícios
         try:
             url_treinos = f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'
-            response = requests.get(url_treinos)
+            response = api.get(url_treinos)
 
             if response.status_code == 200:
                 dados_treinos = response.json()
@@ -244,7 +246,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar avaliações
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = requests.get(url, timeout=10)
+        response = api.get(url, timeout=10)
 
         if response.status_code == 200:
             dados = response.json()
@@ -377,7 +379,7 @@ def listar_treinos_do_aluno(request, cod_aluno):
 
     try:
         url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
-        response = requests.get(url)
+        response = api.get(url)
         response.raise_for_status()
         data = response.json()
 
@@ -437,7 +439,7 @@ def cadastrar_aluno(request):
         }
 
         try:
-            response = requests.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno)
+            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno)
             if response.status_code == 201:
                 messages.success(request, 'Aluno cadastrado com sucesso!')
             else:
@@ -451,7 +453,7 @@ def graficos(request):
     url = 'https://api-flask-academia.onrender.com/listar/aluno'
 
     try:
-        response = requests.get(url)
+        response = api.get(url)
         response.raise_for_status()
         alunos = response.json()
 
@@ -481,7 +483,7 @@ def dashboard(request):
 
     # --- Consulta de alunos ---
     try:
-        response = requests.get('https://api-flask-academia.onrender.com/listar/aluno')
+        response = api.get('https://api-flask-academia.onrender.com/listar/aluno')
 
         if response.status_code == 200:
             dados_api = response.json().get('dados', [])
@@ -497,7 +499,7 @@ def dashboard(request):
     # --- Consulta de instrutores ---
     instrutores = []
     try:
-        response_instrutor = requests.get('https://api-flask-academia.onrender.com/listar/instrutor')
+        response_instrutor = api.get('https://api-flask-academia.onrender.com/listar/instrutor')
 
         if response_instrutor.status_code == 200:
             dados_instrutor = response_instrutor.json().get('dados', [])
@@ -691,7 +693,7 @@ def dashboard_instrutor(request, cod_instrutor):
     # Primeiro busca os dados dos alunos do instrutor
     try:
         url = f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'
-        response = requests.get(url)
+        response = api.get(url)
         response.raise_for_status()
         data = response.json()
 
@@ -738,7 +740,7 @@ def dashboard_instrutor(request, cod_instrutor):
     # Busca a lista de instrutores para obter o nome
     try:
         url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        resp_instrutor = requests.get(url_instrutor)
+        resp_instrutor = api.get(url_instrutor)
         resp_instrutor.raise_for_status()
 
         dados_instrutor = resp_instrutor.json().get('dados', [])
@@ -846,7 +848,7 @@ def salvar_avaliacao(request, cod_instrutor):
             }
 
             url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
-            response = requests.post(url, json=avaliacao)
+            response = api.post(url, json=avaliacao)
 
             if response.status_code == 201:
                 messages.success(request, 'Avaliação salva com sucesso!')
@@ -867,7 +869,7 @@ def listar_avaliacoes(request, cod_aluno):
         return render(request, '403.html', status=403)
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = requests.get(url, timeout=10)
+        response = api.get(url, timeout=10)
 
         if response.status_code == 200:
             dados = response.json()
@@ -950,7 +952,7 @@ def adicionar_treino(request):
             "dia_semana": dia_semana
         }
 
-        response = requests.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload)
+        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload)
 
         # 🔍 DEBUG: veja o que a API retorna
         print("=== RESPOSTA DA API ===")
@@ -1007,7 +1009,7 @@ def adicionar_exercicios_ao_treino(request):
                 "carga": float(ex.get("carga") or 0),
             }
 
-            response = requests.post(f"{BASE_URL}/criar/exercicio/treino", json=payload)
+            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload)
             print(">>> ENVIANDO:", payload)
             print(">>> RESPOSTA:", response.status_code, response.text)
 
@@ -1035,7 +1037,7 @@ def gerar_relatorio_pdf(request, cod_aluno):
             return HttpResponse("Código do instrutor é obrigatório.", status=400)
 
         # Buscar todos os alunos do instrutor
-        resp = requests.get(f"{BASE_URL}/alunos/do/instrutor/{cod_instrutor}")
+        resp = api.get(f"{BASE_URL}/alunos/do/instrutor/{cod_instrutor}")
         resp.raise_for_status()
         alunos = resp.json().get("alunos", [])
         aluno_data = next((a for a in alunos if a["cod_aluno"] == cod_aluno), None)
@@ -1135,7 +1137,7 @@ def listar_instrutores(request):
         return render(request, '403.html', status=403)
 
     try:
-        response = requests.get('https://api-flask-academia.onrender.com/listar/instrutor')
+        response = api.get('https://api-flask-academia.onrender.com/listar/instrutor')
 
         if response.status_code == 200:
             dados_api = response.json().get('dados', [])
