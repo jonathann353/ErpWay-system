@@ -1,19 +1,33 @@
-{% extends "base.html" %}
 {% load static %}
-{% block title %}Login{% endblock %}
-{% block style %}<link rel="stylesheet" href="{% static 'css/identidade.css' %}">{% endblock %}
-{% block nav %}<a href="{% url 'register' %}">criar conta</a>{% endblock nav %}
-{% block content %}
-<main class="erp-auth">
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login | Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-auth-split">
+  <section class="erp-auth-hero">
+    <a class="erp-logo" href="{% url 'login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
+    <h1>Sua academia,<br>sob controle.<br><em>Sem esforço.</em></h1>
+    <p>Alunos, treinos, avaliações físicas e pagamentos em um só lugar — com a velocidade que a sua recepção precisa e a clareza que o seu financeiro merece.</p>
+    <div class="erp-auth-stats" aria-hidden="true">
+      <div class="erp-auth-stat"><strong>Alunos</strong><small>cadastro e status</small></div>
+      <div class="erp-auth-stat"><strong>Treinos</strong><small>acompanhamento físico</small></div>
+      <div class="erp-auth-stat"><strong>Pix</strong><small>pagamentos da mensalidade</small></div>
+    </div>
+  </section>
   <section class="erp-auth-card">
-    <p class="erp-eyebrow">ERP Way Systems</p>
     <h1>Bem-vindo de volta</h1>
-    <p class="sub">Entre para gerenciar alunos, treinos e pagamentos da sua academia.</p>
+    <p class="sub">Entre com a sua conta para acessar o painel da academia.</p>
     {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
+    {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
     <form method="POST" action="#">
       {% csrf_token %}
       <div class="erp-field">
-        <label for="username" class="erp-label">Nome de usuário</label>
+        <label for="username" class="erp-label">Usuário</label>
         <input type="text" id="username" name="username" autocomplete="username" class="erp-input" placeholder="Digite seu usuário" required>
         {% if form and form.username and form.username.errors %}<div class="erp-alert erp-alert-erro">{{ form.username.errors }}</div>{% endif %}
       </div>
@@ -22,24 +36,14 @@
         <input type="password" id="password" name="password" autocomplete="current-password" class="erp-input" placeholder="Digite sua senha" required>
         {% if form and form.password and form.password.errors %}<div class="erp-alert erp-alert-erro">{{ form.password.errors }}</div>{% endif %}
       </div>
-      <button type="submit" class="erp-btn">Entrar</button>
+      <div class="erp-auth-row">
+        <label class="erp-check"><input type="checkbox" name="remember" checked> Lembrar de mim</label>
+      </div>
+      <button type="submit" class="erp-btn">Entrar no painel &rarr;</button>
     </form>
-    <a href="{% url 'register' %}" class="erp-auth-switch">Não tem uma conta? <strong>Criar</strong></a>
+    <a href="{% url 'register' %}" class="erp-auth-switch">Ainda não tem conta? <strong>Criar conta grátis</strong></a>
   </section>
 </main>
-{% if messages %}
-{% for message in messages %}
-<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert">
-  <strong>{{ message }}</strong>
-  <button type="button" data-bs-dismiss="alert" aria-label="Close" style="float:right;background:none;border:0;color:inherit;cursor:pointer">&#10005;</button>
-</div>
-{% endfor %}
-<script>
-  setTimeout(function () {
-    var alertBox = document.getElementById('alertBox');
-    if (alertBox) { alertBox.style.display = 'none'; }
-  }, 3000);
-</script>
-{% endif %}
-{% endblock %}
-{% block javascripts %}{% endblock %}
+<script>setTimeout(function(){var a=document.getElementById('alertBox');if(a){a.style.display='none';}},3000);</script>
+</body>
+</html>
