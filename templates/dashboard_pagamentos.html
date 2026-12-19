@@ -19,10 +19,7 @@
 
     <!-- ===== Sidebar (desktop) ===== -->
     <aside class="erp-sidebar">
-        <a class="erp-brand" href="{% url 'dashboard' %}">
-            <img src="{% static 'img/logo-min.png' %}" alt="logo da academia">
-            <span><small>ERP Way Systems</small>AtleticaFit</span>
-        </a>
+        <a class="erp-logo" href="{% url 'dashboard' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
 
         <nav class="flex flex-col gap-1 mt-6" aria-label="Navegação de pagamentos">
             <a class="erp-nav-item" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i> Início</a>
@@ -34,8 +31,8 @@
     <!-- ===== Página ===== -->
     <main class="erp-page" id="pagamentos">
         <header class="erp-page-head">
-            <p class="erp-eyebrow">Financeiro · ERP Way</p>
-            <h1 class="erp-title">Pagamentos de {{ aluno.nome }}</h1>
+            <h1 class="erp-title">Financeiro</h1>
+            <p class="sub">Pagamentos de {{ aluno.nome }}</p>
             <p class="erp-muted mt-2 max-w-2xl">Histórico de mensalidades, status de cada cobrança e novo pagamento via Pix.</p>
 
             <div class="flex flex-wrap gap-3 mt-6">
@@ -51,8 +48,7 @@
         <section class="erp-panel" aria-label="Histórico de pagamentos">
             <div class="erp-panel-head">
                 <div>
-                    <p class="erp-eyebrow">Histórico</p>
-                    <h2 class="erp-title">Cobranças</h2>
+                    <h2>Pagamentos recentes</h2>
                 </div>
                 <span class="erp-chip">{{ pagamentos|length }} registro{{ pagamentos|length|pluralize }}</span>
             </div>
@@ -73,7 +69,7 @@
                             <td>{{ pagamento.criado_em|date:"d/m/Y H:i" }}</td>
                             <td class="font-bold">R$ {{ pagamento.valor }}</td>
                             <td>
-                                <span class="erp-chip {% if pagamento.status == 'approved' %}bg-green-100 text-green-800{% else %}bg-yellow-100 text-yellow-800{% endif %}">{{ pagamento.status|upper }}</span>
+                                <span class="erp-chip {% if pagamento.status == 'approved' %}ativo{% else %}{% endif %}">{{ pagamento.status|upper }}</span>
                             </td>
                             <td>
                                 {% if pagamento.status != "approved" %}
