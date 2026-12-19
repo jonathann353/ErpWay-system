@@ -298,3 +298,27 @@ button, [role="button"], a.ds-btn { min-height: var(--touch); }
 @media (max-width: 480px) {
   .login-card { padding: var(--space-6) var(--space-4) !important; }
 }
+
+/* ---------- Dashboards e perfil ---------- */
+/* Tabelas: rolagem horizontal suave, sem espremer colunas */
+.overflow-x-auto { -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+table { border-collapse: collapse; }
+@media (max-width: 767px) {
+  table.min-w-full { min-width: 600px; }
+  main { padding: 1rem !important; }
+  /* Grades de cards empilham no celular */
+  .grid-cols-2, .grid-cols-3, .grid-cols-4 { grid-template-columns: 1fr !important; }
+  .grid-cols-2 > *, .grid-cols-3 > *, .grid-cols-4 > * { min-width: 0; }
+  /* Modais ocupam a largura com respiro */
+  .fixed.inset-0 { padding: .75rem; }
+  .fixed.inset-0 > div { width: 100%; }
+  h1 { font-size: 1.5rem !important; }
+  h2 { font-size: 1.25rem !important; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .grid-cols-3, .grid-cols-4 { grid-template-columns: repeat(2, 1fr) !important; }
+}
+/* Inputs e botões das telas Tailwind com toque confortável */
+input[type="text"], input[type="email"], input[type="tel"],
+input[type="number"], input[type="date"], input[type="password"],
+select, textarea { min-height: var(--touch); }
