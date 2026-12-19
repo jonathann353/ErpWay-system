@@ -271,3 +271,30 @@ button, [role="button"], a.ds-btn { min-height: var(--touch); }
     overflow: visible;
   }
 }
+
+/* ---------- Autenticação (login/cadastro) ---------- */
+.login-container {
+  min-height: 100dvh;
+  padding: var(--space-4) !important;
+}
+.login-card {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--shadow) !important;
+}
+.login-card input.form-control {
+  min-height: var(--touch);
+  font-size: 16px;
+}
+.login-card .btn-login {
+  min-height: var(--touch);
+  border-radius: var(--radius) !important;
+}
+.login-card .register-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+}
+@media (max-width: 480px) {
+  .login-card { padding: var(--space-6) var(--space-4) !important; }
+}

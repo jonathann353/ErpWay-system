@@ -104,7 +104,7 @@
 
       <div class="mb-3">
         <label for="username" class="form-label">Nome de usuário</label>
-        <input type="text" id="username" name="username" class="form-control" placeholder="Digite seu usuário" required>
+        <input type="text" id="username" name="username" autocomplete="username" class="form-control" placeholder="Digite seu usuário" required>
         {% if form and form.username and form.username.errors %}
         <div class="text-danger small">{{ form.username.errors }}</div>
         {% endif %}
@@ -112,7 +112,7 @@
 
       <div class="mb-3">
         <label for="password" class="form-label">Senha</label>
-        <input type="password" id="password" name="password" class="form-control" placeholder="Digite sua senha"
+        <input type="password" id="password" name="password" autocomplete="current-password" class="form-control" placeholder="Digite sua senha"
           required>
         {% if form and form.password and form.password.errors %}
         <div class="text-danger small">{{ form.password.errors }}</div>
