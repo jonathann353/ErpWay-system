@@ -1,0 +1,137 @@
+/* ERP Way Systems — identidade visual */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+:root{
+  --bg:#0a0a0b; --bg2:#111113; --surface:#17171a; --surface2:#1e1e22; --line:#2a2a30;
+  --text:#f5f5f2; --muted:#a1a1aa; --brand:rgb(255,208,0); --brand-dark:#e6bc00;
+  --ok:#34d399; --danger:#f87171; --radius:20px; --radius-sm:14px;
+  --shadow:0 24px 60px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg)!important;color:var(--text)!important;font-family:'Inter',system-ui,-apple-system,sans-serif!important;margin:0;-webkit-font-smoothing:antialiased}
+a{color:var(--brand)}
+img{max-width:100%}
+::selection{background:var(--brand);color:#111}
+
+/* ===== Shell / navegação ===== */
+.erp-topbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:1rem;padding:.8rem 1.25rem;background:rgba(10,10,11,.88);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.erp-brand{display:flex;align-items:center;gap:.7rem;color:var(--text);text-decoration:none;font-weight:900;letter-spacing:.02em}
+.erp-brand img{width:40px;height:40px;object-fit:contain;border-radius:12px;background:var(--surface2);padding:4px}
+.erp-brand small{display:block;color:var(--brand);font-size:.65rem;letter-spacing:.22em;text-transform:uppercase}
+.erp-nav{margin-left:auto;display:flex;gap:.35rem;flex-wrap:wrap}
+.erp-nav a{color:var(--muted);text-decoration:none;font-weight:600;font-size:.92rem;padding:.65rem .9rem;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+.erp-nav a:hover,.erp-nav a:focus{color:#111;background:var(--brand)}
+#nav-check{position:absolute;opacity:0;pointer-events:none}
+.erp-burger{display:none;margin-left:auto;width:48px;height:48px;border:1px solid var(--line);border-radius:14px;cursor:pointer;align-items:center;justify-content:center;flex-direction:column;gap:5px;background:var(--surface)}
+.erp-burger span{display:block;width:22px;height:2px;background:var(--brand);border-radius:2px;transition:.25s}
+.erp-sidebar{position:fixed;inset:0 auto 0 0;width:264px;z-index:55;background:linear-gradient(180deg,#131315,#0c0c0e);border-right:1px solid var(--line);padding:1.4rem 1rem;display:flex;flex-direction:column;gap:.4rem}
+.erp-sidebar a,.erp-sidebar button{display:flex;align-items:center;gap:.8rem;width:100%;padding:.85rem 1rem;border-radius:16px;color:var(--muted);text-decoration:none;font-weight:600;background:none;border:0;font:inherit;cursor:pointer;min-height:48px;text-align:left}
+.erp-sidebar a:hover,.erp-sidebar a.ativo{background:var(--brand);color:#111}
+.erp-main{margin-left:264px;padding:2rem;min-height:100dvh;background:radial-gradient(900px 500px at 85% -10%,rgba(255,208,0,.10),transparent 60%),var(--bg)}
+.erp-bottombar{display:none}
+
+/* ===== Componentes ===== */
+.erp-card{background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.5rem}
+.erp-btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:48px;padding:.8rem 1.4rem;border-radius:999px;border:0;background:var(--brand);color:#111!important;font-weight:800;text-decoration:none;cursor:pointer;transition:.2s;font:inherit}
+.erp-btn:hover{background:var(--brand-dark);transform:translateY(-1px)}
+.erp-btn-ghost{background:transparent;color:var(--text)!important;border:1px solid var(--line)}
+.erp-btn-ghost:hover{border-color:var(--brand);background:rgba(255,208,0,.08)}
+.erp-input,.erp-select,.erp-textarea{width:100%;min-height:52px;padding:.85rem 1rem;border-radius:var(--radius-sm);border:1px solid var(--line);background:#0f0f11;color:var(--text);font-size:16px;font-family:inherit}
+.erp-input:focus,.erp-select:focus,.erp-textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(255,208,0,.25)}
+.erp-label{display:block;font-weight:700;font-size:.9rem;margin:0 0 .45rem}
+.erp-badge{display:inline-flex;padding:.3rem .75rem;border-radius:999px;font-size:.78rem;font-weight:800;background:rgba(255,208,0,.14);color:var(--brand)}
+.erp-badge-ok{background:rgba(52,211,153,.15);color:var(--ok)}
+.erp-badge-danger{background:rgba(248,113,113,.15);color:var(--danger)}
+.erp-alert{border-radius:var(--radius-sm);padding:1rem 1.1rem;border:1px solid var(--line);background:var(--surface2);margin-bottom:1rem}
+.erp-alert-erro{border-color:rgba(248,113,113,.5);color:#fecaca}
+.erp-table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+.erp-table{width:100%;border-collapse:collapse;min-width:640px}
+.erp-table th{text-align:left;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:1rem;border-bottom:1px solid var(--line)}
+.erp-table td{padding:1rem;border-bottom:1px solid #222228;vertical-align:middle}
+.erp-table tr:last-child td{border-bottom:0}
+.erp-kpi{font-size:2.1rem;font-weight:900;line-height:1}
+.erp-muted{color:var(--muted)}
+.erp-title{font-size:clamp(1.6rem,4vw,2.4rem);font-weight:900;letter-spacing:-.02em;margin:0}
+.erp-eyebrow{color:var(--brand);font-weight:800;letter-spacing:.22em;text-transform:uppercase;font-size:.72rem}
+
+/* ===== Home ===== */
+.erp-hero{position:relative;padding:clamp(4rem,12vw,8rem) 1.25rem;text-align:center;background:radial-gradient(800px 420px at 50% 0,rgba(255,208,0,.16),transparent 65%),linear-gradient(180deg,#131315,var(--bg))}
+.erp-hero h1{font-size:clamp(2.6rem,8vw,5.2rem);font-weight:900;letter-spacing:-.03em;line-height:.98;margin:.6rem 0 1.2rem;text-transform:capitalize}
+.erp-hero h1 em{font-style:normal;color:var(--brand)}
+.erp-hero p{color:var(--muted);max-width:640px;margin:0 auto 2rem;font-size:1.08rem;line-height:1.65}
+.erp-section{max-width:1180px;margin:0 auto;padding:clamp(3rem,8vw,5.5rem) 1.25rem}
+.erp-section h2{font-size:clamp(1.8rem,5vw,2.8rem);font-weight:900;letter-spacing:-.02em;text-transform:capitalize;margin:.4rem 0 1rem}
+.erp-section .lead{color:var(--muted);line-height:1.7;max-width:760px}
+.erp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1.1rem;margin-top:2rem}
+.erp-feature{overflow:hidden;padding:0}
+.erp-feature img{width:100%;height:190px;object-fit:cover;display:block}
+.erp-feature div{padding:1.3rem}
+.erp-feature h3{margin:0 0 .5rem;text-transform:capitalize}
+.erp-feature p{color:var(--muted);line-height:1.6;margin:0}
+.erp-plan{text-align:center}
+.erp-plan img{width:110px;height:110px;object-fit:contain}
+.erp-gallery img{border-radius:var(--radius);width:100%;height:auto}
+.erp-form{display:grid;gap:1rem;max-width:640px}
+.erp-footer{border-top:1px solid var(--line);background:#0c0c0e;padding:3rem 1.25rem 2rem;color:var(--muted)}
+.erp-footer-inner{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:2rem}
+.erp-footer h3{color:var(--text);margin:0 0 1rem}
+.erp-footer ul{list-style:none;padding:0;margin:0;display:grid;gap:.6rem}
+.erp-footer a{color:var(--muted);text-decoration:none;text-transform:capitalize}
+.erp-footer a:hover{color:var(--brand)}
+.erp-copy{text-align:center;border-top:1px solid var(--line);margin-top:2.5rem;padding-top:1.5rem;font-size:.9rem}
+
+/* ===== Auth ===== */
+.erp-auth{min-height:100dvh;display:grid;place-items:center;padding:1.25rem;background:radial-gradient(760px 460px at 50% -10%,rgba(255,208,0,.18),transparent 65%),var(--bg)}
+.erp-auth-card{width:100%;max-width:440px;background:linear-gradient(180deg,var(--surface2),var(--surface));border:1px solid var(--line);border-radius:28px;box-shadow:var(--shadow);padding:clamp(1.6rem,5vw,2.4rem)}
+.erp-auth-card h1{font-size:1.9rem;font-weight:900;margin:.4rem 0 .4rem}
+.erp-auth-card .sub{color:var(--muted);margin:0 0 1.6rem;line-height:1.55}
+.erp-field{margin-bottom:1rem}
+.erp-auth .erp-btn{width:100%}
+.erp-auth-switch{display:block;text-align:center;margin-top:1.2rem;color:var(--muted);text-decoration:none;font-weight:600;min-height:44px;padding:.6rem}
+.erp-auth-switch strong{color:var(--brand)}
+
+/* ===== Telas internas (dashboards/perfil) ===== */
+.erp-app{background:radial-gradient(900px 500px at 90% -10%,rgba(255,208,0,.09),transparent 60%),var(--bg)!important;color:var(--text)!important}
+.erp-app .bg-white,.erp-app .bg-gray-50,.erp-app .bg-gray-100{background-color:var(--surface)!important}
+.erp-app .bg-gray-900,.erp-app .bg-gray-800{background-color:#101012!important}
+.erp-app .text-gray-900,.erp-app .text-gray-800,.erp-app .text-gray-700,.erp-app .text-black{color:var(--text)!important}
+.erp-app .text-gray-600,.erp-app .text-gray-500,.erp-app .text-gray-400{color:var(--muted)!important}
+.erp-app .border-gray-200,.erp-app .border-gray-300,.erp-app .border-gray-100{border-color:var(--line)!important}
+.erp-app .shadow,.erp-app .shadow-md,.erp-app .shadow-lg,.erp-app .shadow-xl{box-shadow:var(--shadow)!important}
+.erp-app .rounded-xl,.erp-app .rounded-lg{border-radius:var(--radius)!important}
+.erp-app input,.erp-app select,.erp-app textarea{background:#0f0f11!important;color:var(--text)!important;border-color:var(--line)!important;font-size:16px}
+.erp-app input:focus,.erp-app select:focus,.erp-app textarea:focus{outline:none;border-color:var(--brand)!important;box-shadow:0 0 0 3px rgba(255,208,0,.25)!important}
+.erp-app table{border-collapse:collapse}
+.erp-app thead th{color:var(--muted)!important;text-transform:uppercase;font-size:.72rem;letter-spacing:.1em}
+.erp-app tbody tr{border-color:#222228!important}
+.erp-app tbody tr:hover{background:rgba(255,208,0,.04)!important}
+.erp-app .bg-blue-600,.erp-app .bg-indigo-600,.erp-app .bg-blue-500,.erp-app .bg-indigo-500{background-color:var(--brand)!important;color:#111!important}
+.erp-app .text-blue-600,.erp-app .text-indigo-600,.erp-app .text-blue-500{color:var(--brand)!important}
+.erp-app button,.erp-app a{min-height:40px}
+.erp-app .modal-content,.erp-app [role="dialog"]>div{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line);border-radius:24px!important}
+.erp-scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.erp-scroll-x table{min-width:620px}
+
+/* ===== Responsivo ===== */
+@media (max-width:1023px){
+  .erp-sidebar{display:none}
+  .erp-main{margin-left:0;padding:1.25rem 1rem 6.5rem}
+  .erp-bottombar{display:flex;position:fixed;left:.8rem;right:.8rem;bottom:.8rem;z-index:60;background:rgba(19,19,21,.94);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:22px;padding:.45rem;box-shadow:var(--shadow)}
+  .erp-bottombar a,.erp-bottombar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:.15rem;padding:.55rem .2rem;border-radius:16px;color:var(--muted);text-decoration:none;font-size:.72rem;font-weight:700;background:none;border:0;font-family:inherit;cursor:pointer;min-height:52px;justify-content:center}
+  .erp-bottombar a.ativo,.erp-bottombar a:hover{background:var(--brand);color:#111}
+}
+@media (max-width:767px){
+  .erp-burger{display:flex}
+  .erp-nav{display:none;position:absolute;top:calc(100% + .5rem);left:.8rem;right:.8rem;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:.6rem;box-shadow:var(--shadow)}
+  #nav-check:checked ~ .erp-nav{display:flex}
+  .erp-nav a{width:100%}
+  .erp-table{min-width:0}
+  .erp-table thead{display:none}
+  .erp-table,.erp-table tbody,.erp-table tr,.erp-table td{display:block;width:100%}
+  .erp-table tr{border:1px solid var(--line);border-radius:18px;margin:.8rem;padding:.4rem;background:var(--surface2)}
+  .erp-table td{border:0;padding:.55rem .8rem}
+  .erp-app main{padding:1rem .9rem 6.5rem!important}
+  .erp-app h1{font-size:1.55rem!important}
+  .erp-app h2{font-size:1.3rem!important}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
