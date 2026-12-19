@@ -19,7 +19,6 @@ from django.http import HttpResponseBadRequest, JsonResponse
 from django.http import HttpResponseForbidden
 import requests
 from types import SimpleNamespace
-from pyexpat.errors import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from supabase import create_client, Client
@@ -1230,6 +1229,7 @@ def criar_pagamento_pix(request, cod_aluno):
     return redirect('perfil', cod_aluno=cod_aluno)
 
 
+@csrf_exempt
 def webhook_mercadopago(request):
     if request.method == 'POST':
         try:
@@ -1241,9 +1241,6 @@ def webhook_mercadopago(request):
 
             if not assinatura_webhook_valida(request, payment_id):
                 return JsonResponse({"error": "Assinatura inválida"}, status=401)
-
-            if not payment_id:
-                return JsonResponse({"error": "ID do pagamento ausente"}, status=400)
 
             pagamento = sdk.payment().get(payment_id)
             status = pagamento["response"].get("status")
