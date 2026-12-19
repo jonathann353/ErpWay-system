@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="{% static 'css/design-system.css' %}">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
@@ -16,18 +16,7 @@
             theme: {
                 extend: {
                     colors: {
-                        primary: {
-                            50: '#f0f9ff',
-                            100: '#e0f2fe',
-                            200: '#bae6fd',
-                            300: '#7dd3fc',
-                            400: '#38bdf8',
-                            500: '#0ea5e9',
-                            600: '#0284c7',
-                            700: '#0369a1',
-                            800: '#075985',
-                            900: '#0c4a6e',
-                        }
+                        primary: {50:'#fffbeb',100:'#fef3c7',200:'#fde68a',300:'#fcd34d',400:'#ffd000',500:'#ffd000',600:'#e6bc00',700:'#b45309',800:'#92400e',900:'#78350f'}
                     }
                 }
             }
@@ -35,7 +24,7 @@
     </script>
     <style>
         .card {
-            background: white;
+            background: linear-gradient(180deg,#1e1e22,#17171a); border:1px solid #2a2a30;
             border-radius: 12px;
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
             transition: all 0.3s ease;
@@ -46,7 +35,7 @@
         }
 
         .btn-primary {
-            background: linear-gradient(to right, #3b82f6, #2563eb);
+            background: rgb(255,208,0); color:#111;
             transition: all 0.3s ease;
         }
 
@@ -114,7 +103,7 @@
     </style>
 </head>
 
-<body class="bg-gray-50 min-h-screen flex flex-col">
+<body class="erp-app bg-gray-50 min-h-screen flex flex-col">
     <header class="bg-gray-800 text-white shadow-lg sticky top-0 z-50">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div class="flex justify-between items-center">
@@ -152,7 +141,7 @@
 
                         <!-- Dropdown -->
                         <div id="dropdownProfile"
-                            class="hidden absolute right-0 mt-2 w-80 bg-white text-gray-800 border border-gray-200 rounded-xl shadow-2xl z-50">
+                            class="hidden absolute right-0 mt-2 w-80 erp-card text-gray-800 border border-gray-200 rounded-xl shadow-2xl z-50">
                             <div class="flex flex-col items-center p-5">
                                 <h3 class="text-xl font-semibold mt-2 uppercase">{{ aluno.nome }}</h3>
                                 <p class="text-gray-500 text-sm">Membro desde {{ aluno.data_cadastro }}</p>
@@ -180,7 +169,7 @@
                                 </div>
 
                                 <button onclick="openModal('editProfileModal')"
-                                    class="mt-6 w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium transition">
+                                    class="mt-6 w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium transition">
                                     Editar Perfil
                                 </button>
                             </div>
@@ -240,7 +229,7 @@
                 </div>
 
                 <button onclick="openModal('editProfileModal')"
-                    class="mt-6 w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium transition">
+                    class="mt-6 w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium transition">
                     Editar Perfil
                 </button>
             </div>
@@ -283,7 +272,7 @@
     <main class="flex-grow py-8">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <!-- Welcome Section -->
-            <div class="card p-6 mb-8 bg-white rounded-xl shadow-md">
+            <div class="card p-6 mb-8 erp-card rounded-xl shadow-md">
                 <div class="flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0">
                     <div>
                         <h2 class="text-2xl font-bold text-gray-900">Bem-vindo, {{ aluno.nome }}!</h2>
@@ -294,7 +283,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-3 gap-6 mt-8 mb-10">
                     <!-- Card Treinos Semana -->
                     <div class="bg-gradient-to-r from-blue-600 to-blue-800 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="bg-white/20 p-4 rounded-xl">
+                        <div class="erp-card/20 p-4 rounded-xl">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
                             viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -310,7 +299,7 @@
                     <!-- Card IMC Atual -->
                     <div
                         class="bg-gradient-to-r from-green-500 to-green-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="bg-white/20 p-4 rounded-xl">
+                        <div class="erp-card/20 p-4 rounded-xl">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
                             viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -326,7 +315,7 @@
                     <!-- Card Expiração do Treino -->
                     <div
                         class="bg-gradient-to-r from-amber-500 to-amber-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="bg-white/20 p-4 rounded-xl">
+                        <div class="erp-card/20 p-4 rounded-xl">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
                             viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -376,7 +365,7 @@
                             <div class="overflow-x-auto pb-2">
                                 <div class="flex gap-4 sm:gap-6 min-w-full">
                                     {% for treino in treinos|slice:":5" %}
-                                    <div class="min-w-[280px] max-w-sm bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 
+                                    <div class="min-w-[280px] max-w-sm erp-card border border-gray-200 rounded-2xl p-4 sm:p-6 
                         shadow-md hover:shadow-xl transition-all duration-300 flex-shrink-0 relative overflow-hidden">
 
                                         <div
@@ -451,7 +440,7 @@
                     <div id="modalTreinos"
                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
                         <div
-                            class="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 relative">
+                            class="erp-card rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 relative">
 
                             <button onclick="document.getElementById('modalTreinos').classList.add('hidden')"
                                 class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
@@ -467,7 +456,7 @@
                             <div
                                 class="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
                                 {% for treino in treinos %}
-                                <div class="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-md hover:shadow-xl 
+                                <div class="erp-card border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-md hover:shadow-xl 
                 transition-all relative overflow-hidden">
 
                                     <div
@@ -593,7 +582,7 @@
 
 
                     <!-- 🔥 Card de Avaliação Física -->
-                    <div class="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+                    <div class="erp-card rounded-xl shadow-md p-6 border border-gray-200">
                         <div class="flex justify-between items-center mb-6">
                             <h2 class="text-2xl font-bold text-gray-900">Avaliações Físicas</h2>
                             <button
@@ -644,7 +633,7 @@
                     <div id="modalHistoricoAvaliacao"
                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
                         <div
-                            class="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 relative">
+                            class="erp-card rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 relative">
 
                             <!-- Botão Fechar -->
                             <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.add('hidden')"
@@ -773,7 +762,7 @@
 
 
                     <!-- 🔥 Pagamento -->
-                    <div class="card p-6 bg-white rounded-xl shadow-lg max-w-4xl w-full mx-auto">
+                    <div class="card p-6 erp-card max-w-4xl w-full mx-auto">
                         <div class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
                             <h2 class="text-2xl font-semibold text-gray-900">Pagamentos de {{ aluno.nome }}</h2>
 
@@ -783,14 +772,14 @@
                                     Listar Pagamentos
                                 </button>
                                 <button id="btnNovoPagamento"
-                                    class="px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium">
+                                    class="px-4 py-2 rounded-md bg-yellow-400 text-black hover:bg-yellow-300 font-medium">
                                     Novo Pagamento
                                 </button>
                             </div>
                         </div>
 
                         <!-- 🔄 Lista dos 3 últimos pagamentos -->
-                        <div class="bg-white rounded-lg border border-gray-200 shadow-sm">
+                        <div class="erp-card rounded-lg border border-gray-200 shadow-sm">
                             <ul class="divide-y divide-gray-100">
                                 {% for pagamento in pagamentos|slice:":3" %}
                                 <li
@@ -828,7 +817,7 @@
                     <!-- 🔥 Modal Listar Pagamentos -->
                     <div id="modalListarPagamentos"
                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 relative">
+                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
                             <button id="fecharModalListar"
                                 class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
                                 ✕
@@ -873,7 +862,7 @@
                     <!-- 🔥 Modal Novo Pagamento -->
                     <div id="modalPagamento"
                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 relative">
+                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
                             <button id="fecharModalPagamento"
                                 class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
                                 ✕
@@ -903,7 +892,7 @@
                                     class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500" />
                                 
                                 <button id="btnGerarPix" type="button"
-                                    class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-md">
+                                    class="w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white font-semibold py-3 rounded-md">
                                     Gerar PIX
                                 </button>
                             </form>
@@ -913,7 +902,7 @@
                     <!-- 🔥 Modal QRCode PIX -->
                     <div id="modalQrCode"
                         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 relative">
+                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
                             <button id="fecharModalQrCode"
                                 class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
                                 ✕
@@ -1005,7 +994,7 @@
     <!-- Edit Profile Modal -->
     <div id="editProfileModal"
         class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black bg-opacity-50">
-        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md">
+        <div class="erp-card rounded-xl shadow-2xl w-full max-w-md">
             <div class="p-6">
                 <div class="flex justify-between items-center mb-4">
                     <h3 class="text-xl font-bold text-gray-800">Editar Perfil</h3>
@@ -1097,6 +1086,7 @@
     <script>
         const mp = new MercadoPago("YOUR_PUBLIC_KEY");
     </script>
+<nav class="erp-bottombar" aria-label="Navegação principal"><a class="ativo" href="{% url 'dashboard' %}">Início</a><a href="../instrutores">Instrutores</a><a href="../test">Alunos</a></nav>
 </body>
 
 </html>
