@@ -26,6 +26,7 @@ from .decorators import login_required_custom
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from datetime import datetime
+from django.contrib.auth.hashers import make_password, check_password
 
 
 sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
@@ -589,12 +590,10 @@ def logout_view(request):
     request.session.flush()
     return redirect('login')
 
-def login_view(request): 
+def login_view(request):
     if request.method == 'POST':
         username = request.POST.get('username')
         password = request.POST.get('password')
-
-        hashed_input_password = hashlib.sha256(password.encode('utf-8')).hexdigest()
 
         try:
             # Buscar usuário no Supabase
@@ -605,7 +604,19 @@ def login_view(request):
                 user = user_data[0]
                 stored_password_hash = user['password']
 
-                if hashed_input_password == stored_password_hash:
+                senha_ok = check_password(password, stored_password_hash)
+                if not senha_ok and len(stored_password_hash) == 64:
+                    # Hash antigo em SHA-256 puro: confere e migra para hash forte
+                    if hmac.compare_digest(
+                        hashlib.sha256(password.encode()).hexdigest(),
+                        stored_password_hash,
+                    ):
+                        senha_ok = True
+                        supabase.table("auth_user").update(
+                            {"password": make_password(password)}
+                        ).eq("id", user['id']).execute()
+
+                if senha_ok:
                     # Salvar dados na sessão
                     request.session['username'] = user['username']
                     request.session['user_id'] = user['id']
@@ -624,7 +635,7 @@ def login_view(request):
                         request.session['papel'] = 'instrutor'
                         request.session['cod_instrutor'] = cod_instrutor
                         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
-                    
+
                     # Verifica se é aluno
                     aluno_response = supabase.table("aluno").select("cod_aluno").eq("ID_auth", user['id']).execute()
                     aluno_data = aluno_response.data
@@ -1093,25 +1104,31 @@ def register_view(request):
             messages.error(request, "As senhas não coincidem.")
             return render(request, "accounts/register.html")
 
-        data = {
-            "username": username,
-            "email": email,
-            "password": password1
-        }
-
         try:
-            response = requests.post("https://api-flask-academia.onrender.com/register", json=data)
+            existente = supabase.table("auth_user").select("id").eq("username", username).execute()
+            if existente.data:
+                messages.error(request, "Usuário já existe.")
+                return render(request, "accounts/register.html")
 
-            if response.status_code == 201:
-                messages.success(request, "Registro realizado com sucesso! Faça login.")
-                return redirect("login")
-            else:
-                messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
-        except requests.exceptions.RequestException:
-            messages.error(request, "Erro ao conectar com o servidor de registro. Tente novamente mais tarde.")
+            supabase.table("auth_user").insert({
+                "username": username,
+                "email": email,
+                "password": make_password(password1),
+                "is_superuser": False,
+                "is_staff": False,
+                "is_active": True,
+                "first_name": "",
+                "last_name": "",
+                "date_joined": datetime.now().isoformat(),
+            }).execute()
+
+            messages.success(request, "Registro realizado com sucesso! Faça login.")
+            return redirect("login")
+        except Exception:
+            messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
 
     return render(request, "accounts/register.html")
-
+    
 def listar_instrutores(request):
 
     if not so_equipe(request):
