@@ -1,8 +1,6 @@
 {% load static %}
-
 <!DOCTYPE html>
 <html lang="pt-br">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,691 +9,585 @@
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: {50:'#fffbeb',100:'#fef3c7',200:'#fde68a',300:'#fcd34d',400:'#ffd000',500:'#ffd000',600:'#e6bc00',700:'#b45309',800:'#92400e',900:'#78350f'}
-                    }
-                }
-            }
-        }
-    </script>
     <style>
-        .card {
-            background: linear-gradient(180deg,#1e1e22,#17171a); border:1px solid #2a2a30;
-            border-radius: 12px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-            transition: all 0.3s ease;
-        }
-
-        .card:hover {
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-        }
-
-        .btn-primary {
-            background: rgb(255,208,0); color:#111;
-            transition: all 0.3s ease;
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.3);
-        }
-
-        .workout-tag {
-            display: inline-flex;
-            align-items: center;
-            padding: 0.25rem 0.75rem;
-            border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-
-        .strength-tag {
-            background-color: #e0e7ff;
-            color: #4f46e5;
-        }
-
-        .cardio-tag {
-            background-color: #dcfce7;
-            color: #16a34a;
-        }
-
-        .flexibility-tag {
-            background-color: #fef3c7;
-            color: #d97706;
-        }
-
-        /* Adicione estas animações no seu arquivo CSS ou em um bloco <style> no template */
-        @keyframes fade-in-down {
-            from {
-                opacity: 0;
-                transform: translateY(-20px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        @keyframes fade-out-up {
-            from {
-                opacity: 1;
-                transform: translateY(0);
-            }
-
-            to {
-                opacity: 0;
-                transform: translateY(-20px);
-            }
-        }
-
-        .animate-fade-in-down {
-            animation: fade-in-down 0.5s ease-out forwards;
-        }
-
-        .animate-fade-out-up {
-            animation: fade-out-up 0.5s ease-in forwards;
-        }
+        /* Os modais são abertos/fechados alternando a classe .hidden (JS existente):
+           garante que ela vença o display do .erp-modal/.erp-panel. */
+        .erp-modal.hidden, #dropdownProfile.hidden { display: none !important; }
+        @keyframes fade-in-down { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fade-out-up { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-20px); } }
+        .animate-fade-in-down { animation: fade-in-down 0.5s ease-out forwards; }
+        .animate-fade-out-up { animation: fade-out-up 0.5s ease-in forwards; }
     </style>
 </head>
 
-<body class="erp-app bg-gray-50 min-h-screen flex flex-col">
-    <header class="bg-gray-800 text-white shadow-lg sticky top-0 z-50">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <div class="flex justify-between items-center">
-                <!-- Logo -->
-                <div class="flex items-center gap-3">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-400" fill="none"
-                        viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                    </svg>
-                    <h1 class="text-xl md:text-2xl font-bold">ERP Way</h1>
-                </div>
+<body class="erp-app">
+<div class="erp-shell">
 
-                <!-- Botão Hamburger (mobile) -->
-                <button id="menuBtn" class="md:hidden focus:outline-none" aria-label="Abrir menu">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" stroke="currentColor"
-                        viewBox="0 0 24 24" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
-                </button>
+    <!-- ===== Sidebar (desktop) ===== -->
+    <aside class="erp-sidebar">
+        <a class="erp-brand" href="{% url 'dashboard' %}">
+            <img src="{% static 'img/logo-min.png' %}" alt="logo da academia">
+            <span><small>ERP Way Systems</small>AtleticaFit</span>
+        </a>
 
-                <!-- Ações Header (desktop) -->
-                <div class="hidden md:flex items-center gap-6">
-                    <!-- Dropdown Perfil -->
-                    <div class="relative">
-                        <button onclick="toggleDropdown()"
-                            class="flex items-center gap-2 hover:bg-gray-700 px-3 py-2 rounded-full transition">
-                            <span class="text-xl md:text-2xl font-bold uppercase">{{ aluno.nome }}</span>
-                            <svg id="gearIcon" class="w-5 h-5 text-white transition-transform" fill="none"
-                                stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M11.049 2.927c.3-.921 1.603-.921 1.902 0...zM12 15a3 3 0 100-6 3 3 0 000 6z" />
-                            </svg>
-                        </button>
-
-                        <!-- Dropdown -->
-                        <div id="dropdownProfile"
-                            class="hidden absolute right-0 mt-2 w-80 erp-card text-gray-800 border border-gray-200 rounded-xl shadow-2xl z-50">
-                            <div class="flex flex-col items-center p-5">
-                                <h3 class="text-xl font-semibold mt-2 uppercase">{{ aluno.nome }}</h3>
-                                <p class="text-gray-500 text-sm">Membro desde {{ aluno.data_cadastro }}</p>
-
-                                <div class="w-full mt-5 space-y-3 text-sm">
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">📧 Email:</span>
-                                        <span class="font-medium">{{ aluno.email }}</span>
-                                    </div>
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">📱 Telefone:</span>
-                                        <span class="font-medium">{{ aluno.telefone }}</span>
-                                    </div>
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">👨‍🏫 Instrutor:</span>
-                                        <span class="font-medium">{{ aluno.nome_instrutor }}</span>
-                                    </div>
-                                    <div class="flex justify-between">
-                                        <span class="text-gray-500">✔️ Status:</span>
-                                        <span
-                                            class="font-bold {% if aluno.status == 'Ativo' %}text-green-600{% else %}text-red-600{% endif %}">
-                                            {{ aluno.status }}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <button onclick="openModal('editProfileModal')"
-                                    class="mt-6 w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium transition">
-                                    Editar Perfil
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Botão Sair -->
-                    <form method="post" action="{% url 'logout' %}">
-                        {% csrf_token %}
-                        <button type="submit"
-                            class="flex items-center gap-2 bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 text-white px-5 py-2 rounded-md text-sm font-semibold shadow-md hover:shadow-lg transition">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                                stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                    d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2h4a2 2 0 012 2v1" />
-                            </svg>
-                            Sair
-                        </button>
-                    </form>
-                </div>
-            </div>
+        <div class="flex items-center gap-3 px-2 py-4">
+            <span class="erp-avatar w-12 h-12 rounded-full overflow-hidden flex items-center justify-center font-black shrink-0">
+                {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}" class="w-full h-full object-cover">{% else %}{{ aluno.nome|first|upper }}{% endif %}
+            </span>
+            <span class="min-w-0">
+                <strong class="block truncate uppercase">{{ aluno.nome }}</strong>
+                <span class="erp-chip">{{ aluno.status }}</span>
+            </span>
         </div>
 
-        <!-- Menu Mobile -->
-        <div id="mobileMenu"
-            class="fixed top-0 left-0 h-full w-64 bg-gray-900 text-white transform -translate-x-full transition-transform duration-300 z-[100] p-5 flex flex-col">
-            <button id="closeMenuBtn" class="self-end mb-5 focus:outline-none" aria-label="Fechar menu">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none" stroke="currentColor"
-                    viewBox="0 0 24 24" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+        <nav class="flex flex-col gap-1" aria-label="Navegação do perfil">
+            <a class="erp-nav-item" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i> Início</a>
+            <a class="erp-nav-item ativo" href="#perfil-topo"><i class="fas fa-user" aria-hidden="true"></i> Meu perfil</a>
+            <a class="erp-nav-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i> Treinos</a>
+            <a class="erp-nav-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i> Progresso</a>
+            <a class="erp-nav-item" href="#avaliacoes"><i class="fas fa-clipboard-check" aria-hidden="true"></i> Avaliações</a>
+            <a class="erp-nav-item" href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i> Pagamentos</a>
+            <a class="erp-nav-item" href="../instrutores"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i> Instrutores</a>
+            <a class="erp-nav-item" href="../test"><i class="fas fa-users" aria-hidden="true"></i> Alunos</a>
+        </nav>
+
+        <form method="post" action="{% url 'logout' %}" class="mt-auto">
+            {% csrf_token %}
+            <button type="submit" class="erp-nav-item w-full">
+                <i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sair
             </button>
+        </form>
+    </aside>
 
-            <div class="mb-8">
-                <h3 class="text-xl font-semibold uppercase">{{ aluno.nome }}</h3>
-                <p class="text-gray-400 text-sm mb-2">Membro desde {{ aluno.data_cadastro }}</p>
+    <!-- ===== Página ===== -->
+    <main class="erp-page" id="perfil-topo">
 
-                <div class="space-y-2 text-sm">
-                    <div class="flex justify-between">
-                        <span class="text-gray-400">📧 Email:</span>
-                        <span>{{ aluno.email }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="text-gray-400">📱 Telefone:</span>
-                        <span>{{ aluno.telefone }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="text-gray-400">👨‍🏫 Instrutor:</span>
-                        <span>{{ aluno.nome_instrutor }}</span>
-                    </div>
-                    <div class="flex justify-between">
-                        <span class="text-gray-400">✔️ Status:</span>
-                        <span
-                            class="{% if aluno.status == 'Ativo' %}text-green-500{% else %}text-red-500{% endif %} font-bold">
-                            {{ aluno.status }}</span>
+        <!-- Cabeçalho do perfil -->
+        <header class="erp-page-head">
+            <div class="flex items-start justify-between gap-4">
+                <button id="menuBtn" class="erp-btn erp-btn-ghost erp-btn-sm lg:hidden" aria-label="Abrir menu">
+                    <i class="fas fa-bars" aria-hidden="true"></i>
+                </button>
+
+                <div class="flex items-center gap-5 min-w-0">
+                    <span class="erp-avatar w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden flex items-center justify-center text-3xl font-black shrink-0">
+                        {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}" class="w-full h-full object-cover">{% else %}{{ aluno.nome|first|upper }}{% endif %}
+                    </span>
+                    <div class="min-w-0">
+                        <p class="erp-eyebrow">Meu perfil · ERP Way</p>
+                        <h1 class="erp-title uppercase truncate">{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</h1>
+                        <p class="erp-muted mt-1">
+                            Membro desde {{ aluno.data_cadastro }}
+                            {% if aluno.nome_instrutor %} · Instrutor: {{ aluno.nome_instrutor }}{% endif %}
+                        </p>
+                        <p class="mt-3 flex flex-wrap gap-2">
+                            <span class="erp-chip {% if aluno.status == 'Ativo' %}bg-green-100 text-green-800{% else %}bg-red-100 text-red-800{% endif %}">{{ aluno.status }}</span>
+                            {% if dias_restantes_treino is not None %}<span class="erp-chip">Treino expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}</span>{% endif %}
+                        </p>
                     </div>
                 </div>
 
-                <button onclick="openModal('editProfileModal')"
-                    class="mt-6 w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white px-4 py-2 rounded-md text-sm font-medium transition">
-                    Editar Perfil
-                </button>
+                <!-- Dropdown do perfil (desktop) -->
+                <div class="relative hidden md:block shrink-0">
+                    <button onclick="toggleDropdown()" class="erp-btn erp-btn-ghost" aria-haspopup="true">
+                        <span class="uppercase font-bold">{{ aluno.nome }}</span>
+                        <svg id="gearIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M11.049 2.927c.3-.921 1.603-.921 1.902 0...zM12 15a3 3 0 100-6 3 3 0 000 6z" />
+                        </svg>
+                    </button>
+
+                    <div id="dropdownProfile" class="hidden absolute right-0 mt-2 w-80 erp-panel z-50">
+                        <div class="flex flex-col items-center">
+                            <span class="erp-avatar w-16 h-16 rounded-full overflow-hidden flex items-center justify-center text-xl font-black">
+                                {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}" class="w-full h-full object-cover">{% else %}{{ aluno.nome|first|upper }}{% endif %}
+                            </span>
+                            <h3 class="text-xl font-semibold mt-3 uppercase">{{ aluno.nome }}</h3>
+                            <p class="erp-muted text-sm">Membro desde {{ aluno.data_cadastro }}</p>
+
+                            <div class="w-full mt-5 space-y-3 text-sm">
+                                <div class="flex justify-between gap-3"><span class="erp-muted">Email</span><span class="font-medium truncate">{{ aluno.email }}</span></div>
+                                <div class="flex justify-between gap-3"><span class="erp-muted">Telefone</span><span class="font-medium">{{ aluno.telefone }}</span></div>
+                                <div class="flex justify-between gap-3"><span class="erp-muted">Instrutor</span><span class="font-medium">{{ aluno.nome_instrutor }}</span></div>
+                                <div class="flex justify-between gap-3">
+                                    <span class="erp-muted">Status</span>
+                                    <span class="font-bold {% if aluno.status == 'Ativo' %}text-green-500{% else %}text-red-500{% endif %}">{{ aluno.status }}</span>
+                                </div>
+                            </div>
+
+                            <button onclick="openModal('editProfileModal')" class="erp-btn w-full mt-6">Editar Perfil</button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
-            <form method="post" action="{% url 'logout' %}">
-                {% csrf_token %}
-                <button type="submit"
-                    class="flex items-center gap-2 bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 text-white px-5 py-2 rounded-md text-sm font-semibold shadow-md hover:shadow-lg w-full">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
-                        stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a2 2 0 01-2 2H7a2 2 0 01-2-2V7a2 2 0 012-2h4a2 2 0 012 2v1" />
-                    </svg>
-                    Sair
-                </button>
-            </form>
+            <p class="erp-muted mt-6 max-w-2xl">Bem-vindo, {{ aluno.nome }}! Seu progresso está incrível esta semana. Continue assim — treinos, evolução e pagamentos em um só lugar.</p>
+        </header>
+
+        <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
+
+        {% if messages %}
+        <div class="space-y-3 mb-8">
+            {% for message in messages %}
+            <div class="erp-panel {% if message.tags == 'success' %}bg-green-100 text-green-800{% else %}bg-red-100 text-red-800{% endif %}">{{ message }}</div>
+            {% endfor %}
         </div>
-    </header>
+        {% endif %}
 
-    <script>
-        const menuBtn = document.getElementById('menuBtn');
-        const closeMenuBtn = document.getElementById('closeMenuBtn');
-        const mobileMenu = document.getElementById('mobileMenu');
+        <!-- ===== KPIs ===== -->
+        <section class="erp-kpi-grid" aria-label="Resumo">
+            <article class="erp-kpi-card">
+                <p class="erp-eyebrow">Peso atual</p>
+                <p class="erp-kpi">{% if ultima_avaliacao %}{{ ultima_avaliacao.peso }} <small>kg</small>{% else %}—{% endif %}</p>
+                {% if peso_diferenca is not None %}
+                <p class="erp-muted text-sm mt-2">
+                    <i class="fas {% if peso_diferenca > 0 %}fa-arrow-up{% elif peso_diferenca < 0 %}fa-arrow-down{% endif %}" aria-hidden="true"></i>
+                    {{ peso_diferenca|floatformat:1 }} kg ({{ peso_percentual|floatformat:1 }}%) desde a última avaliação
+                </p>
+                {% else %}<p class="erp-muted text-sm mt-2">Dados insuficientes</p>{% endif %}
+            </article>
 
-        menuBtn.addEventListener('click', () => {
-            mobileMenu.classList.remove('-translate-x-full');
-        });
+            <article class="erp-kpi-card">
+                <p class="erp-eyebrow">IMC atual</p>
+                <p class="erp-kpi">{% if ultima_avaliacao %}{{ ultima_avaliacao.imc }}{% else %}—{% endif %}</p>
+                {% if imc_diferenca is not None %}
+                <p class="erp-muted text-sm mt-2">
+                    <i class="fas {% if imc_diferenca > 0 %}fa-arrow-up{% elif imc_diferenca < 0 %}fa-arrow-down{% endif %}" aria-hidden="true"></i>
+                    {{ imc_diferenca|floatformat:2 }} ({{ imc_percentual|floatformat:1 }}%) desde a última avaliação
+                </p>
+                {% else %}<p class="erp-muted text-sm mt-2">Dados insuficientes</p>{% endif %}
+            </article>
 
-        closeMenuBtn.addEventListener('click', () => {
-            mobileMenu.classList.add('-translate-x-full');
-        });
+            <article class="erp-kpi-card">
+                <p class="erp-eyebrow">Plano · mensalidade</p>
+                <p class="erp-kpi">{% if valor %}R$ {{ valor }}{% else %}—{% endif %}</p>
+                <p class="erp-muted text-sm mt-2">
+                    {% if status %}Último pagamento: <span class="erp-chip {% if status == 'approved' %}bg-green-100 text-green-800{% elif status == 'pending' %}bg-yellow-100 text-yellow-800{% else %}bg-red-100 text-red-800{% endif %}">{{ status|upper }}</span>{% else %}Nenhum pagamento registrado{% endif %}
+                </p>
+            </article>
 
-        function toggleDropdown() {
-            const dropdown = document.getElementById('dropdownProfile');
-            dropdown.classList.toggle('hidden');
-        }
-    </script>
+            <article class="erp-kpi-card">
+                <p class="erp-eyebrow">Treinos cadastrados</p>
+                <p class="erp-kpi">{{ treinos|length }}</p>
+                <p class="erp-muted text-sm mt-2">{% if dias_restantes_treino is not None %}Treino atual expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}{% else %}Confira seus treinos abaixo{% endif %}</p>
+            </article>
+        </section>
 
-    <!-- Main Content -->
-    <main class="flex-grow py-8">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <!-- Welcome Section -->
-            <div class="card p-6 mb-8 erp-card rounded-xl shadow-md">
-                <div class="flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0">
+        <!-- ===== Treinos + Progresso ===== -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
+
+            <section class="erp-panel xl:col-span-2" id="treinos">
+                <div class="erp-panel-head">
                     <div>
-                        <h2 class="text-2xl font-bold text-gray-900">Bem-vindo, {{ aluno.nome }}!</h2>
-                        <p class="text-gray-600 mt-1">Seu progresso está incrível esta semana! Continue assim.</p>
+                        <p class="erp-eyebrow">Treinos do dia {{ data_formatada }}</p>
+                        <h2 class="erp-title">Seus treinos</h2>
                     </div>
+                    <button onclick="document.getElementById('modalTreinos').classList.remove('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-3 gap-6 mt-8 mb-10">
-                    <!-- Card Treinos Semana -->
-                    <div class="bg-gradient-to-r from-blue-600 to-blue-800 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="erp-card/20 p-4 rounded-xl">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
-                            viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M8 21h4m-2-4v4m0-4V5m0 0l-2 2m2-2l2 2M12 5V3m6 18h-4m2-4v4m0-4V5m0 0l-2 2m2-2l2 2" />
-                        </svg>
-                        </div>
-                        <div class="text-center">
-                        <p class="text-white text-sm">Total de treinos na semana</p>
-                        <p class="text-white text-2xl font-semibold mt-1">{{ alunos|length }}</p>
-                        </div>
-                    </div>
-
-                    <!-- Card IMC Atual -->
-                    <div
-                        class="bg-gradient-to-r from-green-500 to-green-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="erp-card/20 p-4 rounded-xl">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
-                            viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                        </svg>
-                        </div>
-                        <div class="text-center">
-                        <p class="text-white text-sm">IMC Atual</p>
-                        <p class="text-white text-2xl font-semibold mt-1">{{ ultima_avaliacao.imc }}</p>
-                        </div>
-                    </div>
-
-                    <!-- Card Expiração do Treino -->
-                    <div
-                        class="bg-gradient-to-r from-amber-500 to-amber-700 rounded-2xl shadow-lg p-6 flex flex-col items-center justify-center gap-4 hover:scale-105 transform transition duration-300">
-                        <div class="erp-card/20 p-4 rounded-xl">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-white" fill="none"
-                            viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        </div>
-                        <div class="text-center">
-                        <p class="text-white text-sm">Seu treino expira em</p>
-                        <p class="text-white text-2xl font-semibold mt-1">3 dias</p>
-                        </div>
-                    </div>
-                </div>
-
-
-                <!-- Main Grid -->
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-                    <div id="message-container"
-                        class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm">
-                    </div>
-
-                    <div class="card p-4 sm:p-6 lg:col-span-2">
-                        <div class="flex justify-between items-center mb-4 sm:mb-6">
-                            <h2 class="text-lg sm:text-xl font-bold text-gray-900">Seus Treinos</h2>
-                            <button onclick="document.getElementById('modalTreinos').classList.remove('hidden')"
-                                class="text-sm text-indigo-600 hover:text-indigo-800 font-medium">
-                                Ver todos
-                            </button>
-                        </div>
-
-                        <section class="lg:col-span-3 text-gray-800">
-                            <h2
-                                class="text-xl sm:text-2xl font-bold mb-4 text-gray-900 border-b-2 border-indigo-500 pb-2">
-                                🏋️ Treinos do Dia {{ data_formatada }}
-                            </h2>
-
-                            {% if messages %}
-                            {% for message in messages %}
-                            <div
-                                class="p-3 rounded-lg {% if message.tags == 'success' %}bg-green-100 text-green-800{% else %}bg-red-100 text-red-800{% endif %}">
-                                {{ message }}
-                            </div>
-                            {% endfor %}
-                            {% endif %}
-
-                            {% if treinos %}
-                            <div class="overflow-x-auto pb-2">
-                                <div class="flex gap-4 sm:gap-6 min-w-full">
-                                    {% for treino in treinos|slice:":5" %}
-                                    <div class="min-w-[280px] max-w-sm erp-card border border-gray-200 rounded-2xl p-4 sm:p-6 
-                        shadow-md hover:shadow-xl transition-all duration-300 flex-shrink-0 relative overflow-hidden">
-
-                                        <div
-                                            class="absolute inset-0 bg-gradient-to-br from-indigo-50 to-purple-100 opacity-60">
-                                        </div>
-
-                                        <div class="relative z-10">
-                                            <h3 class="text-base sm:text-lg font-semibold text-indigo-700 mb-2 sm:mb-3">
-                                                {{ treino.tipo_treino }}
-                                            </h3>
-
-                                            <div class="space-y-1">
-                                                <p class="text-gray-700">
-                                                <span class="font-medium">Início:</span> {{ treino.data_inicio|date:"d/m/Y" }}
-                                                </p>
-                                                <p class="text-gray-700">
-                                                <span class="font-medium">Fim:</span> {{ treino.data_final|date:"d/m/Y" }}
-                                                </p>
-                                            </div>
-
-                                            {% if treino.observacoes %}
-                                            <p class="mt-2 sm:mt-3 text-sm text-gray-600">
-                                                <span class="font-medium">Observações:</span> {{ treino.observacoes }}
-                                            </p>
-                                            {% endif %}
-
-                                            <div class="mt-4">
-                                                <h4 class="text-sm font-medium text-indigo-700 mb-2">Exercícios:</h4>
-                                                <ul class="space-y-2">
-                                                    {% for ex in treino.exercicios %}
-                                                    <li
-                                                        class="flex items-center justify-between bg-gray-50 p-2 rounded-lg">
-                                                        <div>
-                                                            <p class="text-sm font-medium text-gray-800">{{
-                                                                ex.nome_exercicio }}</p>
-                                                            <p class="text-xs text-gray-600">
-                                                                {{ ex.serie }} séries • {{ ex.repeticoes }} repetições •
-                                                                {{
-                                                                ex.carga }}kg
-                                                            </p>
-                                                        </div>
-                                                        <div>
-                                                            {% if ex.concluido %}
-                                                            <input type="checkbox" checked disabled
-                                                                class="accent-green-600">
-                                                            {% else %}
-                                                            <form method="post"
-                                                                action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
-                                                                {% csrf_token %}
-                                                                <input type="checkbox" name="status"
-                                                                    onchange="this.form.submit()"
-                                                                    class="accent-indigo-600">
-                                                            </form>
-                                                            {% endif %}
-                                                        </div>
-                                                    </li>
-                                                    {% endfor %}
-                                                </ul>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            {% else %}
-                            <p class="text-gray-600">Nenhum treino cadastrado para este aluno.</p>
-                            {% endif %}
-                        </section>
-                    </div>
-
-                    <!-- 🔥 Modal de Todos os Treinos -->
-                    <div id="modalTreinos"
-                        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div
-                            class="erp-card rounded-xl shadow-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 relative">
-
-                            <button onclick="document.getElementById('modalTreinos').classList.add('hidden')"
-                                class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
-                                ✕
-                            </button>
-
-                            <h2
-                                class="text-xl sm:text-2xl font-bold text-gray-900 mb-4 sm:mb-6 border-b-2 border-indigo-500 pb-2">
-                                Todos os Treinos
-                            </h2>
-
-                            {% if treinos %}
-                            <div
-                                class="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
-                                {% for treino in treinos %}
-                                <div class="erp-card border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-md hover:shadow-xl 
-                transition-all relative overflow-hidden">
-
-                                    <div
-                                        class="absolute inset-0 bg-gradient-to-br from-indigo-50 to-purple-100 opacity-60">
-                                    </div>
-
-                                    <div class="relative z-10">
-                                        <h3 class="text-base sm:text-lg font-semibold text-indigo-700 mb-2 sm:mb-3">
-                                            {{ treino.tipo_treino }}
-                                        </h3>
-
-                                        <div class="space-y-1">
-                                            <p class="text-gray-700"><span class="font-medium">Início:</span> {{ treino.data_inicio|date:"d/m/Y" }}</p>
-                                            <p class="text-gray-700"><span class="font-medium">Fim:</span> {{ treino.data_final|date:"d/m/Y" }}</p>
-                                        </div>
-
-                                        {% if treino.observacoes %}
-                                        <p class="mt-2 sm:mt-3 text-sm text-gray-600">
-                                            <span class="font-medium">Observações:</span> {{ treino.observacoes }}
-                                        </p>
-                                        {% endif %}
-
-                                        <div class="mt-4">
-                                            <h4 class="text-sm font-medium text-indigo-700 mb-2">Exercícios:</h4>
-                                            <ul class="space-y-2">
-                                                {% for ex in treino.exercicios %}
-                                                <li class="flex items-center justify-between bg-gray-50 p-2 rounded-lg">
-                                                    <div>
-                                                        <p class="text-sm font-medium text-gray-800">{{
-                                                            ex.nome_exercicio }}
-                                                        </p>
-                                                        <p class="text-xs text-gray-600">
-                                                            {{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{
-                                                            ex.carga }}kg
-                                                        </p>
-                                                    </div>
-                                                    <div>
-                                                        {% if ex.concluido %}
-                                                        <input type="checkbox" checked disabled
-                                                            class="accent-green-600">
-                                                        {% else %}
-                                                        <form method="post"
-                                                            action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
-                                                            {% csrf_token %}
-                                                            <input type="checkbox" name="status"
-                                                                onchange="this.form.submit()" class="accent-indigo-600">
-                                                        </form>
-                                                        {% endif %}
-                                                    </div>
-                                                </li>
-                                                {% endfor %}
-                                            </ul>
-                                        </div>
-                                    </div>
-                                </div>
-                                {% endfor %}
-                            </div>
-                            {% else %}
-                            <p class="text-gray-600">Nenhum treino cadastrado para este aluno.</p>
-                            {% endif %}
-                        </div>
-                    </div>
-
-
-                    <!-- Progress Section -->
-                    <div class="card p-6 lg:col-span-1">
-                        <h2 class="text-xl font-bold text-gray-900 mb-6">Seu Progresso</h2>
-                        <div class="space-y-4">
-
-                            <!-- Peso -->
-                            <div class="bg-gray-50 p-4 rounded-lg">
-                                <p class="text-sm text-gray-500">Peso Atual</p>
-                                <p class="text-2xl font-bold mt-1">{{ ultima_avaliacao.peso }} kg</p>
-                                {% if peso_diferenca is not None %}
-                                <p class="text-xs mt-1 
-                    {% if peso_diferenca > 0 %}text-green-600
-                    {% elif peso_diferenca < 0 %}text-red-600
-                    {% else %}text-gray-500{% endif %} 
-                    flex items-center">
-                                    <i class="fas 
-                        {% if peso_diferenca > 0 %}fa-arrow-up
-                        {% elif peso_diferenca < 0 %}fa-arrow-down
-                        {% endif %} mr-1"></i>
-                                    {{ peso_diferenca|floatformat:1 }} kg
-                                    ({{ peso_percentual|floatformat:1 }}%)
-                                </p>
-                                {% else %}
-                                <p class="text-xs mt-1 text-gray-500">Dados insuficientes</p>
-                                {% endif %}
-                            </div>
-
-                            <!-- IMC -->
-                            <div class="bg-gray-50 p-4 rounded-lg">
-                                <p class="text-sm text-gray-500">IMC</p>
-                                <p class="text-2xl font-bold mt-1">{{ ultima_avaliacao.imc }}</p>
-                                {% if imc_diferenca is not None %}
-                                <p class="text-xs mt-1 
-                    {% if imc_diferenca > 0 %}text-green-600
-                    {% elif imc_diferenca < 0 %}text-red-600
-                    {% else %}text-gray-500{% endif %} 
-                    flex items-center">
-                                    <i class="fas 
-                        {% if imc_diferenca > 0 %}fa-arrow-up
-                        {% elif imc_diferenca < 0 %}fa-arrow-down
-                        {% endif %} mr-1"></i>
-                                    {{ imc_diferenca|floatformat:2 }}
-                                    ({{ imc_percentual|floatformat:1 }}%)
-                                </p>
-                                {% else %}
-                                <p class="text-xs mt-1 text-gray-500">Dados insuficientes</p>
-                                {% endif %}
-                            </div>
-
-                            <!-- Meta -->
-                            <div class="bg-gray-50 p-4 rounded-lg">
-                                <p class="text-sm text-gray-500">Meta</p>
-                                <p class="text-2xl font-bold mt-1">
-                                    {{ ultima_avaliacao.meta }} kg
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-
-                    <!-- 🔥 Card de Avaliação Física -->
-                    <div class="erp-card rounded-xl shadow-md p-6 border border-gray-200">
-                        <div class="flex justify-between items-center mb-6">
-                            <h2 class="text-2xl font-bold text-gray-900">Avaliações Físicas</h2>
-                            <button
-                                onclick="document.getElementById('modalHistoricoAvaliacao').classList.remove('hidden')"
-                                class="text-sm px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg hover:bg-indigo-200 transition">
-                                Ver histórico
-                            </button>
-                        </div>
-
-                        {% if ultima_avaliacao %}
-                        <div class="border-l-4 border-indigo-500 bg-indigo-50/40 rounded-lg p-6 shadow-sm">
-                            <div class="flex justify-between items-center mb-4">
-                                <h3 class="text-lg md:text-xl font-semibold text-indigo-700">
-                                    Avaliação de {{ ultima_avaliacao.data_avaliacao|date:"d/m/Y" }}
-                                </h3>
-                                <span
-                                    class="text-xs md:text-sm px-3 py-1 bg-green-100 text-green-800 rounded-full font-medium border border-green-200">
-                                    ✅ Completa
+                {% if treinos %}
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {% for treino in treinos|slice:":5" %}
+                    <article class="erp-panel">
+                        <h3 class="text-lg font-bold">{{ treino.tipo_treino }}</h3>
+                        <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
+                        {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
+                        <h4 class="erp-eyebrow mt-4 mb-2">Exercícios</h4>
+                        <ul class="space-y-2">
+                            {% for ex in treino.exercicios %}
+                            <li class="flex items-center justify-between gap-3">
+                                <span>
+                                    <span class="block text-sm font-semibold">{{ ex.nome_exercicio }}</span>
+                                    <span class="erp-muted text-xs">{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg</span>
                                 </span>
-                            </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-gray-700 text-sm">
-                                <div class="space-y-1">
-                                    <p><span class="font-semibold">Peso:</span> {{ ultima_avaliacao.peso }} kg</p>
-                                    <p><span class="font-semibold">Altura:</span> {{ ultima_avaliacao.altura }} m</p>
-                                    <p><span class="font-semibold">IMC:</span> {{ ultima_avaliacao.imc }}</p>
-                                    <p><span class="font-semibold">Meta:</span> {{ ultima_avaliacao.meta }}</p>
-                                </div>
-                                <div class="space-y-1">
-                                    <p><span class="font-semibold">Instrutor:</span> {{ aluno.nome_instrutor }}
-                                    </p>
-                                    <p><span class="font-semibold">Aluno:</span> {{ aluno.nome }}</p>
-                                </div>
-                            </div>
-                            {% if ultima_avaliacao.observacoes %}
-                            <p class="mt-4 text-gray-600">
-                                <span class="font-semibold">Observações:</span> {{ ultima_avaliacao.observacoes }}
-                            </p>
-                            {% endif %}
-                        </div>
-                        {% else %}
-                        <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 rounded-md">
-                            <p class="text-sm text-yellow-700">Nenhuma avaliação cadastrada para este aluno.</p>
-                        </div>
-                        {% endif %}
+                                {% if ex.concluido %}
+                                <input type="checkbox" checked disabled class="accent-green-600 w-5 h-5" aria-label="Exercício concluído">
+                                {% else %}
+                                <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
+                                    {% csrf_token %}
+                                    <input type="checkbox" name="status" onchange="this.form.submit()" class="accent-yellow-400 w-5 h-5" aria-label="Marcar exercício como concluído">
+                                </form>
+                                {% endif %}
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </article>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
+                {% endif %}
+            </section>
+
+            <section class="erp-panel" id="progresso">
+                <div class="erp-panel-head">
+                    <div>
+                        <p class="erp-eyebrow">Evolução</p>
+                        <h2 class="erp-title">Seu progresso</h2>
                     </div>
+                </div>
 
-                    <!-- 🔥 Modal Histórico de Avaliações -->
-                    <div id="modalHistoricoAvaliacao"
-                        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div
-                            class="erp-card rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 relative">
-
-                            <!-- Botão Fechar -->
-                            <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.add('hidden')"
-                                class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
-                                ✕
-                            </button>
-
-                            <h2 class="text-2xl font-bold text-gray-900 mb-6 border-b-2 border-indigo-500 pb-2">
-                                Histórico de Avaliações
-                            </h2>
-
-                            {% if avaliacoes %}
-                            <div class="space-y-4">
-                                {% for avaliacao in avaliacoes %}
-                                <div class="border-l-4 border-indigo-500 bg-indigo-50/30 rounded-lg p-4 shadow-sm">
-                                    <div class="flex justify-between items-center mb-2">
-                                        <h3 class="text-lg md:text-xl font-semibold text-indigo-700">
-                                            Avaliação de {{ avaliacao.data_avaliacao|date:"d/m/Y" }}
-                                        </h3>
-                                        <span
-                                            class="text-xs md:text-sm px-2 py-1 bg-green-100 text-green-800 rounded-full border border-green-200">
-                                            ✅ Completa
-                                        </span>
-                                    </div>
-                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-gray-700 text-sm">
-                                        <div class="space-y-1">
-                                            <p><span class="font-semibold">Peso:</span> {{ avaliacao.peso }} kg</p>
-                                            <p><span class="font-semibold">Altura:</span> {{ avaliacao.altura }} m</p>
-                                            <p><span class="font-semibold">IMC:</span> {{ avaliacao.imc }}</p>
-                                            <p><span class="font-semibold">Meta:</span> {{ avaliacao.meta }}</p>
-                                        </div>
-                                        <div class="space-y-1">
-                                            <p><span class="font-semibold">Instrutor:</span> {{ aluno.nome_instrutor }}
-                                            </p>
-                                            <p><span class="font-semibold">Aluno:</span> {{ aluno.nome }}</p>
-                                        </div>
-                                    </div>
-                                    {% if avaliacao.observacoes %}
-                                    <p class="mt-2 text-sm text-gray-600">
-                                        <span class="font-semibold">Observações:</span> {{ avaliacao.observacoes }}
-                                    </p>
-                                    {% endif %}
-                                </div>
-                                {% endfor %}
-                            </div>
-                            {% else %}
-                            <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 rounded-md">
-                                <p class="text-sm text-yellow-700">Nenhuma avaliação cadastrada.</p>
-                            </div>
-                            {% endif %}
-                        </div>
+                <div class="space-y-4">
+                    <div class="flex items-end justify-between gap-3">
+                        <span class="erp-muted text-sm">Peso atual</span>
+                        <strong class="text-2xl font-black">{% if ultima_avaliacao %}{{ ultima_avaliacao.peso }} kg{% else %}—{% endif %}</strong>
                     </div>
+                    <div class="flex items-end justify-between gap-3">
+                        <span class="erp-muted text-sm">IMC</span>
+                        <strong class="text-2xl font-black">{% if ultima_avaliacao %}{{ ultima_avaliacao.imc }}{% else %}—{% endif %}</strong>
+                    </div>
+                    <div class="flex items-end justify-between gap-3">
+                        <span class="erp-muted text-sm">Meta</span>
+                        <strong class="text-2xl font-black">{% if ultima_avaliacao %}{{ ultima_avaliacao.meta }} kg{% else %}—{% endif %}</strong>
+                    </div>
+                </div>
 
-                    <!-- 📊 Gráfico de Peso e IMC -->
-<div class="card p-6 mt-6 lg:col-span-1">
-    <h2 class="text-xl font-bold text-gray-900 mb-6">Histórico de Peso e IMC</h2>
-    <canvas id="graficoProgresso" height="200"></canvas>
+                <h3 class="erp-eyebrow mt-8 mb-3">Histórico de peso e IMC</h3>
+                <canvas id="graficoProgresso" height="200"></canvas>
+            </section>
+        </div>
+
+        <!-- ===== Avaliações + Pagamentos ===== -->
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 mt-6">
+
+            <section class="erp-panel" id="avaliacoes">
+                <div class="erp-panel-head">
+                    <div>
+                        <p class="erp-eyebrow">Acompanhamento físico</p>
+                        <h2 class="erp-title">Avaliações físicas</h2>
+                    </div>
+                    <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.remove('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver histórico</button>
+                </div>
+
+                {% if ultima_avaliacao %}
+                <article class="erp-panel">
+                    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                        <h3 class="text-lg font-bold">Avaliação de {{ ultima_avaliacao.data_avaliacao|date:"d/m/Y" }}</h3>
+                        <span class="erp-chip bg-green-100 text-green-800">Completa</span>
+                    </div>
+                    <dl class="grid grid-cols-2 gap-4 text-sm">
+                        <div><dt class="erp-muted">Peso</dt><dd class="font-bold text-base">{{ ultima_avaliacao.peso }} kg</dd></div>
+                        <div><dt class="erp-muted">Altura</dt><dd class="font-bold text-base">{{ ultima_avaliacao.altura }} m</dd></div>
+                        <div><dt class="erp-muted">IMC</dt><dd class="font-bold text-base">{{ ultima_avaliacao.imc }}</dd></div>
+                        <div><dt class="erp-muted">Meta</dt><dd class="font-bold text-base">{{ ultima_avaliacao.meta }}</dd></div>
+                        <div><dt class="erp-muted">Instrutor</dt><dd class="font-bold text-base">{{ aluno.nome_instrutor }}</dd></div>
+                        <div><dt class="erp-muted">Aluno</dt><dd class="font-bold text-base">{{ aluno.nome }}</dd></div>
+                    </dl>
+                    {% if ultima_avaliacao.observacoes %}<p class="erp-muted text-sm mt-4"><strong>Observações:</strong> {{ ultima_avaliacao.observacoes }}</p>{% endif %}
+                </article>
+                {% else %}
+                <p class="erp-muted">Nenhuma avaliação cadastrada para este aluno.</p>
+                {% endif %}
+            </section>
+
+            <section class="erp-panel" id="pagamentos">
+                <div class="erp-panel-head">
+                    <div>
+                        <p class="erp-eyebrow">Financeiro</p>
+                        <h2 class="erp-title">Pagamentos de {{ aluno.nome }}</h2>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Listar pagamentos</button>
+                        <button id="btnNovoPagamento" class="erp-btn erp-btn-sm">Novo pagamento</button>
+                    </div>
+                </div>
+
+                <ul class="divide-y divide-neutral-800">
+                    {% for pagamento in pagamentos|slice:":3" %}
+                    <li class="flex flex-wrap justify-between items-center gap-2 py-4">
+                        <span>
+                            <span class="block font-semibold">{% if pagamento.criado_em %}{{ pagamento.criado_em|date:"d/m/Y H:i" }}{% else %}Sem data{% endif %}</span>
+                            <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor }}</span>
+                        </span>
+                        <span class="erp-chip {% if pagamento.status == 'approved' %}bg-green-100 text-green-800{% elif pagamento.status == 'pending' %}bg-yellow-100 text-yellow-800{% else %}bg-red-100 text-red-800{% endif %}">{{ pagamento.status|upper }}</span>
+                    </li>
+                    {% empty %}
+                    <li class="py-4 erp-muted italic">Nenhum pagamento registrado.</li>
+                    {% endfor %}
+                </ul>
+            </section>
+        </div>
+
+        <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3 mt-10 pb-4">
+            <p>© {{ ano }} ERP Way. Todos os direitos reservados.</p>
+            <nav class="flex gap-5">
+                <a href="#">Termos de uso</a>
+                <a href="#">Política de privacidade</a>
+                <a href="#">Contato</a>
+            </nav>
+        </footer>
+    </main>
 </div>
+
+<!-- ===== Menu mobile (drawer) ===== -->
+<div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] transform -translate-x-full transition-transform duration-300 z-[100] flex flex-col overflow-y-auto rounded-none">
+    <button id="closeMenuBtn" class="erp-btn erp-btn-ghost erp-btn-sm self-end" aria-label="Fechar menu"><i class="fas fa-times" aria-hidden="true"></i></button>
+
+    <div class="flex items-center gap-3 mt-2">
+        <span class="erp-avatar w-14 h-14 rounded-full overflow-hidden flex items-center justify-center text-xl font-black shrink-0">
+            {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}" class="w-full h-full object-cover">{% else %}{{ aluno.nome|first|upper }}{% endif %}
+        </span>
+        <div class="min-w-0">
+            <h3 class="text-lg font-bold uppercase truncate">{{ aluno.nome }}</h3>
+            <p class="erp-muted text-sm">Membro desde {{ aluno.data_cadastro }}</p>
+        </div>
+    </div>
+
+    <div class="space-y-3 text-sm mt-6">
+        <div class="flex justify-between gap-3"><span class="erp-muted">Email</span><span class="truncate">{{ aluno.email }}</span></div>
+        <div class="flex justify-between gap-3"><span class="erp-muted">Telefone</span><span>{{ aluno.telefone }}</span></div>
+        <div class="flex justify-between gap-3"><span class="erp-muted">Instrutor</span><span>{{ aluno.nome_instrutor }}</span></div>
+        <div class="flex justify-between gap-3">
+            <span class="erp-muted">Status</span>
+            <span class="{% if aluno.status == 'Ativo' %}text-green-500{% else %}text-red-500{% endif %} font-bold">{{ aluno.status }}</span>
+        </div>
+    </div>
+
+    <button onclick="openModal('editProfileModal')" class="erp-btn w-full mt-6">Editar Perfil</button>
+
+    <nav class="flex flex-col gap-1 mt-6" aria-label="Navegação móvel">
+        <a class="erp-nav-item" href="#treinos">Treinos</a>
+        <a class="erp-nav-item" href="#progresso">Progresso</a>
+        <a class="erp-nav-item" href="#avaliacoes">Avaliações</a>
+        <a class="erp-nav-item" href="#pagamentos">Pagamentos</a>
+    </nav>
+
+    <form method="post" action="{% url 'logout' %}" class="mt-auto pt-6">
+        {% csrf_token %}
+        <button type="submit" class="erp-btn erp-btn-ghost w-full"><i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sair</button>
+    </form>
+</div>
+
+<!-- ===== Modal: todos os treinos ===== -->
+<div id="modalTreinos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-6xl max-h-[90vh] overflow-y-auto relative">
+        <button onclick="document.getElementById('modalTreinos').classList.add('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Treinos</p>
+        <h2 class="erp-title mb-6">Todos os treinos</h2>
+
+        {% if treinos %}
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% for treino in treinos %}
+            <article class="erp-panel">
+                <h3 class="text-lg font-bold">{{ treino.tipo_treino }}</h3>
+                <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
+                {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
+                <h4 class="erp-eyebrow mt-4 mb-2">Exercícios</h4>
+                <ul class="space-y-2">
+                    {% for ex in treino.exercicios %}
+                    <li class="flex items-center justify-between gap-3">
+                        <span>
+                            <span class="block text-sm font-semibold">{{ ex.nome_exercicio }}</span>
+                            <span class="erp-muted text-xs">{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg</span>
+                        </span>
+                        {% if ex.concluido %}
+                        <input type="checkbox" checked disabled class="accent-green-600 w-5 h-5" aria-label="Exercício concluído">
+                        {% else %}
+                        <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
+                            {% csrf_token %}
+                            <input type="checkbox" name="status" onchange="this.form.submit()" class="accent-yellow-400 w-5 h-5" aria-label="Marcar exercício como concluído">
+                        </form>
+                        {% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- ===== Modal: histórico de avaliações ===== -->
+<div id="modalHistoricoAvaliacao" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-4xl max-h-[90vh] overflow-y-auto relative">
+        <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.add('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Acompanhamento físico</p>
+        <h2 class="erp-title mb-6">Histórico de avaliações</h2>
+
+        {% if avaliacoes %}
+        <div class="space-y-4">
+            {% for avaliacao in avaliacoes %}
+            <article class="erp-panel">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                    <h3 class="text-lg font-bold">Avaliação de {{ avaliacao.data_avaliacao|date:"d/m/Y" }}</h3>
+                    <span class="erp-chip bg-green-100 text-green-800">Completa</span>
+                </div>
+                <dl class="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
+                    <div><dt class="erp-muted">Peso</dt><dd class="font-bold text-base">{{ avaliacao.peso }} kg</dd></div>
+                    <div><dt class="erp-muted">Altura</dt><dd class="font-bold text-base">{{ avaliacao.altura }} m</dd></div>
+                    <div><dt class="erp-muted">IMC</dt><dd class="font-bold text-base">{{ avaliacao.imc }}</dd></div>
+                    <div><dt class="erp-muted">Meta</dt><dd class="font-bold text-base">{{ avaliacao.meta }}</dd></div>
+                    <div><dt class="erp-muted">Instrutor</dt><dd class="font-bold text-base">{{ aluno.nome_instrutor }}</dd></div>
+                    <div><dt class="erp-muted">Aluno</dt><dd class="font-bold text-base">{{ aluno.nome }}</dd></div>
+                </dl>
+                {% if avaliacao.observacoes %}<p class="erp-muted text-sm mt-4"><strong>Observações:</strong> {{ avaliacao.observacoes }}</p>{% endif %}
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="erp-muted">Nenhuma avaliação cadastrada.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- ===== Modal: listar pagamentos ===== -->
+<div id="modalListarPagamentos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-lg relative">
+        <button id="fecharModalListar" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Financeiro</p>
+        <h3 class="erp-title mb-5">Pagamentos de {{ aluno.nome }}</h3>
+
+        <div class="overflow-y-auto max-h-80">
+            <ul class="divide-y divide-neutral-800">
+                {% for pagamento in pagamentos %}
+                <li class="flex flex-wrap justify-between items-center gap-2 py-3">
+                    <span>
+                        <span class="block font-semibold">{% if pagamento.criado_em %}{{ pagamento.criado_em|date:"d/m/Y H:i" }}{% else %}Sem data{% endif %}</span>
+                        <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor }}</span>
+                    </span>
+                    <span class="erp-chip {% if pagamento.status == 'approved' %}bg-green-100 text-green-800{% elif pagamento.status == 'pending' %}bg-yellow-100 text-yellow-800{% else %}bg-red-100 text-red-800{% endif %}">{{ pagamento.status|upper }}</span>
+                </li>
+                {% empty %}
+                <li class="py-3 erp-muted italic">Nenhum pagamento para mostrar.</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- ===== Modal: novo pagamento Pix ===== -->
+<div id="modalPagamento" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-lg relative">
+        <button id="fecharModalPagamento" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Mensalidade</p>
+        <h2 class="erp-title">Pagamento via Pix</h2>
+        <p class="erp-muted mt-2 mb-6">Confira seus dados e gere o QR Code. O valor é o da mensalidade do seu plano.</p>
+
+        <form id="formPagamento" action="{% url 'criar_pagamento_pix' cod_aluno=cod_aluno %}" method="POST" class="space-y-4">
+            {% csrf_token %}
+            <div>
+                <label class="erp-eyebrow block mb-2" for="pix-nome">Nome</label>
+                <input id="pix-nome" name="nome" placeholder="Nome" required value="{{ aluno.nome }}" class="erp-input">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2" for="pix-sobrenome">Sobrenome</label>
+                <input id="pix-sobrenome" name="sobrenome" placeholder="Sobrenome" required value="{{ aluno.sobrenome }}" class="erp-input">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2" for="pix-email">Email</label>
+                <input id="pix-email" name="email" placeholder="Email" type="email" required value="{{ aluno.email }}" class="erp-input">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2" for="pix-documento-tipo">Documento</label>
+                <select id="pix-documento-tipo" name="identificationType" class="erp-select">
+                    <option value="CPF" {% if aluno.identificationType == "CPF" %}selected{% endif %}>CPF</option>
+                    <option value="CNPJ" {% if aluno.identificationType == "CNPJ" %}selected{% endif %}>CNPJ</option>
+                </select>
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2" for="pix-documento">Número do documento</label>
+                <input id="pix-documento" name="identificationNumber" placeholder="Número do documento" required value="{{ aluno.cpf }}" class="erp-input">
+            </div>
+            <button id="btnGerarPix" type="button" class="erp-btn w-full">Gerar Pix</button>
+        </form>
+    </div>
+</div>
+
+<!-- ===== Modal: QR Code Pix ===== -->
+<div id="modalQrCode" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-lg relative text-center">
+        <button id="fecharModalQrCode" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Mensalidade</p>
+        <h2 class="erp-title">Pagamento via Pix</h2>
+
+        {% if qr_code %}
+        <p class="erp-kpi mt-5">R$ {{ valor }}</p>
+        <p class="mt-2"><span class="erp-chip {% if status == 'approved' %}bg-green-100 text-green-800{% elif status == 'pending' %}bg-yellow-100 text-yellow-800{% else %}bg-red-100 text-red-800{% endif %}">{{ status|upper }}</span></p>
+        <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="QRCode PIX" class="w-72 h-72 max-w-full mx-auto my-6 rounded-2xl bg-white p-3">
+        <p class="erp-muted text-sm mb-2">Aponte a câmera do banco ou copie e cole o código:</p>
+        <textarea readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola">{{ qr_code }}</textarea>
+        <p class="erp-muted text-sm mt-4">Status: <strong>{{ status }}</strong> · Valor: <strong>R$ {{ valor }}</strong></p>
+        {% else %}
+        <p class="erp-muted mt-6">Nenhum QRCode disponível.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- ===== Modal: editar perfil ===== -->
+<div id="editProfileModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-md">
+        <div class="flex justify-between items-start gap-4">
+            <div>
+                <p class="erp-eyebrow">Conta</p>
+                <h3 class="erp-title">Editar perfil</h3>
+            </div>
+            <button onclick="closeModal('editProfileModal')" class="erp-btn erp-btn-ghost erp-btn-sm" aria-label="Fechar"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+
+        <div class="flex flex-col items-center my-6">
+            <img src="{{ aluno.foto_url }}" alt="Foto de perfil" class="erp-avatar w-20 h-20 rounded-full object-cover mb-3">
+            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Alterar foto</button>
+        </div>
+
+        <form class="space-y-4">
+            <div>
+                <label class="erp-eyebrow block mb-2">Nome</label>
+                <input type="text" class="erp-input" value="{{ aluno.nome }}">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2">Email</label>
+                <input type="email" class="erp-input" value="{{ aluno.email }}">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2">Telefone</label>
+                <input type="tel" class="erp-input" value="{{ aluno.telefone }}">
+            </div>
+            <div>
+                <label class="erp-eyebrow block mb-2">Data de nascimento</label>
+                <input type="date" class="erp-input" value="{{ aluno.data_nascimento }}">
+            </div>
+            <div class="flex justify-end gap-3 pt-2">
+                <button type="button" onclick="closeModal('editProfileModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
+                <button type="submit" class="erp-btn">Salvar alterações</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ===== Barra inferior (mobile) ===== -->
+<nav class="erp-bottombar" aria-label="Navegação principal">
+    <a href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
+    <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treinos</a>
+    <a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pagamentos</a>
+    <a class="ativo" href="#perfil-topo"><i class="fas fa-user" aria-hidden="true"></i>Perfil</a>
+</nav>
 
 {{ grafico_labels|json_script:"grafico-labels" }}
 {{ grafico_pesos|json_script:"grafico-pesos" }}
 {{ grafico_imcs|json_script:"grafico-imcs" }}
+
+<script>
+    const menuBtn = document.getElementById('menuBtn');
+    const closeMenuBtn = document.getElementById('closeMenuBtn');
+    const mobileMenu = document.getElementById('mobileMenu');
+
+    menuBtn.addEventListener('click', () => {
+        mobileMenu.classList.remove('-translate-x-full');
+    });
+
+    closeMenuBtn.addEventListener('click', () => {
+        mobileMenu.classList.add('-translate-x-full');
+    });
+
+    function toggleDropdown() {
+        const dropdown = document.getElementById('dropdownProfile');
+        dropdown.classList.toggle('hidden');
+    }
+</script>
+
 <script>
     const labels = JSON.parse(document.getElementById('grafico-labels').textContent);
     const pesos = JSON.parse(document.getElementById('grafico-pesos').textContent);
@@ -760,333 +652,77 @@
     });
 </script>
 
+<script>
+    const btnListarPagamentos = document.getElementById('btnListarPagamentos');
+    const modalListarPagamentos = document.getElementById('modalListarPagamentos');
+    const fecharModalListar = document.getElementById('fecharModalListar');
 
-                    <!-- 🔥 Pagamento -->
-                    <div class="card p-6 erp-card max-w-4xl w-full mx-auto">
-                        <div class="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
-                            <h2 class="text-2xl font-semibold text-gray-900">Pagamentos de {{ aluno.nome }}</h2>
+    btnListarPagamentos.addEventListener('click', () => {
+        modalListarPagamentos.classList.remove('hidden');
+    });
+    fecharModalListar.addEventListener('click', () => {
+        modalListarPagamentos.classList.add('hidden');
+    });
 
-                            <div class="flex flex-wrap gap-3">
-                                <button id="btnListarPagamentos"
-                                    class="px-4 py-2 rounded-md bg-gray-200 text-gray-700 hover:bg-gray-300 font-medium">
-                                    Listar Pagamentos
-                                </button>
-                                <button id="btnNovoPagamento"
-                                    class="px-4 py-2 rounded-md bg-yellow-400 text-black hover:bg-yellow-300 font-medium">
-                                    Novo Pagamento
-                                </button>
-                            </div>
-                        </div>
+    const btnNovoPagamento = document.getElementById('btnNovoPagamento');
+    const modalPagamento = document.getElementById('modalPagamento');
+    const fecharModalPagamento = document.getElementById('fecharModalPagamento');
 
-                        <!-- 🔄 Lista dos 3 últimos pagamentos -->
-                        <div class="erp-card rounded-lg border border-gray-200 shadow-sm">
-                            <ul class="divide-y divide-gray-100">
-                                {% for pagamento in pagamentos|slice:":3" %}
-                                <li
-                                    class="flex flex-col sm:flex-row justify-between sm:items-center px-6 py-4 gap-2 hover:bg-gray-50">
-                                    <div class="flex flex-col">
-                                        <span class="text-sm font-medium text-gray-700">
-                                            {% if pagamento.criado_em %}
-                                            {{ pagamento.criado_em|date:"d/m/Y H:i" }}
-                                            {% else %}
-                                            Sem data
-                                            {% endif %}
-                                        </span>
-                                        <span class="text-xs text-gray-500">Valor: R$ {{ pagamento.valor }}</span>
-                                    </div>
-                                    <span class="px-3 py-1 text-xs font-semibold rounded-full text-center
-                    {% if pagamento.status == 'approved' %}
-                        bg-green-100 text-green-800
-                    {% elif pagamento.status == 'pending' %}
-                        bg-yellow-100 text-yellow-800
-                    {% else %}
-                        bg-red-100 text-red-800
-                    {% endif %}">
-                                        {{ pagamento.status|upper }}
-                                    </span>
-                                </li>
-                                {% empty %}
-                                <li class="py-4 text-center text-gray-400 italic">
-                                    Nenhum pagamento registrado.
-                                </li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                    </div>
+    btnNovoPagamento.addEventListener('click', () => {
+        modalPagamento.classList.remove('hidden');
+    });
+    fecharModalPagamento.addEventListener('click', () => {
+        modalPagamento.classList.add('hidden');
+    });
 
-                    <!-- 🔥 Modal Listar Pagamentos -->
-                    <div id="modalListarPagamentos"
-                        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
-                            <button id="fecharModalListar"
-                                class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
-                                ✕
-                            </button>
+    const btnGerarPix = document.getElementById('btnGerarPix');
+    const modalQrCode = document.getElementById('modalQrCode');
+    const fecharModalQrCode = document.getElementById('fecharModalQrCode');
 
-                            <h3 class="text-xl font-semibold mb-4">Lista de Pagamentos de {{ aluno.nome }}</h3>
+    btnGerarPix.addEventListener('click', () => {
+        document.getElementById('formPagamento').submit();
+    });
 
-                            <div class="overflow-y-auto max-h-80">
-                                <ul class="divide-y divide-gray-200">
-                                    {% for pagamento in pagamentos %}
-                                    <li class="flex flex-col sm:flex-row justify-between sm:items-center py-3 gap-2">
-                                        <div class="flex flex-col">
-                                            <span class="text-sm font-medium text-gray-700">
-                                                {% if pagamento.criado_em %}
-                                                {{ pagamento.criado_em|date:"d/m/Y H:i" }}
-                                                {% else %}
-                                                Sem data
-                                                {% endif %}
-                                            </span>
-                                            <span class="text-xs text-gray-500">Valor: R$ {{ pagamento.valor }}</span>
-                                        </div>
-                                        <span class="px-3 py-1 text-xs font-semibold rounded-full text-center
-                        {% if pagamento.status == 'approved' %}
-                            bg-green-100 text-green-800
-                        {% elif pagamento.status == 'pending' %}
-                            bg-yellow-100 text-yellow-800
-                        {% else %}
-                            bg-red-100 text-red-800
-                        {% endif %}">
-                                            {{ pagamento.status|upper }}
-                                        </span>
-                                    </li>
-                                    {% empty %}
-                                    <li class="py-3 text-center text-gray-400 italic">Nenhum pagamento para mostrar.
-                                    </li>
-                                    {% endfor %}
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
+    fecharModalQrCode.addEventListener('click', () => {
+        modalQrCode.classList.add('hidden');
+    });
+</script>
 
-                    <!-- 🔥 Modal Novo Pagamento -->
-                    <div id="modalPagamento"
-                        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
-                            <button id="fecharModalPagamento"
-                                class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
-                                ✕
-                            </button>
+<script>
+    // Modal functions
+    function openModal(modalId) {
+        document.getElementById(modalId).classList.remove('hidden');
+    }
 
-                            <h2 class="text-2xl font-semibold mb-5">Pagamento via PIX</h2>
+    function closeModal(modalId) {
+        document.getElementById(modalId).classList.add('hidden');
+    }
 
-                            <form id="formPagamento" action="{% url 'criar_pagamento_pix' cod_aluno=cod_aluno %}"
-                                method="POST" class="space-y-4">
-                                {% csrf_token %}
-                                <input name="nome" placeholder="Nome" required value="{{ aluno.nome }}"
-                                    class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500" />
-                                <input name="sobrenome" placeholder="Sobrenome" required value="{{ aluno.sobrenome }}"
-                                    class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500" />
-                                <input name="email" placeholder="Email" type="email" required value="{{ aluno.email }}"
-                                    class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500" />
-                                <select name="identificationType"
-                                    class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500">
-                                    <option value="CPF" {% if aluno.identificationType == "CPF" %}selected{% endif %}>CPF
-                                    </option>
-                                    <option value="CNPJ" {% if aluno.identificationType == "CNPJ" %}selected{% endif %}>
-                                        CNPJ
-                                    </option>
-                                </select>
-                                <input name="identificationNumber" placeholder="Número do documento" required
-                                    value="{{ aluno.cpf }}"
-                                    class="border border-gray-300 rounded-md p-3 w-full focus:ring-indigo-500 focus:border-indigo-500" />
-                                
-                                <button id="btnGerarPix" type="button"
-                                    class="w-full bg-yellow-400 text-black hover:bg-yellow-300 text-white font-semibold py-3 rounded-md">
-                                    Gerar PIX
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-
-                    <!-- 🔥 Modal QRCode PIX -->
-                    <div id="modalQrCode"
-                        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
-                        <div class="erp-card rounded-xl shadow-xl max-w-lg w-full p-6 relative">
-                            <button id="fecharModalQrCode"
-                                class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl">
-                                ✕
-                            </button>
-
-                            <h2 class="text-2xl font-semibold mb-5">Pagamento via PIX</h2>
-
-                            {% if qr_code %}
-                            <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="QRCode PIX"
-                                class="w-60 h-60 mx-auto mb-6" />
-                            <p class="text-gray-600 text-sm mb-2 text-center">Ou copie e cole o código:</p>
-                            <textarea readonly
-                                class="w-full p-3 border border-gray-300 rounded-md text-xs font-mono resize-none"
-                                rows="3" onclick="this.select()">{{ qr_code }}</textarea>
-
-                            <p class="mt-4 text-center text-sm">
-                                Status: <strong>{{ status }}</strong>
-                            </p>
-                            <p class="text-center text-sm">
-                                Valor: <strong>R$ {{ valor }}</strong>
-                            </p>
-                            {% else %}
-                            <p class="text-center text-gray-500">Nenhum QRCode disponível.</p>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <!-- 🔥 Scripts -->
-                    <script>
-                        const btnListarPagamentos = document.getElementById('btnListarPagamentos');
-                        const modalListarPagamentos = document.getElementById('modalListarPagamentos');
-                        const fecharModalListar = document.getElementById('fecharModalListar');
-
-                        btnListarPagamentos.addEventListener('click', () => {
-                            modalListarPagamentos.classList.remove('hidden');
-                        });
-                        fecharModalListar.addEventListener('click', () => {
-                            modalListarPagamentos.classList.add('hidden');
-                        });
-
-                        const btnNovoPagamento = document.getElementById('btnNovoPagamento');
-                        const modalPagamento = document.getElementById('modalPagamento');
-                        const fecharModalPagamento = document.getElementById('fecharModalPagamento');
-
-                        btnNovoPagamento.addEventListener('click', () => {
-                            modalPagamento.classList.remove('hidden');
-                        });
-                        fecharModalPagamento.addEventListener('click', () => {
-                            modalPagamento.classList.add('hidden');
-                        });
-
-                        const btnGerarPix = document.getElementById('btnGerarPix');
-                        const modalQrCode = document.getElementById('modalQrCode');
-                        const fecharModalQrCode = document.getElementById('fecharModalQrCode');
-
-                        btnGerarPix.addEventListener('click', () => {
-                            document.getElementById('formPagamento').submit();
-                        });
-
-                        fecharModalQrCode.addEventListener('click', () => {
-                            modalQrCode.classList.add('hidden');
-                        });
-                    </script>
-                </div>
-    </main>
-
-    <!-- Footer -->
-    <footer class="bg-gray-800 text-white py-6 mt-8">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex flex-col md:flex-row justify-between items-center">
-                <div class="mb-4 md:mb-0">
-                    <p class="text-sm">© {{ano}} ERP Way. Todos os direitos reservados.</p>
-                </div>
-                <div class="flex space-x-6">
-                    <a href="#" class="text-gray-300 hover:text-white">
-                        <span class="text-sm">Termos de uso</span>
-                    </a>
-                    <a href="#" class="text-gray-300 hover:text-white">
-                        <span class="text-sm">Política de privacidade</span>
-                    </a>
-                    <a href="#" class="text-gray-300 hover:text-white">
-                        <span class="text-sm">Contato</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-    <!-- Edit Profile Modal -->
-    <div id="editProfileModal"
-        class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black bg-opacity-50">
-        <div class="erp-card rounded-xl shadow-2xl w-full max-w-md">
-            <div class="p-6">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold text-gray-800">Editar Perfil</h3>
-                    <button onclick="closeModal('editProfileModal')" class="text-gray-400 hover:text-gray-600">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-
-                <div class="flex flex-col items-center mb-6">
-                    <img src="{{ aluno.foto_url }}" alt="Profile"
-                        class="w-20 h-20 rounded-full object-cover border-4 border-white shadow-md mb-3">
-                    <button class="text-sm text-primary-600 hover:text-primary-800 font-medium">
-                        Alterar Foto
-                    </button>
-                </div>
-
-                <form class="space-y-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Nome</label>
-                        <input type="text"
-                            class="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-primary-500 focus:border-primary-500"
-                            value="{{ aluno.nome }}">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                        <input type="email"
-                            class="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-primary-500 focus:border-primary-500"
-                            value="{{ aluno.email }}">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
-                        <input type="tel"
-                            class="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-primary-500 focus:border-primary-500"
-                            value="{{ aluno.telefone }}">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Data de Nascimento</label>
-                        <input type="date"
-                            class="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-primary-500 focus:border-primary-500"
-                            value="{{ aluno.data_nascimento }}">
-                    </div>
-
-                    <div class="pt-4 flex justify-end space-x-3">
-                        <button type="button" onclick="closeModal('editProfileModal')"
-                            class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-800">
-                            Cancelar
-                        </button>
-                        <button type="submit" class="btn-primary text-white px-6 py-2 rounded-md text-sm font-medium">
-                            Salvar Alterações
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        // Modal functions
-        function openModal(modalId) {
-            document.getElementById(modalId).classList.remove('hidden');
+    // Initialize event listeners
+    document.addEventListener('DOMContentLoaded', function () {
+        // Profile image upload
+        const profileImageUpload = document.querySelector('input[type="file"]');
+        if (profileImageUpload) {
+            profileImageUpload.addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = function (event) {
+                        const profileImage = document.querySelector('#editProfileModal img');
+                        if (profileImage) {
+                            profileImage.src = event.target.result;
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                }
+            });
         }
+    });
+</script>
+<script src="https://sdk.mercadopago.com/js/v2"></script>
+<script>
+    const mp = new MercadoPago("YOUR_PUBLIC_KEY");
+</script>
 
-        function closeModal(modalId) {
-            document.getElementById(modalId).classList.add('hidden');
-        }
-
-        // Initialize event listeners
-        document.addEventListener('DOMContentLoaded', function () {
-            // Profile image upload
-            const profileImageUpload = document.querySelector('input[type="file"]');
-            if (profileImageUpload) {
-                profileImageUpload.addEventListener('change', function (e) {
-                    const file = e.target.files[0];
-                    if (file) {
-                        const reader = new FileReader();
-                        reader.onload = function (event) {
-                            const profileImage = document.querySelector('#editProfileModal img');
-                            if (profileImage) {
-                                profileImage.src = event.target.result;
-                            }
-                        };
-                        reader.readAsDataURL(file);
-                    }
-                });
-            }
-        });
-    </script>
-    <script src="https://sdk.mercadopago.com/js/v2"></script>
-    <script>
-        const mp = new MercadoPago("YOUR_PUBLIC_KEY");
-    </script>
-<nav class="erp-bottombar" aria-label="Navegação principal"><a class="ativo" href="{% url 'dashboard' %}">Início</a><a href="../instrutores">Instrutores</a><a href="../test">Alunos</a></nav>
 </body>
-
 </html>

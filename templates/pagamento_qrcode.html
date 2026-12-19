@@ -1,36 +1,37 @@
 <!-- Modal QRCode PIX -->
-<div id="modalQrCode" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden"
+<div id="modalQrCode" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4"
   aria-hidden="true">
-  <div class="erp-card rounded-xl shadow-xl max-w-lg w-full mx-4 p-6 relative">
+  <div class="erp-modal-card w-full max-w-lg relative text-center">
     <button id="fecharModalQrCode"
-      class="absolute top-4 right-4 text-gray-500 hover:text-red-600 text-2xl font-bold focus:outline-none"
+      class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4"
       aria-label="Fechar" type="button">
       ✕
     </button>
 
-    <h2 class="text-2xl font-semibold mb-5 text-gray-900">Pagamento via PIX</h2>
+    <p class="erp-eyebrow">Mensalidade</p>
+    <h2 class="erp-title">Pagamento via Pix</h2>
 
     {% if qr_code %}
-    <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="QRCode PIX" class="w-60 h-60 max-w-full mx-auto mb-6" />
-    <p class="text-gray-600 text-sm mb-2 text-center">Ou copie e cole o código:</p>
+    <p class="erp-kpi mt-5">R$ {{ valor }}</p>
+    <p class="mt-2">
+      <span class="erp-chip {% if status == 'approved' %}bg-green-100 text-green-800{% elif status == 'pending' %}bg-yellow-100 text-yellow-800{% else %}bg-red-100 text-red-800{% endif %}">{{ status|upper }}</span>
+    </p>
 
-    <div class="relative">
-      <textarea id="codigoPix" readonly
-        class="w-full p-3 border border-gray-300 rounded-md text-xs font-mono resize-none focus:outline-indigo-500 transition"
-        rows="3" onclick="this.select()">{{ qr_code }}</textarea>
-      <button onclick="copiarCodigoPix()"
-        class="absolute top-1 right-1 bg-yellow-400 text-black text-xs px-2 py-1 rounded hover:bg-yellow-300"
-        type="button">Copiar</button>
-      <p class="mt-4 text-center text-sm text-gray-700">
-        Status do pagamento: <strong>{{ status }}</strong>
-      </p>
-      <p class="text-center text-sm text-gray-700">
-        Valor: <strong>R$ {{ valor }}</strong>
-      </p>
-      {% else %}
-      <p class="text-center text-gray-500">Nenhum QRCode disponível.</p>
-      {% endif %}
-    </div>
+    <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="QRCode PIX"
+      class="w-72 h-72 max-w-full mx-auto my-6 rounded-2xl bg-white p-3" />
+
+    <p class="erp-muted text-sm mb-2">Aponte a câmera do banco ou copie e cole o código:</p>
+    <textarea id="codigoPix" readonly rows="3" onclick="this.select()"
+      class="erp-input text-xs font-mono resize-none text-left"
+      aria-label="Código Pix copia e cola">{{ qr_code }}</textarea>
+    <button onclick="copiarCodigoPix()" class="erp-btn w-full mt-4" type="button">Copiar código Pix</button>
+
+    <p class="erp-muted text-sm mt-5">
+      Status do pagamento: <strong>{{ status }}</strong> · Valor: <strong>R$ {{ valor }}</strong>
+    </p>
+    {% else %}
+    <p class="erp-muted mt-6">Nenhum QRCode disponível.</p>
+    {% endif %}
   </div>
 </div>
 <script>

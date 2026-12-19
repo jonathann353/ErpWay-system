@@ -1,17 +1,38 @@
 <!-- pagamento_form.html -->
-<form id="formPagamentoPix" class="space-y-4">
-    {% csrf_token %}
-    <input name="nome" placeholder="Nome" required class="erp-input">
-    <input name="email" placeholder="Email" type="email" required class="erp-input">
-    <select name="identificationType" class="erp-input">
-        <option value="CPF">CPF</option>
-        <option value="CNPJ">CNPJ</option>
-    </select>
-    <input name="identificationNumber" placeholder="Número do documento" required class="erp-input">
-    <input name="valor" placeholder="Valor" value="100" required class="erp-input">
+<div class="erp-modal-card w-full max-w-lg relative">
+    <p class="erp-eyebrow">Mensalidade</p>
+    <h2 class="erp-title">Pagamento via Pix</h2>
+    <p class="erp-muted mt-2 mb-6">Preencha os dados do pagador e gere o QR Code para pagar pelo app do banco.</p>
 
-    <button type="submit" class="bg-yellow-400 text-black px-4 py-2 rounded w-full">Gerar PIX</button>
-</form>
+    <form id="formPagamentoPix" class="space-y-4">
+        {% csrf_token %}
+        <div>
+            <label class="erp-eyebrow block mb-2" for="pix-form-nome">Nome</label>
+            <input id="pix-form-nome" name="nome" placeholder="Nome" required class="erp-input">
+        </div>
+        <div>
+            <label class="erp-eyebrow block mb-2" for="pix-form-email">Email</label>
+            <input id="pix-form-email" name="email" placeholder="Email" type="email" required class="erp-input">
+        </div>
+        <div>
+            <label class="erp-eyebrow block mb-2" for="pix-form-documento-tipo">Documento</label>
+            <select id="pix-form-documento-tipo" name="identificationType" class="erp-select">
+                <option value="CPF">CPF</option>
+                <option value="CNPJ">CNPJ</option>
+            </select>
+        </div>
+        <div>
+            <label class="erp-eyebrow block mb-2" for="pix-form-documento">Número do documento</label>
+            <input id="pix-form-documento" name="identificationNumber" placeholder="Número do documento" required class="erp-input">
+        </div>
+        <div>
+            <label class="erp-eyebrow block mb-2" for="pix-form-valor">Valor</label>
+            <input id="pix-form-valor" name="valor" placeholder="Valor" value="100" required class="erp-input">
+        </div>
+
+        <button type="submit" class="erp-btn w-full">Gerar Pix</button>
+    </form>
+</div>
 
 <script>
 document.getElementById('formPagamentoPix').addEventListener('submit', async function(e) {
@@ -20,7 +41,7 @@ document.getElementById('formPagamentoPix').addEventListener('submit', async fun
     const form = e.target;
     const formData = new FormData(form);
     const csrfToken = form.querySelector('[name=csrfmiddlewaretoken]').value;
-    
+
     const response = await fetch("{% url 'criar_pagamento_pix' cod_aluno=cod_aluno %}", {
         method: "POST",
         headers: {
