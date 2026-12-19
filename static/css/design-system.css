@@ -194,3 +194,80 @@ button, [role="button"], a.ds-btn { min-height: var(--touch); }
   .ds-table { min-width: 0; }
   .ds-table th, .ds-table td { white-space: normal; }
 }
+
+/* ---------- Navegação principal (base.html) ----------
+   Mobile: gaveta lateral. Desktop: barra horizontal. */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: .625rem 1rem;
+  background: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.nav > .container-nav > img { height: 40px; width: auto; display: block; }
+.nav > #nav-check { position: absolute; opacity: 0; pointer-events: none; }
+.nav > .nav-btn > label {
+  display: grid;
+  place-content: center;
+  gap: 5px;
+  width: var(--touch);
+  height: var(--touch);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.nav > .nav-btn > label > span {
+  display: block;
+  width: 24px;
+  height: 2px;
+  background: var(--brand);
+  transition: transform .2s ease, opacity .2s ease;
+}
+.nav > #nav-check:checked ~ .nav-btn > label > span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.nav > #nav-check:checked ~ .nav-btn > label > span:nth-child(2) { opacity: 0; }
+.nav > #nav-check:checked ~ .nav-btn > label > span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+.nav > .nav-links {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(80vw, 320px);
+  padding: 5rem 1.25rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--ink);
+  transform: translateX(-100%);
+  transition: transform .25s ease;
+  z-index: 40;
+  overflow-y: auto;
+}
+.nav > #nav-check:checked ~ .nav-links { transform: translateX(0); box-shadow: var(--shadow); }
+.nav > .nav-links > a {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: .625rem .875rem;
+  border-radius: var(--radius-sm);
+  color: #f5f5f0;
+  font-weight: 600;
+  text-transform: capitalize;
+  text-decoration: none;
+}
+.nav > .nav-links > a:hover { background: var(--ink-soft); color: var(--brand); }
+
+@media (min-width: 768px) {
+  .nav { padding: .75rem 1.5rem; }
+  .nav > .nav-btn { display: none; }
+  .nav > .nav-links {
+    position: static;
+    width: auto;
+    padding: 0;
+    flex-direction: row;
+    align-items: center;
+    transform: none;
+    overflow: visible;
+  }
+}
