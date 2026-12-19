@@ -20,34 +20,30 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body>
 <div class="erp-shell">
 
   <!-- ===== Sidebar (desktop) ===== -->
   <aside class="erp-sidebar">
-    <a class="erp-brand" href="#inicio">
-      <img src="{% static 'img/logo-min.png' %}" alt="logo da academia">
-      <span><small>ERP Way Systems</small>AtleticaFit</span>
-    </a>
-    <p class="erp-eyebrow">Instrutor</p>
+    <a class="erp-logo" href="#inicio"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
     <nav aria-label="Navegação do instrutor">
-      <a class="erp-nav-item ativo" href="#inicio">Início</a>
-      <a class="erp-nav-item" href="#alunos">Alunos</a>
+      <a class="erp-nav-item" href="#inicio">Dashboard</a>
+      <a class="erp-nav-item ativo" href="#alunos">Área do instrutor<span class="erp-nav-badge">{{ alunos|length }}</span></a>
       <a class="erp-nav-item" href="#treinos">Treinos</a>
       <a class="erp-nav-item" href="#progresso">Progresso</a>
-      <button type="button" class="erp-nav-item" onclick="openModal('treinoModal')">Novo Treino</button>
       <button type="button" class="erp-nav-item" onclick="openModal('avaliacaoModal')">Nova Avaliação</button>
-      <button type="button" class="erp-nav-item" onclick="openModal('relatorioModal')">Gerar Relatório</button>
+      <button type="button" class="erp-nav-item" onclick="openModal('relatorioModal')">Financeiro</button>
     </nav>
-    <div>
-      <p class="font-bold uppercase">{{ instrutor_nome }}</p>
-      <p class="erp-muted text-sm">Instrutor</p>
-      <form method="post" action="{% url 'logout' %}">
-        {% csrf_token %}
-        <button type="submit" class="erp-btn erp-btn-ghost w-full">Sair</button>
-      </form>
+    <div class="erp-user-card">
+      <span class="erp-avatar">{{ instrutor_nome|first|upper }}</span>
+      <span><strong>{{ instrutor_nome }}</strong><small>Instrutor</small></span>
     </div>
+    <form method="post" action="{% url 'logout' %}" class="erp-logout">
+      {% csrf_token %}
+      <button type="submit" class="erp-nav-item">Sair</button>
+    </form>
   </aside>
 
   <!-- ===== Menu mobile (drawer) ===== -->
@@ -69,9 +65,8 @@
 
     <header class="erp-page-head">
       <div>
-        <p class="erp-eyebrow">Painel do instrutor{% if dia %} · {{ dia }}{% endif %}</p>
-        <h1 class="erp-title">Olá, {{ instrutor_nome }}</h1>
-        <p class="erp-muted">Seu progresso está incrível esta semana. Continue assim.</p>
+        <h1 class="erp-title">Área do instrutor</h1>
+        <p class="sub">Treinos e avaliações{% if dia %} · {{ dia }}{% endif %} · Prof. {{ instrutor_nome }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button id="menuBtn" class="erp-btn erp-btn-ghost erp-btn-sm lg:hidden" aria-label="Abrir menu">
@@ -80,20 +75,11 @@
         <div class="relative">
           <button id="btnAlertas" class="erp-btn erp-btn-ghost erp-btn-sm relative" aria-label="Alertas">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0a3 3 0 11-6 0h6z"></path></svg>
-            <span class="erp-chip bg-red-500/20 text-red-300">2</span>
+            
           </button>
           <div id="dropdownAlertas" class="erp-panel hidden absolute right-0 mt-2 w-80 max-w-[85vw] z-50">
             <p class="erp-eyebrow">Alertas</p>
-            <div class="erp-panel">
-              <h4 class="font-semibold">Avaliação vencida</h4>
-              <p class="text-sm erp-muted">João Silva está com avaliação física atrasada</p>
-              <p class="text-xs erp-muted">Venceu há 5 dias</p>
-            </div>
-            <div class="erp-panel">
-              <h4 class="font-semibold">Treino expirando</h4>
-              <p class="text-sm erp-muted">Treino de Maria Souza termina amanhã</p>
-              <p class="text-xs erp-muted">Criado em 15/05/2023</p>
-            </div>
+            <p class="erp-muted text-sm">Nenhum alerta no momento.</p>
           </div>
         </div>
         <div class="relative">
@@ -109,7 +95,7 @@
             <button onclick="openModal('editProfileModal')" class="erp-btn w-full">Editar Perfil</button>
           </div>
         </div>
-        <button onclick="openModal('treinoModal')" class="erp-btn">Novo Treino</button>
+        <button onclick="openModal('treinoModal')" class="erp-btn">+ Novo treino</button>
         <button onclick="openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost">Nova Avaliação</button>
         <button onclick="openModal('relatorioModal')" class="erp-btn erp-btn-ghost">Gerar Relatório</button>
       </div>
@@ -117,26 +103,10 @@
 
     <!-- ===== KPIs ===== -->
     <section class="erp-kpi-grid" aria-label="Resumo">
-      <article class="erp-kpi-card">
-        <p class="erp-eyebrow">Alunos</p>
-        <p class="text-4xl font-black">{{ alunos|length }}</p>
-        <p class="erp-muted text-sm">alunos vinculados a você</p>
-      </article>
-      <article class="erp-kpi-card">
-        <p class="erp-eyebrow">Treinos</p>
-        <p class="text-4xl font-black">{{ treino_count }}</p>
-        <p class="erp-muted text-sm">treinos cadastrados</p>
-      </article>
-      <article class="erp-kpi-card">
-        <p class="erp-eyebrow">Avaliações</p>
-        <p class="text-4xl font-black">{{ avaliacao_count }}</p>
-        <p class="erp-muted text-sm">avaliações físicas realizadas</p>
-      </article>
-      <article class="erp-kpi-card">
-        <p class="erp-eyebrow">Treinos recentes</p>
-        <p class="text-4xl font-black">{{ ultimos_treinos|length }}</p>
-        <p class="erp-muted text-sm">últimos treinos registrados</p>
-      </article>
+      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon"><i class="fas fa-dumbbell" aria-hidden="true"></i></span><span class="erp-chip ativo">cadastrados</span></div><p class="valor">{{ treino_count }}</p><p class="rotulo">Treinos cadastrados</p></article>
+      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon verde"><i class="fas fa-check" aria-hidden="true"></i></span><span class="erp-chip ativo">realizadas</span></div><p class="valor">{{ avaliacao_count }}</p><p class="rotulo">Avaliações físicas</p></article>
+      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon azul"><i class="fas fa-chart-line" aria-hidden="true"></i></span><span class="erp-chip">recentes</span></div><p class="valor">{{ ultimos_treinos|length }}</p><p class="rotulo">Treinos recentes</p></article>
+      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon roxo"><i class="fas fa-users" aria-hidden="true"></i></span><span class="erp-chip ativo">vinculados</span></div><p class="valor">{{ alunos|length }}</p><p class="rotulo">Alunos acompanhados</p></article>
     </section>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -145,9 +115,7 @@
       <section class="erp-panel lg:col-span-2" id="alunos">
         <div class="erp-panel-head">
           <div>
-            <p class="erp-eyebrow">Alunos</p>
-            <h2 class="text-2xl font-bold">Seus Alunos</h2>
-            <p class="erp-muted text-sm">Os cinco primeiros da sua lista.</p>
+            <h2>Seus alunos</h2><p>Alunos vinculados a você</p>
           </div>
           <a href="#" id="openAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</a>
         </div>
@@ -161,7 +129,7 @@
               <tr>
                 <td>
                   <div class="flex items-center gap-3">
-                    <img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">
+                    {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar c{{ forloop.counter }}">{{ aluno.nome|first|upper }}</span>{% endif %}
                     <div>
                       <div class="font-semibold">{{ aluno.nome }}</div>
                       <div class="erp-muted text-sm">{{ aluno.email }}</div>
@@ -192,9 +160,7 @@
       <section class="erp-panel" id="treinos">
         <div class="erp-panel-head">
           <div>
-            <p class="erp-eyebrow">Treinos</p>
-            <h2 class="text-2xl font-bold">Gerenciar Treinos</h2>
-            <p class="erp-muted text-sm">Treinos de cada aluno.</p>
+            <h2>Treinos por aluno</h2><p>Últimos treinos registrados</p>
           </div>
         </div>
         <div class="grid gap-4" id="alunosContainer">
@@ -222,9 +188,7 @@
       <section class="erp-panel lg:col-span-3" id="progresso">
         <div class="erp-panel-head">
           <div>
-            <p class="erp-eyebrow">Progresso</p>
-            <h2 class="text-2xl font-bold">Progresso dos Alunos</h2>
-            <p class="erp-muted text-sm">Treinos e avaliações da sua turma.</p>
+            <h2>Progresso da turma</h2><p>Treinos e avaliações registrados</p>
           </div>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
