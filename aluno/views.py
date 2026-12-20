@@ -341,7 +341,8 @@ def perfil(request, cod_aluno):
                                 'repeticoes': ex.get('repeticoes'),
                                 'carga': ex.get('carga'),
                                 'observacao': ex.get('observacao'),
-                                'concluido': ex.get('concluido', False)
+                                'concluido': ex.get('concluido', False),
+                                'gif_url': ex.get('gif_url') or ex.get('gif') or ex.get('url_gif') or ex.get('imagem') or ''
                             })
 
                         treinos.append(treino)

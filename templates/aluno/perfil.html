@@ -259,7 +259,7 @@
             <li class="pv-ex{% if ex.concluido %} feito{% endif %}" data-exercicio>
                 <span class="pv-gif-box">
                     <span class="pv-gif-placeholder" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>
-                    <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="lazy">
+                    <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" data-gif-url="{{ ex.gif_url|default:'' }}" alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="eager">
                 </span>
                 <span class="grow">
                     <b>{{ ex.nome_exercicio }}</b>
@@ -693,48 +693,58 @@
 </script>
 
 <script>
-  // GIF do catálogo próprio Way, casado pelo nome do exercício
-  // (exato, sem sufixo de equipamento ou por palavras principais).
+  // GIF do catálogo próprio Way, casado pelo nome do exercício com
+  // normalização e pontuação, sem casar movimento diferente.
   (function () {
     var BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/';
-    function norm(t) {
-      return String(t || '').toLowerCase().normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ')
-        .replace(/\s+/g, ' ').trim();
+    var STOP = {de:1,da:1,do:1,das:1,dos:1,com:1,sem:1,na:1,no:1,nas:1,nos:1,em:1,e:1,a:1,o:1,barra:1,halteres:1,haltere:1,polia:1,cabo:1,maquina:1,banco:1,smith:1,guiado:1,livre:0};
+    var DISC = ['reto','inclinado','declinado','sentado','deitado','frontal','lateral','curvada','curvado','alternada','alternado','unilateral','bilateral','livre','guiado'];
+    function norm(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
+    function tokens(t){return norm(t).split(' ').filter(function(w){return w.length>1 && !STOP[w];}).map(function(w){return w.length>3&&w.slice(-1)==='s'?w.slice(0,-1):w;});}
+    function score(alvo,item){
+      var A=tokens(alvo), B=tokens(item.nome+' '+(item.slug||'').replace(/-/g,' '));
+      if(!A.length||!B.length) return 0;
+      for(var i=0;i<DISC.length;i++){var d=DISC[i]; if((A.indexOf(d)>=0)!==(B.indexOf(d)>=0) && A.indexOf(d)>=0) return 0;}
+      var inter=A.filter(function(w){return B.indexOf(w)>=0;}).length;
+      if(!inter) return 0;
+      var cont=inter/Math.min(A.length,B.length), jac=inter/(A.length+B.length-inter);
+      var sc=cont*0.7+jac*0.3;
+      if(norm(alvo)===norm(item.nome)) sc=1;
+      return sc;
     }
-    var imgs = document.querySelectorAll('[data-gif-exercicio]');
-    if (imgs.length) {
-      fetch(BASE + 'catalogo.json')
-        .then(function (r) { if (!r.ok) throw new Error('catalogo'); return r.json(); })
-        .then(function (catalogo) {
-          if (!Array.isArray(catalogo)) return;
-          var itens = catalogo.filter(function (ex) { return ex.nome && ex.gif; })
-            .map(function (ex) { return { nome: norm(ex.nome), gif: ex.gif, instrucoes: ex.instrucoes || '' }; });
-          imgs.forEach(function (img) {
-            var alvo = norm(img.getAttribute('data-gif-exercicio'));
-            var achado = itens.filter(function (i) { return i.nome === alvo; })[0]
-              || itens.filter(function (i) { return i.nome.indexOf(alvo + ' ') === 0 || alvo.indexOf(i.nome + ' ') === 0; })[0]
-              || itens.filter(function (i) {
-                   var palavras = alvo.split(' ').filter(function (w) { return w.length > 2; });
-                   return palavras.length && palavras.every(function (w) { return i.nome.split(' ').indexOf(w) >= 0; });
-                 })[0];
-            if (!achado) return; /* fica o placeholder honesto */
-            img.onload = function () {
-              img.classList.remove('hidden');
-              var box = img.closest('.pv-gif-box');
-              var ph = box && box.querySelector('.pv-gif-placeholder');
-              if (ph) ph.classList.add('hidden');
-            };
-            img.src = BASE + achado.gif;
-            if (achado.instrucoes) {
-              var li = img.closest('[data-exercicio]');
-              var nota = li && li.querySelector('[data-gif-instrucao]');
-              if (nota) { nota.textContent = achado.instrucoes; nota.classList.remove('hidden'); }
-            }
-          });
-        })
-        .catch(function () { /* sem catálogo, fica o placeholder */ });
+    function mostrar(img,url,instrucoes){
+      if(!url) return;
+      function ok(){img.classList.remove('hidden');var box=img.closest('.pv-gif-box');var ph=box&&box.querySelector('.pv-gif-placeholder');if(ph)ph.classList.add('hidden');}
+      img.onload=ok; img.onerror=function(){img.removeAttribute('src');};
+      if(img.getAttribute('src')!==url) img.src=url;
+      if(img.complete && img.naturalWidth>0) ok();
+      if(instrucoes){var li=img.closest('[data-exercicio]');var nota=li&&li.querySelector('[data-gif-instrucao]');if(nota){nota.textContent=instrucoes;nota.classList.remove('hidden');}}
     }
+    var catalogo=null, carregando=false;
+    function aplicar(){
+      document.querySelectorAll('[data-gif-exercicio]').forEach(function(img){
+        if(img.dataset.gifOk) return;
+        var direto=img.getAttribute('data-gif-url');
+        if(direto){img.dataset.gifOk='1';mostrar(img,direto,'');return;}
+        if(!catalogo) return;
+        var alvo=img.getAttribute('data-gif-exercicio');
+        var ranked=catalogo.map(function(i){return {i:i,s:score(alvo,i)};}).sort(function(a,b){return b.s-a.s;});
+        if(ranked.length && ranked[0].s>=0.55 && (ranked.length===1 || ranked[0].s-ranked[1].s>=0.08)){
+          img.dataset.gifOk='1'; mostrar(img,BASE+ranked[0].i.gif,ranked[0].i.instrucoes||'');
+        }
+      });
+    }
+    function carregar(){
+      if(catalogo||carregando){aplicar();return;}
+      carregando=true;
+      fetch(BASE+'catalogo.json',{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('catalogo');return r.json();})
+      .then(function(c){catalogo=(Array.isArray(c)?c:(c.exercicios||[])).filter(function(e){return e.nome&&e.gif;});aplicar();})
+      .catch(function(){catalogo=null;})
+      .finally(function(){carregando=false;});
+    }
+    carregar();
+    document.addEventListener('click',function(){setTimeout(carregar,50);});
+  })();
     // Progresso de feitos por modal de treino.
     document.querySelectorAll('[data-progresso-treino]').forEach(function (box) {
       var modal = box.closest('.erp-modal');
