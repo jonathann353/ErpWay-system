@@ -36,20 +36,35 @@ api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
 
 logger = logging.getLogger(__name__)
 
+def so_admin(request):
+    return request.session.get('papel') == 'admin'
+
+def so_instrutor(request):
+    return request.session.get('papel') == 'instrutor'
+
+def aluno_do_instrutor(request, cod_aluno):
+    if not so_instrutor(request):
+        return False
+    resp = supabase.table("aluno").select("Cod_instrutor").eq("cod_aluno", cod_aluno).execute()
+    return bool(resp.data) and resp.data[0].get('Cod_instrutor') == request.session.get('cod_instrutor')
+
 def pode_ver_aluno(request, cod_aluno):
     papel = request.session.get('papel')
-    if papel in ('admin', 'instrutor'):
-        return True
-    return papel == 'aluno' and request.session.get('cod_aluno') == cod_aluno
+    if papel == 'aluno':
+        return request.session.get('cod_aluno') == cod_aluno
+    return aluno_do_instrutor(request, cod_aluno)
 
-def so_equipe(request):
-    return request.session.get('papel') in ('admin', 'instrutor')
+def pode_agir_como_aluno(request, cod_aluno):
+    return request.session.get('papel') == 'aluno' and request.session.get('cod_aluno') == cod_aluno
 
 def pode_ver_instrutor(request, cod_instrutor):
-    papel = request.session.get('papel')
-    if papel == 'admin':
-        return True
-    return papel == 'instrutor' and request.session.get('cod_instrutor') == cod_instrutor
+    return so_instrutor(request) and request.session.get('cod_instrutor') == cod_instrutor
+
+def treino_do_instrutor(request, cod_treino):
+    if not so_instrutor(request):
+        return False
+    resp = supabase.table("treino").select("cod_instrutor").eq("cod_treino", cod_treino).execute()
+    return bool(resp.data) and resp.data[0].get('cod_instrutor') == request.session.get('cod_instrutor')
 
 def assinatura_webhook_valida(request, payment_id):
     segredo = settings.MERCADO_PAGO_WEBHOOK_SECRET
@@ -77,7 +92,7 @@ def assinatura_webhook_valida(request, payment_id):
 @login_required_custom
 def Aluno(request):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     try:
@@ -100,7 +115,7 @@ def Aluno(request):
 
 def editar_aluno(request, cod_aluno):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     if request.method == "POST":
@@ -390,7 +405,7 @@ def listar_treinos_do_aluno(request, cod_aluno):
     
 def atualizar_status(request, cod_exercicio, cod_aluno):
 
-    if not pode_ver_aluno(request, cod_aluno):
+    if not pode_agir_como_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
     if request.method == 'POST':
@@ -421,7 +436,7 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
 
 def cadastrar_aluno(request):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     if request.method == 'POST':
@@ -450,6 +465,8 @@ def cadastrar_aluno(request):
     return redirect('dashboard')
 
 def graficos(request):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
     url = 'https://api-flask-academia.onrender.com/listar/aluno'
 
     try:
@@ -478,7 +495,7 @@ def dashboard(request):
     alunos = []
     mapa_instrutores = {}
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     # --- Consulta de alunos ---
@@ -563,7 +580,7 @@ def dashboard(request):
     
 def buscar_global(request):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     q = request.GET.get('q', '')
@@ -574,7 +591,7 @@ def buscar_global(request):
 
 def filtrar_alunos(request):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     status = request.GET.get('status')
@@ -619,6 +636,7 @@ def login_view(request):
                         ).eq("id", user['id']).execute()
 
                 if senha_ok:
+                    request.session.flush()
                     # Salvar dados na sessão
                     request.session['username'] = user['username']
                     request.session['user_id'] = user['id']
@@ -653,8 +671,10 @@ def login_view(request):
                     return redirect('login')
 
                 else:
+                    request.session.flush()
                     return render(request, 'accounts/login.html', {'error': 'Senha incorreta.'})
             else:
+                request.session.flush()
                 return render(request, 'accounts/login.html', {'error': 'Usuário não encontrado.'})
 
         except Exception as e:
@@ -837,6 +857,9 @@ def salvar_avaliacao(request, cod_instrutor):
                 messages.error(request, 'Preencha todos os campos obrigatórios.')
                 return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
+            if not aluno_do_instrutor(request, int(cod_aluno)):
+                return render(request, '403.html', status=403)
+
             avaliacao = {
                 "cod_aluno": int(cod_aluno),
                 "data_avaliacao": data_avaliacao,
@@ -920,7 +943,7 @@ def listar_avaliacoes(request, cod_aluno):
 
 def adicionar_treino(request):
 
-    if not so_equipe(request):
+    if not so_instrutor(request):
         return render(request, '403.html', status=403)
 
     if request.method != 'POST':
@@ -930,13 +953,16 @@ def adicionar_treino(request):
         data = json.loads(request.body)
 
         cod_aluno = data.get('cod_aluno')
-        cod_instrutor = data.get('cod_instrutor')
+        cod_instrutor = request.session.get('cod_instrutor')
         tipo_treino = data.get('tipo_treino')
         data_inicio = data.get('data_inicio')
         dia_semana = data.get('dia_semana')
 
         if not all([cod_aluno, cod_instrutor, tipo_treino, data_inicio, dia_semana]):
             return JsonResponse({"message": "Todos os campos obrigatórios devem ser preenchidos."}, status=400)
+
+        if not aluno_do_instrutor(request, int(cod_aluno)):
+            return JsonResponse({"message": "Aluno não vinculado a este instrutor."}, status=403)
 
         cod_treino = data.get('cod_treino') or int(uuid.uuid4().int % 1000000)  # número simples único
 
@@ -981,7 +1007,7 @@ def adicionar_treino(request):
 
 def adicionar_exercicios_ao_treino(request):
 
-    if not so_equipe(request):
+    if not so_instrutor(request):
         return render(request, '403.html', status=403)
 
     if request.method != 'POST':
@@ -993,6 +1019,10 @@ def adicionar_exercicios_ao_treino(request):
 
         if not exercicios or not isinstance(exercicios, list):
             return JsonResponse({"message": "A lista de exercícios é obrigatória."}, status=400)
+
+        for ex in exercicios:
+            if not treino_do_instrutor(request, ex.get('cod_treino')):
+                return JsonResponse({"message": "Treino não vinculado a este instrutor."}, status=403)
 
         for ex in exercicios:
             campos_obrigatorios = ['cod_treino', 'exercicio', 'serie', 'repeticao', 'intervalo']
@@ -1133,7 +1163,7 @@ def register_view(request):
     
 def listar_instrutores(request):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     try:
@@ -1170,7 +1200,7 @@ def listar_instrutores(request):
     
 def criar_pagamento_pix(request, cod_aluno):
 
-    if not pode_ver_aluno(request, cod_aluno):
+    if not pode_agir_como_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
     if request.method == 'POST':
@@ -1277,11 +1307,11 @@ def webhook_mercadopago(request):
 
 
 def listar_pagamentos(request, cod_aluno):
+    if not pode_agir_como_aluno(request, cod_aluno):
+        return render(request, '403.html', status=403)
+
     pagamentos_resp = supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).execute()
     pagamentos = pagamentos_resp.data or []
-
-    if not pode_ver_aluno(request, cod_aluno):
-        return render(request, '403.html', status=403)
 
     # Converter strings de criado_em para datetime
     for pag in pagamentos:
@@ -1299,7 +1329,7 @@ def listar_pagamentos(request, cod_aluno):
     
 def atualizar_status_pagamento(request, payment_id):
 
-    if not so_equipe(request):
+    if not so_admin(request):
         return render(request, '403.html', status=403)
 
     try:
