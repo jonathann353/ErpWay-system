@@ -114,7 +114,7 @@
             </div>
             <div class="pv-actions">
               <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
-              <button type="button" onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
+              <button type="button" onclick="editarAluno('{{ aluno.cod_aluno }}','{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
               <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
               <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
             </div>
@@ -215,7 +215,7 @@
             </div>
             <div class="pv-actions">
               <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
-              <button type="button" onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
+              <button type="button" onclick="editarAluno('{{ aluno.cod_aluno }}','{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
               <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; closeModal('modalTodosMeusAlunos'); openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
               <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
             </div>
@@ -316,15 +316,16 @@
     <button onclick="fecharEditarAluno()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Aluno</p>
     <h3 class="text-2xl font-bold">Editar Aluno</h3>
-    <form class="grid gap-4" onsubmit="event.preventDefault(); salvarAluno();">
-      <div><label class="text-sm font-semibold">Nome</label><input id="editNome" type="text" class="erp-input" required></div>
-      <div><label class="text-sm font-semibold">Email</label><input id="editEmail" type="email" class="erp-input" required></div>
-      <div><label class="text-sm font-semibold">Telefone</label><input id="editTelefone" type="text" class="erp-input"></div>
-      <div><label class="text-sm font-semibold">CPF</label><input id="editCpf" type="text" class="erp-input"></div>
+    <form id="formEditarAlunoInstrutor" class="grid gap-4" method="post" action="{% url 'editar_aluno' cod_aluno=0 %}">
+      {% csrf_token %}
+      <div><label class="text-sm font-semibold">Nome</label><input id="editNome" name="nome" type="text" class="erp-input" required></div>
+      <div><label class="text-sm font-semibold">Email</label><input id="editEmail" name="email" type="email" class="erp-input" required></div>
+      <div><label class="text-sm font-semibold">Telefone</label><input id="editTelefone" name="telefone" type="text" class="erp-input"></div>
+      <div><label class="text-sm font-semibold">CPF</label><input id="editCpf" name="cpf" type="text" class="erp-input"></div>
       <div><label class="text-sm font-semibold">Status</label>
-        <select id="editStatus" class="erp-select"><option>Ativo</option><option>Inativo</option></select>
+        <select id="editStatus" name="status" class="erp-select"><option>Ativo</option><option>Inativo</option></select>
       </div>
-      <div><label class="text-sm font-semibold">Último Treino</label><input id="editTreino" type="text" class="erp-input"></div>
+      <div><label class="text-sm font-semibold">Último Treino</label><input id="editTreino" type="text" class="erp-input" readonly></div>
       <div class="flex justify-end gap-2">
         <button type="button" onclick="fecharEditarAluno()" class="erp-btn erp-btn-ghost">Cancelar</button>
         <button type="submit" class="erp-btn">Salvar</button>
@@ -537,6 +538,7 @@
             const alunos = [
               {% for aluno in alunos %}
             {
+              cod_aluno: "{{ aluno.cod_aluno }}",
               nome: "{{ aluno.nome|escapejs }}",
                 email: "{{ aluno.email|escapejs }}",
                   telefone: "{{ aluno.telefone|default:''|escapejs }}",
@@ -562,7 +564,7 @@
 
             function editarAlunoPorIndice(i) {
               const a = alunosPaginaAtual[i];
-              editarAluno(a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
+              editarAluno(a.cod_aluno, a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
             }
             const alunosPorPagina = 5;
             let paginaAtual = 1;
@@ -693,7 +695,10 @@
               document.getElementById('verAlunoModal').classList.add('hidden');
             }
 
-            function editarAluno(nome, email, telefone, cpf, status, treino, foto) {
+            function editarAluno(codAluno, nome, email, telefone, cpf, status, treino, foto) {
+              var form = document.getElementById('formEditarAlunoInstrutor');
+              if (!form.dataset.baseAction) form.dataset.baseAction = form.action;
+              form.action = form.dataset.baseAction.replace(/\/0\/?$/, '/' + codAluno + '/');
               document.getElementById('editNome').value = nome;
               document.getElementById('editEmail').value = email;
               document.getElementById('editTelefone').value = telefone;
@@ -707,11 +712,6 @@
               document.getElementById('editarAlunoModal').classList.add('hidden');
             }
 
-            // Função para salvar edição (exemplo, deve ser adaptada para seu backend)
-            function salvarAluno() {
-              alert('Salvar dados do aluno (implementar backend)');
-              fecharEditarAluno();
-            }
           </script>
 <script>
             let exerciciosPorTreino = {};

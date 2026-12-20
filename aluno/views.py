@@ -191,11 +191,17 @@ def Aluno(request):
     return render(request, 'aluno/aluno.html', {'alunos': alunos})
 
 def editar_aluno(request, cod_aluno):
-    """Admin edita o aluno a partir da área dele (modal), sem impersonação."""
-    if not so_admin(request):
+    """Admin edita qualquer aluno; instrutor, só aluno vinculado a ele.
+
+    Ambos a partir da própria área (modal), sem impersonação.
+    """
+    eh_admin = so_admin(request)
+    if not eh_admin and not aluno_do_instrutor(request, cod_aluno):
         return render(request, '403.html', status=403)
+    destino = 'dashboard' if eh_admin else 'dashboard_instrutor'
+    destino_kwargs = {} if eh_admin else {'cod_instrutor': request.session.get('cod_instrutor')}
     if request.method != "POST":
-        return redirect('dashboard')
+        return redirect(destino, **destino_kwargs)
 
     def inteiro(valor):
         try:
@@ -203,9 +209,13 @@ def editar_aluno(request, cod_aluno):
         except (TypeError, ValueError):
             return None
 
+    nome_completo = (request.POST.get("nome") or '').strip()
+    sobrenome = (request.POST.get("sobrenome") or '').strip()
+    if "sobrenome" not in request.POST and ' ' in nome_completo:
+        nome_completo, sobrenome = nome_completo.split(' ', 1)
     dados = {
-        "nome": (request.POST.get("nome") or '').strip(),
-        "sobrenome": (request.POST.get("sobrenome") or '').strip(),
+        "nome": nome_completo,
+        "sobrenome": sobrenome,
         "documento": (request.POST.get("cpf") or '').strip(),
         "email": (request.POST.get("email") or '').strip(),
         "telefone": (request.POST.get("telefone") or '').strip(),
@@ -215,14 +225,18 @@ def editar_aluno(request, cod_aluno):
     }
     if not dados["nome"]:
         messages.error(request, 'Informe o nome do aluno.')
-        return redirect('dashboard')
+        return redirect(destino, **destino_kwargs)
+    if not eh_admin:
+        # Instrutor não transfere aluno nem troca plano pelo modal dele.
+        dados.pop("Cod_instrutor", None)
+        dados.pop("Cod_plano", None)
     dados = {k: v for k, v in dados.items() if v not in (None, '') or k == 'status'}
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
         messages.success(request, 'Aluno atualizado com sucesso!')
     except Exception as e:
         messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
-    return redirect('dashboard')
+    return redirect(destino, **destino_kwargs)
 
 
 def editar_instrutor(request, cod_instrutor):
