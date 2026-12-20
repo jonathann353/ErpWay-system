@@ -1129,18 +1129,28 @@ def dashboard_instrutor(request, cod_instrutor):
         response.raise_for_status()
         data = response.json()
 
-        print(f"DEBUG dashboard instrutor cod_instrutor={cod_instrutor}: {data}")
-
         alunos = data.get('alunos', [])
 
-        for aluno in alunos:
-            cod_aluno = aluno.get('cod_aluno')
+        # A rota /alunos/do/instrutor da API Flask nao devolve o campo
+        # status, entao todos caiam em 'Sem status' no card e no modal
+        # Ver. Busca o status real direto da tabela aluno, como o
+        # admin e o perfil ja recebem da API, e normaliza igual.
+        status_por_aluno = {}
+        ids_alunos = [a.get('cod_aluno') for a in alunos if a.get('cod_aluno') is not None]
+        if ids_alunos:
+            try:
+                resp_status = supabase.table('aluno').select('cod_aluno, status') \
+                    .in_('cod_aluno', ids_alunos).execute()
+                status_por_aluno = {
+                    linha.get('cod_aluno'): linha.get('status')
+                    for linha in (resp_status.data or [])
+                }
+            except Exception as e:
+                print(f"Erro ao buscar status dos alunos: {e}")
 
-            # Status real do aluno, padronizado como nas outras telas.
-            # Antes: status booleano da API nao casava com 'Ativo'/'Inativo'
-            # e caia na derivacao por pagamento, marcando quase todos
-            # como Inativo.
-            aluno['status'] = status_texto(aluno.get('status'))
+        for aluno in alunos:
+            bruto = status_por_aluno.get(aluno.get('cod_aluno'), aluno.get('status'))
+            aluno['status'] = status_texto(bruto)
 
 
         instrutor_id = data.get('instrutor_id') or cod_instrutor
