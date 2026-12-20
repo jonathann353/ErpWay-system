@@ -7,7 +7,7 @@
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220i">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220j">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -70,12 +70,21 @@
                 <div class="pv-card-body">
                 {% if treino_hoje %}
                 <button type="button" class="pv-treino-hoje" onclick="openModal('modalTreino-{{ treino_hoje.cod_treino }}')" aria-label="Abrir exercícios do treino {{ treino_hoje.tipo_treino }}">
-                    <span class="pv-pill {% if treino_hoje_eh_hoje %}ok{% else %}grey{% endif %}">{% if treino_hoje_eh_hoje %}Hoje{% else %}Mais recente{% endif %}</span>
-                    <h3 class="text-lg font-bold">{{ treino_hoje.tipo_treino }}</h3>
-                    <p class="erp-muted text-sm mt-1">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }}</p>
-                    {% if treino_hoje.objetivo %}<p class="erp-muted text-sm mt-2">{{ treino_hoje.objetivo }}</p>{% endif %}
-                    <p class="erp-muted text-sm mt-3">{{ treino_hoje.exercicios|length }} exercício(s) · toque para abrir, ver o GIF do movimento e marcar como feito</p>
-                    <span class="pv-ex-preview">{% for ex in treino_hoje.exercicios|slice:":3" %}<span>{{ ex.nome_exercicio }}</span>{% endfor %}{% if treino_hoje.exercicios|length > 3 %}<span>+{{ treino_hoje.exercicios|length|add:"-3" }} mais</span>{% endif %}</span>
+                    <span class="pv-th-topo"><span class="pv-pill {% if treino_hoje_eh_hoje %}ok{% else %}grey{% endif %}">{% if treino_hoje_eh_hoje %}Hoje{% else %}Mais recente{% endif %}</span><span class="pv-th-periodo">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }}</span></span>
+                    <h3 class="pv-th-nome">{{ treino_hoje.tipo_treino }}</h3>
+                    {% if treino_hoje.objetivo %}<p class="pv-th-objetivo">{{ treino_hoje.objetivo }}</p>{% endif %}
+                    <span class="pv-th-progresso" data-progresso-card><span class="pv-progresso-topo"><span>Progresso</span><b data-progresso-texto></b></span><span class="pv-progresso-barra"><span data-progresso-fill></span></span></span>
+                    <span class="pv-th-lista">
+                    {% for ex in treino_hoje.exercicios|slice:":3" %}
+                        <span class="pv-th-ex{% if ex.concluido %} feito{% endif %}" data-exercicio-card>
+                            <span class="pv-th-thumb">{% if ex.gif_url %}<img src="{{ ex.gif_url }}" alt="" loading="lazy">{% else %}<i class="fas fa-dumbbell" aria-hidden="true"></i>{% endif %}</span>
+                            <span class="pv-th-ex-info"><b>{{ ex.nome_exercicio|default:"Exercício" }}</b><small>{% if ex.serie %}{{ ex.serie }} séries{% endif %}{% if ex.repeticoes %} · {{ ex.repeticoes }} repetições{% endif %}{% if ex.carga %} · {{ ex.carga }} kg{% endif %}</small></span>
+                            {% if ex.concluido %}<span class="pv-th-check" aria-label="Feito">✓</span>{% endif %}
+                        </span>
+                    {% empty %}<span class="erp-muted text-sm">Sem exercícios neste treino.</span>{% endfor %}
+                    {% if treino_hoje.exercicios|length > 3 %}<span class="pv-th-mais">+{{ treino_hoje.exercicios|length|add:"-3" }} exercício(s) no treino</span>{% endif %}
+                    </span>
+                    <span class="pv-th-cta">Abrir treino e ver os GIFs <span aria-hidden="true">→</span></span>
                 </button>
                 {% else %}
                 <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
@@ -250,17 +259,18 @@
         <div class="pv-progresso" data-progresso-treino>
             <div class="pv-progresso-topo"><span>Progresso do treino</span><b data-progresso-texto></b></div>
             <div class="pv-progresso-barra"><span data-progresso-fill></span></div>
-            <p class="pv-progresso-dica">Use o GIF de cada exercício como referência do movimento correto.</p>
+            <p class="pv-progresso-dica">Toque no GIF para ampliar e usar como referência do movimento correto.</p>
         </div>
         <h4 class="erp-eyebrow mt-5 mb-2">Exercícios</h4>
         <div class="pv-scroll">
         <ul class="space-y-2">
             {% for ex in treino.exercicios %}
             <li class="pv-ex{% if ex.concluido %} feito{% endif %}" data-exercicio>
-                <span class="pv-gif-box">
+                <button type="button" class="pv-gif-box pv-gif-ampliar" data-gif-ampliar data-nome="{{ ex.nome_exercicio|default:'Exercício' }}" data-instrucao="{{ ex.gif_instrucao|default:'' }}" data-detalhe="{% if ex.serie %}{{ ex.serie }} séries{% endif %}{% if ex.repeticoes %} · {{ ex.repeticoes }} repetições{% endif %}{% if ex.intervalo %} · intervalo {{ ex.intervalo }}{% endif %}{% if ex.carga %} · {{ ex.carga }} kg{% endif %}" aria-label="Ampliar GIF de {{ ex.nome_exercicio|default:'exercício' }}">
                     <span class="pv-gif-placeholder{% if ex.gif_url %} hidden{% endif %}" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>
                     <img class="pv-gif{% if not ex.gif_url %} hidden{% endif %}" data-gif-exercicio="{{ ex.nome_exercicio }}" data-gif-url="{{ ex.gif_url|default:'' }}"{% if ex.gif_url %} src="{{ ex.gif_url }}"{% endif %} alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="eager">
-                </span>
+                    <span class="pv-gif-zoom" aria-hidden="true">⛶ Ampliar</span>
+                </button>
                 <span class="grow">
                     <b>{{ ex.nome_exercicio|default:"Exercício" }}</b>
                     <span class="pv-ex-chips">
@@ -289,6 +299,19 @@
     </div>
 </div>
 {% endfor %}
+
+<!-- ===== Lightbox: GIF ampliado ===== -->
+<div id="modalGifAmpliado" class="erp-modal pv-lightbox fixed inset-0 z-[80] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="GIF ampliado do exercício">
+    <div class="erp-modal-card pv-lightbox-card relative">
+        <button type="button" onclick="closeModal('modalGifAmpliado')" style="position:absolute;top:14px;right:14px" class="erp-btn erp-btn-ghost erp-btn-sm" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Movimento</p>
+        <h2 class="erp-title" data-lightbox-nome>Exercício</h2>
+        <img class="pv-lightbox-gif" data-lightbox-img alt="GIF ampliado do movimento">
+        <p class="pv-lightbox-detalhe" data-lightbox-detalhe></p>
+        <p class="pv-lightbox-instrucao" data-lightbox-instrucao></p>
+        <div class="flex justify-end mt-5"><button type="button" class="erp-btn" onclick="closeModal('modalGifAmpliado')">Fechar</button></div>
+    </div>
+</div>
 
 <!-- ===== Modal: histórico de avaliações ===== -->
 <div id="modalHistoricoAvaliacao" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
@@ -754,6 +777,36 @@
       box.querySelector('[data-progresso-texto]').textContent = feitos + ' de ' + total + ' feitos (' + pct + '%)';
       box.querySelector('[data-progresso-fill]').style.width = pct + '%';
     });
+</script>
+
+<script>
+  // GIF ampliado (lightbox) + progresso no card Seu treino.
+  (function(){
+    var lb=document.getElementById('modalGifAmpliado');
+    document.querySelectorAll('[data-gif-ampliar]').forEach(function(btn){
+      btn.addEventListener('click',function(){
+        var img=btn.querySelector('img.pv-gif');
+        var src=(img&&(img.getAttribute('src')||img.getAttribute('data-gif-url')))||'';
+        if(!src||img.classList.contains('hidden')) return;
+        lb.querySelector('[data-lightbox-img]').src=src;
+        lb.querySelector('[data-lightbox-nome]').textContent=btn.getAttribute('data-nome')||'Exercício';
+        lb.querySelector('[data-lightbox-detalhe]').textContent=btn.getAttribute('data-detalhe')||'';
+        var ins=btn.getAttribute('data-instrucao')||'';
+        var el=lb.querySelector('[data-lightbox-instrucao]'); el.textContent=ins; el.style.display=ins?'':'none';
+        lb.classList.remove('hidden');
+      });
+    });
+    document.querySelectorAll('[data-progresso-card]').forEach(function(box){
+      var card=box.closest('.pv-treino-hoje');
+      var modal=document.getElementById('modalTreino-{{ treino_hoje.cod_treino|default:"" }}');
+      var fonte=modal||card;
+      var total=fonte.querySelectorAll('[data-exercicio]').length||card.querySelectorAll('[data-exercicio-card]').length;
+      var feitos=fonte.querySelectorAll('[data-exercicio].feito').length;
+      var pct=total?Math.round(feitos*100/total):0;
+      box.querySelector('[data-progresso-texto]').textContent=feitos+' de '+total+' feitos ('+pct+'%)';
+      box.querySelector('[data-progresso-fill]').style.width=pct+'%';
+    });
+  })();
 </script>
 
 <script>
