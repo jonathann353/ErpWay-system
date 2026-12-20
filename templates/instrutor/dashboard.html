@@ -19,32 +19,12 @@
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body>
+<body class="way-preview">
 <div class="erp-shell">
-
-  <!-- ===== Sidebar (desktop) ===== -->
-  <aside class="erp-sidebar">
-    <a class="erp-logo" href="#inicio"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
-    <nav aria-label="Navegação do instrutor">
-      <a class="erp-nav-item" href="#inicio">Dashboard</a>
-      <a class="erp-nav-item ativo" href="#alunos">Área do instrutor<span class="erp-nav-badge">{{ alunos|length }}</span></a>
-      <a class="erp-nav-item" href="#treinos">Treinos</a>
-      <a class="erp-nav-item" href="#progresso">Progresso</a>
-      <button type="button" class="erp-nav-item" onclick="openModal('avaliacaoModal')">Nova Avaliação</button>
-      <button type="button" class="erp-nav-item" onclick="openModal('treinoModal')">Novo treino</button>
-    </nav>
-    <div class="erp-user-card">
-      <span class="erp-avatar">{{ instrutor_nome|first|upper }}</span>
-      <span><strong>{{ instrutor_nome }}</strong><small>Instrutor</small></span>
-    </div>
-    <form method="post" action="{% url 'logout' %}" class="erp-logout">
-      {% csrf_token %}
-      <button type="submit" class="erp-nav-item">Sair</button>
-    </form>
-  </aside>
 
   <!-- ===== Menu mobile (drawer) ===== -->
   <div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] z-50 transform -translate-x-full transition-transform flex flex-col overflow-y-auto">
@@ -63,61 +43,58 @@
   <!-- ===== Página ===== -->
   <div class="erp-page" id="inicio">
 
-    <header class="erp-page-head">
+    <header class="pv-head">
       <div>
-        <h1 class="erp-title">Área do instrutor</h1>
-        <p class="sub">Treinos e avaliações{% if dia %} · {{ dia }}{% endif %} · Prof. {{ instrutor_nome }}</p>
+        <div class="k">Área do instrutor</div>
+        <h1>Dashboard do instrutor</h1>
+        <p>Gráficos com os dados dele e modais de treino, exercício e avaliação, sem entrar no perfil do aluno.</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button id="menuBtn" class="erp-btn erp-btn-ghost erp-btn-sm lg:hidden" aria-label="Abrir menu">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
-        </button>
-        <div class="relative">
-          <button id="btnAlertas" class="erp-btn erp-btn-ghost erp-btn-sm relative" aria-label="Alertas">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0a3 3 0 11-6 0h6z"></path></svg>
-            
-          </button>
-          <div id="dropdownAlertas" class="erp-panel hidden absolute right-0 mt-2 w-80 max-w-[85vw] z-50">
-            <p class="erp-eyebrow">Alertas</p>
-            <p class="erp-muted text-sm">Nenhum alerta no momento.</p>
-          </div>
-        </div>
-        <div class="relative">
-          <button onclick="toggleDropdown()" class="erp-btn erp-btn-ghost erp-btn-sm">
-            <span class="font-bold uppercase">{{ instrutor_nome }}</span>
-            <svg id="gearIcon" class="w-5 h-5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0a1.724 1.724 0 002.592 1.01c.829-.524 1.905.252 1.633 1.149a1.724 1.724 0 001.48 2.362c.958 0 1.45 1.151.747 1.809a1.724 1.724 0 000 2.52c.703.658.211 1.809-.747 1.809a1.724 1.724 0 00-1.48 2.362c.272.897-.804 1.673-1.633 1.149a1.724 1.724 0 00-2.592 1.01c-.3.921-1.603.921-1.902 0a1.724 1.724 0 00-2.592-1.01c-.829.524-1.905-.252-1.633-1.149a1.724 1.724 0 00-1.48-2.362c-.958 0-1.45-1.151-.747-1.809a1.724 1.724 0 000-2.52c-.703-.658-.211-1.809.747-1.809.672 0 1.265-.42 1.48-1.01.272-.897.804-1.673 1.633-1.149a1.724 1.724 0 002.592-1.01zM12 15a3 3 0 100-6 3 3 0 000 6z" /></svg>
-          </button>
-          <div id="dropdownProfile" class="erp-panel hidden absolute right-0 mt-2 w-80 max-w-[85vw] z-50">
-            <p class="erp-eyebrow">Perfil</p>
-            <h3 class="text-xl font-bold uppercase">{{ instrutor_nome }}</h3>
-            <p class="erp-muted text-sm">Bem-vindo ao painel do Instrutor</p>
-            <p class="text-sm"><span class="erp-muted">Função:</span> Instrutor</p>
-            <button onclick="openModal('editProfileModal')" class="erp-btn w-full">Editar Perfil</button>
-          </div>
-        </div>
-        <button onclick="openModal('treinoModal')" class="erp-btn">+ Novo treino</button>
-        <button onclick="openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost">Nova Avaliação</button>
-      </div>
+      <div class="pv-who"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div><b>{{ instrutor_nome }}</b><span>Instrutor{% if dia %} · {{ dia }}{% endif %}</span></div>
+      <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </header>
 
     <!-- ===== KPIs ===== -->
     <section class="erp-kpi-grid" aria-label="Resumo">
-      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon"><i class="fas fa-dumbbell" aria-hidden="true"></i></span><span class="erp-chip ativo">cadastrados</span></div><p class="valor">{{ treino_count }}</p><p class="rotulo">Treinos cadastrados</p></article>
-      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon verde"><i class="fas fa-check" aria-hidden="true"></i></span><span class="erp-chip ativo">realizadas</span></div><p class="valor">{{ avaliacao_count }}</p><p class="rotulo">Avaliações físicas ({{ avaliacoes_mes }} neste mês)</p></article>
-      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon azul"><i class="fas fa-chart-line" aria-hidden="true"></i></span><span class="erp-chip">recentes</span></div><p class="valor">{{ ultimos_treinos|length }}</p><p class="rotulo">Treinos recentes</p></article>
-      <article class="erp-kpi-card"><div class="erp-kpi-top"><span class="erp-kpi-icon roxo"><i class="fas fa-users" aria-hidden="true"></i></span><span class="erp-chip ativo">vinculados</span></div><p class="valor">{{ alunos|length }}</p><p class="rotulo">Alunos acompanhados</p></article>
+      <article class="erp-kpi-card"><p class="rotulo">Meus alunos ativos</p><p class="valor">{{ alunos_ativos|default:0 }}</p><p>{{ alunos|length }} aluno(s) vinculados a você</p></article>
+      <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treino_count }}</p><p>treinos criados por você</p></article>
+      <article class="erp-kpi-card"><p class="rotulo">Avaliações no mês</p><p class="valor">{{ avaliacoes_mes }}</p><p>{{ avaliacao_count }} avaliação(ões) no total</p></article>
+      <article class="erp-kpi-card"><p class="rotulo">Alunos inativos</p><p class="valor">{{ alunos_inativos|default:0 }}</p><p>sem pagamento aprovado recente</p></article>
     </section>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-      <!-- ===== Seus Alunos ===== -->
-      <section class="erp-panel lg:col-span-2" id="alunos">
-        <div class="erp-panel-head">
-          <div>
-            <h2>Seus alunos</h2><p>Alunos vinculados a você</p>
+    <div class="pv-charts" id="progresso">
+      <section class="erp-panel">
+        <div class="erp-panel-head"><div><h2>Treinos criados na semana</h2><p class="sub">Treinos que você criou, por dia, nos últimos 7 dias.</p></div></div>
+        <div class="pv-bars" id="weekBars"></div>
+        <div class="pv-legend"><span><i style="background:var(--y)"></i>Dia com treino criado</span><span><i style="background:var(--card2);border:1px solid var(--line)"></i>Sem treino criado</span></div>
+      </section>
+      <section class="erp-panel">
+        <div class="erp-panel-head"><div><h2>Meus alunos por status</h2><p class="sub">Distribuição da sua carteira.</p></div></div>
+        <div class="pv-donutwrap">
+          <div class="pv-donut" style="background:conic-gradient(var(--ok) 0 {% widthratio alunos_ativos alunos|length 100 %}%, var(--bad) {% widthratio alunos_ativos alunos|length 100 %}% 100%)" role="img" aria-label="{{ alunos_ativos }} alunos ativos e {{ alunos_inativos }} inativos"><span><span>{{ alunos|length }}<small>ALUNOS</small></span></span></div>
+          <div class="pv-dlist">
+            <div><b><i style="background:var(--ok)"></i>Ativos</b><span>{{ alunos_ativos|default:0 }}</span></div>
+            <div><b><i style="background:var(--bad)"></i>Inativos</b><span>{{ alunos_inativos|default:0 }}</span></div>
           </div>
-          <button type="button" id="openAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>
         </div>
+      </section>
+    </div>
+    {{ treinos_semana_labels|default:"[]"|json_script:"treinos-semana-labels" }}
+    {{ treinos_semana_valores|default:"[]"|json_script:"treinos-semana-valores" }}
+
+    <section class="erp-panel">
+      <div class="erp-panel-head"><div><h2>Evolução das avaliações</h2><p class="sub">Avaliações físicas que você realizou.</p></div><span class="pv-pill ok">{{ avaliacoes_mes }} neste mês</span></div>
+      {% if ultimas_avaliacoes %}
+      <div class="pv-rows">{% for aval in ultimas_avaliacoes %}
+        <div class="pv-row"><div class="pv-avatar">{{ aval.cod_aluno }}</div><div class="grow"><b>Avaliação do aluno {{ aval.cod_aluno }}</b><small>{{ aval.data_avaliacao }}</small></div><span class="pv-pill grey">Registrada</span></div>
+      {% endfor %}</div>
+      {% else %}<div class="pv-empty">Nenhuma avaliação registrada ainda.<br>Use o botão Avaliação em um aluno seu para começar.</div>{% endif %}
+    </section>
+
+<div class="pv-grid2">
+<!-- ===== Seus Alunos ===== -->
+      <section class="erp-panel" id="alunos">
+        <div class="erp-panel-head"><div><h2>Meus alunos</h2><p class="sub">Só quem está vinculado a você. Ações abrem modal aqui.</p></div>
+          <button type="button" id="openAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button></div>
         <div class="erp-table-wrap">
           <table class="erp-table">
             <thead>
@@ -141,6 +118,7 @@
                 <td class="erp-muted">{{ aluno.ultimo_treino|default:"Nenhum" }}</td>
                 <td>
                   <button onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
+                  <button onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
                   <button onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
                 </td>
                 <td>
@@ -155,7 +133,21 @@
         </div>
       </section>
 
-      <!-- ===== Gerenciar Treinos ===== -->
+      <section class="erp-panel">
+        <div class="erp-panel-head"><div><h2>Montar treino</h2><p class="sub">Seus treinos mais recentes.</p></div></div>
+        {% if ultimos_treinos %}
+        <div class="pv-rows">{% for treino in ultimos_treinos %}
+          <div class="pv-row"><div class="pv-avatar">T</div><div class="grow"><b>{{ treino.tipo_treino }}</b><small>Aluno {{ treino.cod_aluno }} · início {{ treino.data_inicio }}</small></div></div>
+        {% endfor %}</div>
+        {% else %}<div class="pv-empty">Nenhum treino criado ainda.</div>{% endif %}
+        <div class="pv-mfoot">
+          <button type="button" class="erp-btn erp-btn-ghost" onclick="openModal('treinoModal')">Novo treino</button>
+          <button type="button" class="erp-btn" onclick="openModal('treinoModal')">+ Adicionar exercício</button>
+        </div>
+        <div class="pv-note">O exercício vem do <b>catálogo próprio Way</b>, com GIF animado. O aluno vê o mesmo GIF no perfil dele.</div>
+      </section>
+</div>
+<!-- ===== Gerenciar Treinos ===== -->
       <section class="erp-panel" id="treinos">
         <div class="erp-panel-head">
           <div>
@@ -183,33 +175,7 @@
         </div>
       </section>
 
-      <!-- ===== Progresso / Gráficos ===== -->
-      <section class="erp-panel lg:col-span-3" id="progresso">
-        <div class="erp-panel-head">
-          <div>
-            <h2>Progresso da turma</h2><p>Treinos e avaliações registrados</p>
-          </div>
-        </div>
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="erp-panel">
-            <p class="erp-eyebrow">Atividades</p>
-            <h3 class="text-xl font-bold">Treinos criados nos últimos 7 dias</h3>
-            <canvas id="graficoTotais" height="350"></canvas>
-          </div>
-          <div class="erp-panel">
-            <p class="erp-eyebrow">Treinos</p>
-            <h3 class="text-xl font-bold">Seus alunos por status</h3>
-            <canvas id="graficoUltimosTreinos" height="350"></canvas>
-          </div>
-        </div>
-        {{ ultimos_treinos|default:"[]"|json_script:"ultimos-treinos" }}
-        {{ alunos_ids|default:"[]"|json_script:"alunos-ids" }}
-        {{ treinos_semana_labels|default:"[]"|json_script:"treinos-semana-labels" }}
-        {{ treinos_semana_valores|default:"[]"|json_script:"treinos-semana-valores" }}
-      </section>
-    </div>
-
-    <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3">
+      <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3">
       <p>© {{ year }} ERP Way. Todos os direitos reservados.</p>
     </footer>
   </div><!-- /erp-page -->
@@ -407,7 +373,7 @@
         <label class="text-sm font-semibold" for="buscaCatalogo">Catálogo Way de exercícios</label>
         <input id="buscaCatalogo" type="text" placeholder="Buscar exercício do catálogo..." class="erp-input">
         <p id="catalogoStatus" class="erp-muted text-sm mt-2">Carregando catálogo...</p>
-        <div id="catalogoResultados" class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-3"></div>
+        <div id="catalogoResultados" class="pv-catgrid"></div>
       </div>
       <div id="exerciciosContainer" class="grid gap-3">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -474,7 +440,7 @@
 <script>
     const btn = document.getElementById('btnAlertas');
     const dropdown = document.getElementById('dropdownAlertas');
-    btn.addEventListener('click', (e) => {
+    if (btn) btn.addEventListener('click', (e) => {
       e.stopPropagation();
       dropdown.classList.toggle('hidden');
     });
@@ -491,10 +457,10 @@
     const closeMenuBtn = document.getElementById('closeMenuBtn');
     const mobileMenu = document.getElementById('mobileMenu');
 
-    menuBtn.addEventListener('click', () => {
+    if (menuBtn) menuBtn.addEventListener('click', () => {
       mobileMenu.classList.remove('-translate-x-full');
     });
-    closeMenuBtn.addEventListener('click', () => {
+    if (closeMenuBtn) closeMenuBtn.addEventListener('click', () => {
       mobileMenu.classList.add('-translate-x-full');
     });
   </script>
@@ -838,115 +804,6 @@
             });
           </script>
 <script>
-              Chart.defaults.color = '#a1a1aa';
-              Chart.defaults.borderColor = 'rgba(255,255,255,0.08)';
-              const treinoCount = {{ treino_count|default:0 }};
-              const avaliacaoCount = {{ avaliacao_count|default:0 }};
-              const ultimosTreinos = JSON.parse(document.getElementById('ultimos-treinos').textContent);
-              const alunosIds = JSON.parse(document.getElementById('alunos-ids').textContent);
-              // 📊 Gráfico 1: Estatísticas Gerais
-              const ctxTotais = document.getElementById('graficoTotais').getContext('2d');
-              new Chart(ctxTotais, {
-                type: 'bar',
-                data: {
-                  labels: ['Treinos', 'Avaliações'],
-                  datasets: [{
-                    label: 'Atividades Totais',
-                    data: [treinoCount, avaliacaoCount],
-                    backgroundColor: ['rgba(255, 208, 0, 0.75)', 'rgba(161, 161, 170, 0.55)'],
-                    borderColor: ['rgb(255, 208, 0)', 'rgb(161, 161, 170)'],
-                    borderWidth: 1,
-                    borderRadius: 8
-                  }]
-                },
-                options: {
-                  responsive: true,
-                  plugins: {
-                    legend: {
-                      display: true,
-                      labels: {
-                        boxWidth: 12
-                      }
-                    },
-                    title: {
-                      display: true,
-                      text: 'Totais de Atividades'
-                    }
-                  },
-                  scales: {
-                    x: {
-                      title: {
-                        display: true,
-                        text: 'Tipo de Atividade'
-                      }
-                    },
-                    y: {
-                      beginAtZero: true,
-                      title: {
-                        display: true,
-                        text: 'Quantidade'
-                      }
-                    }
-                  }
-                }
-              });
-
-              // 📊 Gráfico 2: Tipos de Treino Recentes (filtrando apenas alunos do instrutor)
-              const tipoCounts = {};
-              ultimosTreinos.forEach(treino => {
-                if (alunosIds.includes(treino.cod_aluno)) {
-                  const tipo = treino.tipo_treino || 'Desconhecido';
-                  tipoCounts[tipo] = (tipoCounts[tipo] || 0) + 1;
-                }
-              });
-
-              const ctxTreinos = document.getElementById('graficoUltimosTreinos').getContext('2d');
-              new Chart(ctxTreinos, {
-                type: 'bar',
-                data: {
-                  labels: Object.keys(tipoCounts),
-                  datasets: [{
-                    label: 'Qtd por Tipo de Treino',
-                    data: Object.values(tipoCounts),
-                    backgroundColor: 'rgba(255, 208, 0, 0.75)',
-                    borderColor: 'rgb(255, 208, 0)',
-                    borderWidth: 1,
-                    borderRadius: 8
-                  }]
-                },
-                options: {
-                  responsive: true,
-                  plugins: {
-                    legend: {
-                      display: true,
-                      labels: {
-                        boxWidth: 12
-                      }
-                    },
-                    title: {
-                      display: true,
-                      text: 'Distribuição dos Últimos Tipos de Treino'
-                    }
-                  },
-                  scales: {
-                    x: {
-                      title: {
-                        display: true,
-                        text: 'Tipo de Treino'
-                      }
-                    },
-                    y: {
-                      beginAtZero: true,
-                      title: {
-                        display: true,
-                        text: 'Quantidade'
-                      }
-                    }
-                  }
-                }
-              });
-            </script>
-<script>
     function closeModal(id) {
       document.getElementById(id).classList.add("hidden");
     }
@@ -1233,28 +1090,15 @@
       container.appendChild(div);
     }
 
-    // Gráficos com dados reais do instrutor
+    // Barras da semana (dados reais do instrutor)
     document.addEventListener('DOMContentLoaded', function () {
-      const labelsSemana = JSON.parse(document.getElementById('treinos-semana-labels').textContent);
-      const valoresSemana = JSON.parse(document.getElementById('treinos-semana-valores').textContent);
-      const ctxSemana = document.getElementById('graficoTotais');
-      if (ctxSemana) {
-        new Chart(ctxSemana, {
-          type: 'bar',
-          data: { labels: labelsSemana, datasets: [{ label: 'Treinos criados', data: valoresSemana,
-            backgroundColor: 'rgba(255, 208, 0, 0.55)', borderColor: 'rgb(255, 208, 0)', borderWidth: 1 }] },
-          options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
-        });
-      }
-      const ctxStatus = document.getElementById('graficoUltimosTreinos');
-      if (ctxStatus) {
-        new Chart(ctxStatus, {
-          type: 'doughnut',
-          data: { labels: ['Ativos', 'Inativos'], datasets: [{ data: [{{ alunos_ativos|default:0 }}, {{ alunos_inativos|default:0 }}],
-            backgroundColor: ['rgba(16, 185, 129, 0.7)', 'rgba(239, 68, 68, 0.7)'] }] },
-          options: { responsive: true }
-        });
-      }
+      var labels = JSON.parse(document.getElementById('treinos-semana-labels').textContent);
+      var valores = JSON.parse(document.getElementById('treinos-semana-valores').textContent);
+      var max = Math.max.apply(null, valores.concat([1]));
+      document.getElementById('weekBars').innerHTML = valores.map(function (v, i) {
+        var h = Math.max(4, Math.round(v / max * 100));
+        return '<div class="pv-bar' + (v ? '' : ' dim') + '"><b>' + v + '</b><div class="col" style="height:' + h + '%"></div><span>' + labels[i] + '</span></div>';
+      }).join('');
     });
 
     // Catálogo Way de exercícios (GIFs próprios)
@@ -1276,13 +1120,13 @@
           return;
         }
         resultados.innerHTML = lista.map(ex => `
-          <button type="button" class="erp-panel text-left" data-exercicio="${escCatalogo(ex.nome)}">
+          <button type="button" class="pv-cat" data-exercicio="${escCatalogo(ex.nome)}">
             <img src="${BASE + escCatalogo(ex.gif)}" alt="${escCatalogo(ex.nome)}" loading="lazy" class="w-full rounded-xl">
             <span class="block font-semibold mt-2">${escCatalogo(ex.nome)}</span>
             <span class="erp-muted text-sm">${escCatalogo(ex.grupo)} · ${escCatalogo(ex.equipamento || '')}</span>
           </button>`).join('');
         resultados.querySelectorAll('[data-exercicio]').forEach(btn => {
-          btn.addEventListener('click', () => {
+          if (btn) btn.addEventListener('click', () => {
             const campos = document.querySelectorAll('#exerciciosContainer input[name="nome_exercicio[]"]');
             const vazio = Array.from(campos).find(c => !c.value.trim());
             if (vazio) { vazio.value = btn.dataset.exercicio; }
