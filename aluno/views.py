@@ -768,14 +768,18 @@ def dashboard(request):
         messages.error(request, f"Erro de conexão com a API (instrutores): {str(e)}")
 
     # --- Processa os alunos ---
-    total_inativos = 0  # Variável para contar inativos
+    total_inativos = 0
+    total_ativos = 0
 
     for aluno in dados_api:
         status = status_texto(aluno.get('status'))
         aluno['status'] = status
 
-        if status == 'Inativo':
-            total_inativos += 1  # Incrementa se for inativo
+        # Null/vazio/desconhecido nao conta como ativo nem inativo.
+        if status == 'Ativo':
+            total_ativos += 1
+        elif status == 'Inativo':
+            total_inativos += 1
 
         aluno['nome'] = limpar_none(aluno.get('nome'))
         aluno['sobrenome'] = limpar_none(aluno.get('sobrenome'))
@@ -853,7 +857,7 @@ def dashboard(request):
         'total_alunos': total_alunos,
         'total_instrutores': total_instrutores,
         'total_inativos': total_inativos,
-        'total_ativos': total_alunos - total_inativos,
+        'total_ativos': total_ativos,
         'instrutores': instrutores,
         'instrutores_carga': sorted(instrutores, key=lambda i: i.get('total_alunos', 0), reverse=True),
         'instrutor_menor_carga': instrutor_menor_carga,
@@ -1229,7 +1233,7 @@ def dashboard_instrutor(request, cod_instrutor):
 
     # --- Dados reais para os gráficos ---
     alunos_ativos = sum(1 for a in alunos if a.get('status') == 'Ativo')
-    alunos_inativos = len(alunos) - alunos_ativos
+    alunos_inativos = sum(1 for a in alunos if a.get('status') == 'Inativo')
     hoje = date.today()
     treinos_semana_labels = []
     treinos_semana_valores = []
