@@ -6,14 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | ERP Way Systems</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220c">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <script src="https://code.highcharts.com/highcharts.js"></script>
 </head>
 <body class="way-preview">
-<div x-data="{ sidebarOpen: false }" class="erp-shell">
+<div x-data="{ sidebarOpen: false }" class="pv-wrap">
     <div :class="sidebarOpen ? 'block' : 'hidden'" @click="sidebarOpen = false"
         class="fixed inset-0 z-20 bg-black opacity-50 lg:hidden"></div>
 

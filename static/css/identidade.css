@@ -261,9 +261,9 @@ body{background:#060607!important}
 /* ===== Prévia dos modais aprovada (admin/instrutor/aluno) ===== */
 body.way-preview{--bg:#0b0b0d;--bg2:#111114;--card:#17171b;--card2:#1d1d22;--line:#2a2a31;--ink:#f5f3ec;--mut:#a7a49b;--dim:#76736b;--y:rgb(255,208,0);--y2:#ffdf57;--yink:#1a1500;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5c5c;--blue:#5cc8ff;--r:18px;background:radial-gradient(900px 480px at 85% -120px,rgba(255,208,0,.13),transparent 60%),var(--bg)!important;color:var(--ink)!important;font-family:Manrope,system-ui,sans-serif!important}
 body.way-preview h1,body.way-preview h2,body.way-preview h3{font-family:Sora,sans-serif}
-body.way-preview .erp-shell{display:block;background:transparent;min-height:100dvh}
-body.way-preview .erp-sidebar{display:none!important}
-body.way-preview .erp-page{max-width:1180px;margin:0 auto;padding:30px 18px 70px;width:auto}
+body.way-preview .erp-shell,body.way-preview .pv-wrap{display:block!important;background:transparent;min-height:100dvh;width:100%}
+body.way-preview .erp-sidebar,body.way-preview #mobileMenu{display:none!important}
+body.way-preview .erp-page{max-width:1180px!important;margin:0 auto!important;padding:30px 18px 70px;width:100%!important;box-sizing:border-box}
 .pv-head{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:22px}
 .pv-head .k{color:var(--y);font-weight:800;font-size:12px;letter-spacing:.16em;text-transform:uppercase}
 .pv-head h1{font-size:clamp(26px,4.5vw,38px);letter-spacing:-.02em;margin:4px 0 0;line-height:1.1}
