@@ -60,7 +60,7 @@
             <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treinos|length }}</p><p>{% if dias_restantes_treino is not None %}treino atual expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}{% else %}confira seus treinos abaixo{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Peso atual</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.peso }} <em>kg</em>{% else %}—{% endif %}</p><p>{% if peso_diferenca is not None %}{{ peso_diferenca|floatformat:1 }} kg desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">IMC</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.imc }}{% else %}—{% endif %}</p><p>{% if imc_diferenca is not None %}{{ imc_diferenca|floatformat:2 }} desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
-            <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor %}<em>R$</em> {{ valor }}{% else %}—{% endif %}</p><p>{% if status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade }}{% else %}—{% endif %}</p><p>{% if plano_nome %}plano {{ plano_nome }}{% elif status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
         </section>
 
         <div class="pv-grid2 pv-equal">
@@ -94,8 +94,8 @@
             <div><section class="erp-panel erp-mensalidade pv-card-equal" id="pagamentos">
                 <div class="erp-panel-head"><div><h2>Faturamento</h2><p class="sub">Mensalidade do seu plano.</p></div>
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
-                <div class="pv-pixval">{% if valor %}<em>R$</em> {{ valor }}{% else %}—{% endif %}</div>
-                <p class="sub" style="margin:6px 0 16px">Valor direto do seu plano. O QR Code abre nesta mesma página.</p>
+                <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade }}{% else %}—{% endif %}</div>
+                <p class="sub" style="margin:6px 0 16px">{% if plano_nome %}Plano {{ plano_nome }}. {% endif %}Valor direto do seu plano atual. O QR Code abre nesta mesma página.</p>
                 <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
                 <div class="erp-panel-head" style="margin-top:20px"><div><h2>Pagamentos anteriores</h2></div>

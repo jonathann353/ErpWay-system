@@ -374,6 +374,30 @@ def excluir_instrutor(request, cod_instrutor):
     (messages.success if ok else messages.error)(request, msg)
     return redirect('dashboard')
 
+def plano_atual_do_aluno(cod_aluno):
+    """Plano vigente lido direto do Supabase (Cod_plano + planos).
+
+    A mensalidade exibida nao pode vir do ultimo pagamento: se o admin
+    troca o plano, o banco muda na hora e a tela do aluno tem que
+    mostrar o plano/valor novos, igual ao Pix, que ja le do banco.
+    """
+    try:
+        resp = supabase.table('aluno').select('Cod_plano').eq('cod_aluno', cod_aluno).execute()
+        linha = (resp.data or [{}])[0]
+        cod_plano = linha.get('Cod_plano')
+        if not cod_plano:
+            return {}
+        resp = supabase.table('planos').select('*').eq('id', cod_plano).execute()
+        plano = (resp.data or [{}])[0]
+        if not plano:
+            return {'Cod_plano': cod_plano}
+        return {'Cod_plano': cod_plano, 'plano_nome': limpar_none(plano.get('nome')),
+                'valor_mensalidade': plano.get('valor_mensal')}
+    except Exception:
+        logger.exception('Falha ao buscar plano atual do aluno %s', cod_aluno)
+        return {}
+
+
 def perfil(request, cod_aluno):
     aluno = {}
     treinos = []
@@ -429,6 +453,9 @@ def perfil(request, cod_aluno):
         linha_aluno = _linhas_supabase('aluno', 'cod_aluno', [cod_aluno]).get(cod_aluno, {})
         _completar(aluno, linha_aluno, ('documento', 'foto', 'foto_url', 'data_cadastro',
                                         'criado_em', 'created_at', 'Cod_plano', 'status'))
+        # Cod_plano da tabela manda: a API pode devolver valor antigo.
+        if linha_aluno.get('Cod_plano') not in (None, ''):
+            aluno['Cod_plano'] = linha_aluno.get('Cod_plano')
         aluno['status'] = status_texto(aluno.get('status'))
         aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
         aluno['cpf'] = aluno['documento']
@@ -671,6 +698,8 @@ def perfil(request, cod_aluno):
         'qr_code_base64': ultimo_pagamento.get('qr_code_base64') if ultimo_pagamento else None,
         'status': ultimo_pagamento.get('status') if ultimo_pagamento else None,
         'valor': ultimo_pagamento.get('valor') if ultimo_pagamento else None,
+        # Plano vigente direto do banco, nao o valor do ultimo pagamento.
+        **plano_atual_do_aluno(cod_aluno),
 
         # 🔥 Dias restantes do treino
         'dias_restantes_treino': dias_restantes_treino,
