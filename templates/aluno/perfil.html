@@ -296,9 +296,6 @@
         <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3 mt-10 pb-4">
             <p>© {{ ano }} ERP Way. Todos os direitos reservados.</p>
             <nav class="flex gap-5">
-                <a href="#">Termos de uso</a>
-                <a href="#">Política de privacidade</a>
-                <a href="#">Contato</a>
             </nav>
         </footer>
     </main>
@@ -488,16 +485,16 @@
         <p class="erp-eyebrow">Mensalidade</p>
         <h2 class="erp-title">Pagamento via Pix</h2>
 
-        {% if qr_code %}
-        <p class="erp-kpi mt-5">R$ {{ valor }}</p>
-        <p class="mt-2"><span class="erp-chip {% if status == 'approved' %}ativo{% elif status == 'pending' %}{% else %}inativo{% endif %}">{{ status|upper }}</span></p>
-        <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="QRCode PIX" class="w-72 h-72 max-w-full mx-auto my-6 rounded-2xl bg-white p-3">
+        <div id="qrConteudo" {% if not qr_code %}class="hidden"{% endif %}>
+        <p class="erp-kpi mt-5">R$ <span id="qrValor">{{ valor }}</span></p>
+        <p class="mt-2"><span id="qrStatus" class="erp-chip {% if status == 'approved' %}ativo{% elif status == 'pending' %}{% else %}inativo{% endif %}">{{ status|upper }}</span></p>
+        <img id="qrImagem" src="{% if qr_code_base64 %}data:image/png;base64,{{ qr_code_base64 }}{% endif %}" alt="QRCode PIX" class="w-72 h-72 max-w-full mx-auto my-6 rounded-2xl bg-white p-3">
         <p class="erp-muted text-sm mb-2">Aponte a câmera do banco ou copie e cole o código:</p>
-        <textarea readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola">{{ qr_code }}</textarea>
-        <p class="erp-muted text-sm mt-4">Status: <strong>{{ status }}</strong> · Valor: <strong>R$ {{ valor }}</strong></p>
-        {% else %}
-        <p class="erp-muted mt-6">Nenhum QRCode disponível.</p>
-        {% endif %}
+        <textarea id="qrCopiaCola" readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola">{{ qr_code }}</textarea>
+        <p class="erp-muted text-sm mt-4">Status: <strong id="qrStatusTexto">{{ status }}</strong> · Valor: <strong>R$ <span id="qrValorTexto">{{ valor }}</span></strong></p>
+        </div>
+        <p id="qrVazio" class="erp-muted mt-6 {% if qr_code %}hidden{% endif %}">Nenhum QRCode disponível.</p>
+        <p id="qrErro" class="erp-muted mt-4 hidden"></p>
     </div>
 </div>
 
@@ -679,8 +676,42 @@
     const modalQrCode = document.getElementById('modalQrCode');
     const fecharModalQrCode = document.getElementById('fecharModalQrCode');
 
-    btnGerarPix.addEventListener('click', () => {
-        document.getElementById('formPagamento').submit();
+    btnGerarPix.addEventListener('click', async () => {
+        const form = document.getElementById('formPagamento');
+        if (!form.reportValidity()) return;
+        btnGerarPix.disabled = true;
+        btnGerarPix.textContent = 'Gerando Pix...';
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'fetch' },
+                body: new FormData(form)
+            });
+            const dados = await response.json();
+            if (!response.ok || dados.error) {
+                throw new Error(dados.error || 'Erro ao criar pagamento.');
+            }
+            document.getElementById('qrValor').textContent = Number(dados.valor).toFixed(2).replace('.', ',');
+            document.getElementById('qrValorTexto').textContent = Number(dados.valor).toFixed(2).replace('.', ',');
+            document.getElementById('qrStatus').textContent = String(dados.status || '').toUpperCase();
+            document.getElementById('qrStatusTexto').textContent = dados.status || '';
+            document.getElementById('qrImagem').src = 'data:image/png;base64,' + dados.qr_code_base64;
+            document.getElementById('qrCopiaCola').value = dados.qr_code;
+            document.getElementById('qrConteudo').classList.remove('hidden');
+            document.getElementById('qrVazio').classList.add('hidden');
+            document.getElementById('qrErro').classList.add('hidden');
+            modalPagamento.classList.add('hidden');
+            modalQrCode.classList.remove('hidden');
+        } catch (erro) {
+            const qrErro = document.getElementById('qrErro');
+            qrErro.textContent = erro.message;
+            qrErro.classList.remove('hidden');
+            modalPagamento.classList.add('hidden');
+            modalQrCode.classList.remove('hidden');
+        } finally {
+            btnGerarPix.disabled = false;
+            btnGerarPix.textContent = 'Gerar Pix';
+        }
     });
 
     fecharModalQrCode.addEventListener('click', () => {
@@ -718,10 +749,6 @@
             });
         }
     });
-</script>
-<script src="https://sdk.mercadopago.com/js/v2"></script>
-<script>
-    const mp = new MercadoPago("YOUR_PUBLIC_KEY");
 </script>
 
 </body>
