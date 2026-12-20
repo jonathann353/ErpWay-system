@@ -258,8 +258,8 @@
             {% for ex in treino.exercicios %}
             <li class="pv-ex{% if ex.concluido %} feito{% endif %}" data-exercicio>
                 <span class="pv-gif-box">
-                    <span class="pv-gif-placeholder" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>
-                    <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" data-gif-url="{{ ex.gif_url|default:'' }}" alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="eager">
+                    <span class="pv-gif-placeholder{% if ex.gif_url %} hidden{% endif %}" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>
+                    <img class="pv-gif{% if not ex.gif_url %} hidden{% endif %}" data-gif-exercicio="{{ ex.nome_exercicio }}" data-gif-url="{{ ex.gif_url|default:'' }}"{% if ex.gif_url %} src="{{ ex.gif_url }}"{% endif %} alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="eager">
                 </span>
                 <span class="grow">
                     <b>{{ ex.nome_exercicio|default:"Exercício" }}</b>
@@ -267,7 +267,7 @@
                         {% if ex.serie %}<span>{{ ex.serie }} séries</span>{% endif %}{% if ex.repeticoes %}<span>{{ ex.repeticoes }} repetições</span>{% endif %}{% if ex.intervalo %}<span>intervalo {{ ex.intervalo }}</span>{% endif %}{% if ex.carga %}<span>{{ ex.carga }} kg</span>{% endif %}
                     </span>
                     {% if ex.observacao %}<small class="pv-ex-obs">{{ ex.observacao }}</small>{% endif %}
-                    <small class="pv-ex-instrucao hidden" data-gif-instrucao></small></span>
+                    <small class="pv-ex-instrucao{% if not ex.gif_instrucao %} hidden{% endif %}" data-gif-instrucao>{{ ex.gif_instrucao }}</small></span>
                 {% if ex.concluido %}
                 <span class="pv-check done" aria-label="Exercício concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
                 {% else %}
@@ -754,7 +754,6 @@
       box.querySelector('[data-progresso-texto]').textContent = feitos + ' de ' + total + ' feitos (' + pct + '%)';
       box.querySelector('[data-progresso-fill]').style.width = pct + '%';
     });
-  })();
 </script>
 
 <script>

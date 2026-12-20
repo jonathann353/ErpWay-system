@@ -8,6 +8,9 @@ import json
 import csv
 import base64
 import io
+import re
+import time
+import unicodedata
 import matplotlib
 matplotlib.use('Agg')  # sem GUI: o servidor roda fora da thread principal
 import matplotlib.pyplot as plt
@@ -48,6 +51,67 @@ def limpar_none(valor):
 
 def nome_completo(nome, sobrenome=None):
     return ' '.join(x for x in (limpar_none(nome), limpar_none(sobrenome)) if x)
+
+CATALOGO_GIF_BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/'
+_catalogo_gif_cache = {'quando': 0, 'itens': []}
+
+def _norm_exercicio(texto):
+    texto = unicodedata.normalize('NFD', str(texto or '').lower())
+    texto = ''.join(c for c in texto if not unicodedata.combining(c))
+    return re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9 ]', ' ', texto)).strip()
+
+def _tokens_exercicio(texto):
+    stop = {'de','da','do','das','dos','com','sem','na','no','nas','nos','em','e','a','o','barra','halteres','haltere','polia','cabo','maquina','banco','smith','guiado'}
+    tokens = []
+    for palavra in _norm_exercicio(texto).split():
+        if len(palavra) > 3 and palavra.endswith('s'):
+            palavra = palavra[:-1]
+        if len(palavra) > 1 and palavra not in stop:
+            tokens.append(palavra)
+    return tokens
+
+def _catalogo_gifs():
+    agora = time.time()
+    if _catalogo_gif_cache['itens'] and agora - _catalogo_gif_cache['quando'] < 600:
+        return _catalogo_gif_cache['itens']
+    try:
+        resp = requests.get(CATALOGO_GIF_BASE + 'catalogo.json', timeout=5)
+        resp.raise_for_status()
+        dados = resp.json()
+        itens = dados if isinstance(dados, list) else dados.get('exercicios', [])
+        itens = [i for i in itens if isinstance(i, dict) and i.get('nome') and i.get('gif')]
+        if itens:
+            _catalogo_gif_cache.update(quando=agora, itens=itens)
+        return itens
+    except Exception:
+        logger.exception('Falha ao buscar catalogo de GIFs')
+        return _catalogo_gif_cache['itens']
+
+def gif_do_exercicio(nome):
+    """Resolve GIF/instrucao do catalogo Way no servidor, pelo nome."""
+    alvo = _tokens_exercicio(nome)
+    if not alvo:
+        return '', ''
+    discriminantes = {'reto','inclinado','declinado','sentado','deitado','frontal','lateral','curvada','curvado','alternada','alternado','unilateral','bilateral','livre','guiado'}
+    ranking = []
+    for item in _catalogo_gifs():
+        tokens = _tokens_exercicio(item.get('nome', '') + ' ' + str(item.get('slug', '')).replace('-', ' '))
+        if not tokens:
+            continue
+        if any(d in alvo and d not in tokens for d in discriminantes):
+            continue
+        inter = len([w for w in alvo if w in tokens])
+        if not inter:
+            continue
+        score = (inter / min(len(alvo), len(tokens))) * 0.7 + (inter / (len(alvo) + len(tokens) - inter)) * 0.3
+        if _norm_exercicio(nome) == _norm_exercicio(item.get('nome')):
+            score = 1
+        ranking.append((score, item))
+    ranking.sort(key=lambda x: x[0], reverse=True)
+    if ranking and ranking[0][0] >= 0.55 and (len(ranking) == 1 or ranking[0][0] - ranking[1][0] >= 0.08):
+        item = ranking[0][1]
+        return CATALOGO_GIF_BASE + item['gif'].lstrip('/'), item.get('instrucoes') or ''
+    return '', ''
 
 def so_admin(request):
     return request.session.get('papel') == 'admin'
@@ -340,6 +404,10 @@ def perfil(request, cod_aluno):
                                        or ex.get('nome') or '')
                             if str(nome_ex).strip().lower() in ('none', 'null'):
                                 nome_ex = ''
+                            gif_url = ex.get('gif_url') or ex.get('gif') or ex.get('url_gif') or ex.get('imagem') or ''
+                            gif_instrucao = ''
+                            if not gif_url and nome_ex:
+                                gif_url, gif_instrucao = gif_do_exercicio(nome_ex)
                             treino['exercicios'].append({
                                 'cod_exercicio': ex.get('cod_exercicio'),
                                 'nome_exercicio': nome_ex,
@@ -349,7 +417,8 @@ def perfil(request, cod_aluno):
                                 'intervalo': ex.get('intervalo'),
                                 'observacao': ex.get('observacao'),
                                 'concluido': ex.get('concluido', False),
-                                'gif_url': ex.get('gif_url') or ex.get('gif') or ex.get('url_gif') or ex.get('imagem') or ''
+                                'gif_url': gif_url,
+                                'gif_instrucao': gif_instrucao
                             })
 
                         treinos.append(treino)
