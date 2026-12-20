@@ -20,7 +20,7 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220d">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220e">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
@@ -82,9 +82,9 @@
     {{ treinos_semana_valores|default:"[]"|json_script:"treinos-semana-valores" }}
 
     <section class="erp-panel">
-      <div class="erp-panel-head"><div><h2>Evolução das avaliações</h2><p class="sub">Avaliações físicas que você realizou.</p></div><span class="pv-pill ok">{{ avaliacoes_mes }} neste mês</span></div>
+      <div class="erp-panel-head"><div><h2>Evolução das avaliações</h2><p class="sub">Avaliações físicas que você realizou.</p></div><span style="display:flex;gap:8px;align-items:center"><span class="pv-pill ok">{{ avaliacoes_mes }} neste mês</span>{% if ultimas_avaliacoes|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodasAvaliacoes')">Ver todas</button>{% endif %}</span></div>
       {% if ultimas_avaliacoes %}
-      <div class="pv-rows">{% for aval in ultimas_avaliacoes %}
+      <div class="pv-rows">{% for aval in ultimas_avaliacoes|slice:":3" %}
         <div class="pv-row"><div class="pv-avatar">{{ aval.cod_aluno }}</div><div class="grow"><b>Avaliação do aluno {{ aval.cod_aluno }}</b><small>{{ aval.data_avaliacao }}</small></div><span class="pv-pill grey">Registrada</span></div>
       {% endfor %}</div>
       {% else %}<div class="pv-empty">Nenhuma avaliação registrada ainda.<br>Use o botão Avaliação em um aluno seu para começar.</div>{% endif %}
@@ -94,7 +94,7 @@
 <!-- ===== Seus Alunos ===== -->
       <section class="erp-panel pv-card-equal" id="alunos">
         <div class="erp-panel-head"><div><h2>Meus alunos</h2><p class="sub">Só quem está vinculado a você. Ações abrem modal aqui.</p></div>
-          {% if alunos|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-ver-todos="meusAlunosBox">Ver todos</button>{% endif %}</div>
+          {% if alunos|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosMeusAlunos')">Ver todos</button>{% endif %}</div>
         <div class="pv-card-body" id="meusAlunosBox" data-paginate data-per-page="3">
           {% for aluno in alunos %}
           <div class="pv-aluno" data-page-item>
@@ -125,7 +125,7 @@
       </section>
 
       <section class="erp-panel pv-card-equal">
-        <div class="erp-panel-head"><div><h2>Montar treino</h2><p class="sub">Seus treinos mais recentes.</p></div></div>
+        <div class="erp-panel-head"><div><h2>Montar treino</h2><p class="sub">Seus treinos mais recentes.</p></div>{% if ultimos_treinos|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosTreinosRecentes')">Ver todos</button>{% endif %}</div>
         <div class="pv-card-body" id="montarTreinoBox" data-paginate data-per-page="3">
         {% if ultimos_treinos %}
         <div class="pv-rows">{% for treino in ultimos_treinos %}
@@ -187,6 +187,65 @@
   </nav>
 </div><!-- /pv-wrap -->
 
+
+
+<!-- ===== Modal: todos os meus alunos (scroll interno) ===== -->
+<div id="modalTodosMeusAlunos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-lg relative">
+    <button onclick="closeModal('modalTodosMeusAlunos')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Meus alunos</p>
+    <h3 class="text-2xl font-bold">Todos os meus alunos</h3>
+    <p class="erp-muted">Só quem está vinculado a você.</p>
+    <div class="pv-scroll">
+      {% for aluno in alunos %}
+          <div class="pv-aluno">
+            <div class="pv-aluno-top">
+              {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar">{{ aluno.nome|first|upper }}</span>{% endif %}
+              <div class="grow">
+                <b>{{ aluno.nome }}</b>
+                <small>{{ aluno.email }}{% if aluno.ultimo_treino %} · último treino {{ aluno.ultimo_treino }}{% endif %}</small>
+              </div>
+              <span class="erp-chip {% if aluno.status == 'Ativo' %}ativo{% elif aluno.status == 'Inativo' %}inativo{% endif %}">{{ aluno.status }}</span>
+            </div>
+            <div class="pv-actions">
+              <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
+              <button type="button" onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
+              <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; closeModal('modalTodosMeusAlunos'); openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
+              <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
+            </div>
+          </div>
+      {% empty %}<div class="pv-empty">Nenhum aluno vinculado ainda.</div>{% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal: treinos recentes (scroll interno) ===== -->
+<div id="modalTodosTreinosRecentes" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-lg relative">
+    <button onclick="closeModal('modalTodosTreinosRecentes')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Montar treino</p>
+    <h3 class="text-2xl font-bold">Treinos recentes</h3>
+    <div class="pv-scroll"><div class="pv-rows">
+      {% for treino in ultimos_treinos %}
+      <div class="pv-row"><div class="pv-avatar">T</div><div class="grow"><b>{{ treino.tipo_treino }}</b><small>Aluno {{ treino.cod_aluno }} · início {{ treino.data_inicio }}</small></div></div>
+      {% empty %}<div class="pv-empty">Nenhum treino criado ainda.</div>{% endfor %}
+    </div></div>
+  </div>
+</div>
+
+<!-- ===== Modal: avaliações recentes (scroll interno) ===== -->
+<div id="modalTodasAvaliacoes" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-lg relative">
+    <button onclick="closeModal('modalTodasAvaliacoes')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Evolução das avaliações</p>
+    <h3 class="text-2xl font-bold">Avaliações recentes</h3>
+    <div class="pv-scroll"><div class="pv-rows">
+      {% for aval in ultimas_avaliacoes %}
+      <div class="pv-row"><div class="pv-avatar">{{ aval.cod_aluno }}</div><div class="grow"><b>Avaliação do aluno {{ aval.cod_aluno }}</b><small>{{ aval.data_avaliacao }}</small></div><span class="pv-pill grey">Registrada</span></div>
+      {% empty %}<div class="pv-empty">Nenhuma avaliação registrada ainda.</div>{% endfor %}
+    </div></div>
+  </div>
+</div>
 
 <!-- ===== Modal: perfil do instrutor ===== -->
 <div id="editProfileModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">

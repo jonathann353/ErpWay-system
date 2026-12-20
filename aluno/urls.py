@@ -34,5 +34,9 @@ urlpatterns = [
     path('dashboard/pagamentos/<int:cod_aluno>/', views.listar_pagamentos, name='listar_pagamentos'),
     path('pagamento/atualizar/<str:payment_id>/', views.atualizar_status_pagamento, name='atualizar_status_pagamento'),
     path('relatorio/pdf/<int:cod_aluno>/', views.gerar_relatorio_pdf, name='gerar_relatorio_pdf'),
+    path('relatorio/pdf/instrutor/<int:cod_instrutor>/', views.gerar_relatorio_pdf_instrutor, name='gerar_relatorio_pdf_instrutor'),
+    path('instrutor/editar/<int:cod_instrutor>/', views.editar_instrutor, name='editar_instrutor'),
+    path('Aluno/excluir/<int:cod_aluno>/', views.excluir_aluno, name='excluir_aluno'),
+    path('instrutor/excluir/<int:cod_instrutor>/', views.excluir_instrutor, name='excluir_instrutor'),
 
 ]

@@ -117,23 +117,102 @@ def Aluno(request):
     return render(request, 'aluno/aluno.html', {'alunos': alunos})
 
 def editar_aluno(request, cod_aluno):
-
+    """Admin edita o aluno a partir da área dele (modal), sem impersonação."""
     if not so_admin(request):
         return render(request, '403.html', status=403)
+    if request.method != "POST":
+        return redirect('dashboard')
 
-    if request.method == "POST":
-        dados = {
-            "nome": request.POST.get("nome"),
-            "cpf": request.POST.get("cpf"),
-            "email": request.POST.get("email"),
-            "telefone": request.POST.get("telefone"),
-            "status": request.POST.get("status") == 'on',
-            "cod_instrutor": request.POST.get("cod_instrutor")
-        }
+    def inteiro(valor):
+        try:
+            return int(valor) if valor not in (None, '') else None
+        except (TypeError, ValueError):
+            return None
 
-        response = supabase.table("alunos").update(dados).eq("cod_aluno", cod_aluno).execute()
-        return redirect(reverse('aluno'))
+    dados = {
+        "nome": (request.POST.get("nome") or '').strip(),
+        "sobrenome": (request.POST.get("sobrenome") or '').strip(),
+        "documento": (request.POST.get("cpf") or '').strip(),
+        "email": (request.POST.get("email") or '').strip(),
+        "telefone": (request.POST.get("telefone") or '').strip(),
+        "status": request.POST.get("status") in ('Ativo', 'True', 'on', 'true'),
+        "Cod_instrutor": inteiro(request.POST.get("Cod_instrutor")),
+        "Cod_plano": inteiro(request.POST.get("plano")),
+    }
+    if not dados["nome"]:
+        messages.error(request, 'Informe o nome do aluno.')
+        return redirect('dashboard')
+    dados = {k: v for k, v in dados.items() if v not in (None, '') or k == 'status'}
+    try:
+        supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
+        messages.success(request, 'Aluno atualizado com sucesso!')
+    except Exception as e:
+        messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
+    return redirect('dashboard')
 
+
+def editar_instrutor(request, cod_instrutor):
+    """Admin edita o instrutor a partir da área dele (modal)."""
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != "POST":
+        return redirect('dashboard')
+    nome = (request.POST.get("nome") or '').strip()
+    if not nome:
+        messages.error(request, 'Informe o nome do instrutor.')
+        return redirect('dashboard')
+    dados = {
+        "nome": nome,
+        "num_confef": (request.POST.get("num_confef") or '').strip() or None,
+        "telefone": (request.POST.get("telefone") or '').strip() or None,
+        "email": (request.POST.get("email") or '').strip() or None,
+        "funcao": (request.POST.get("funcao") or '').strip() or None,
+        "status": request.POST.get("status") in ('Ativo', 'True', 'on', 'true'),
+    }
+    try:
+        supabase.table("instrutor").update(dados).eq("cod_instrutor", cod_instrutor).execute()
+        messages.success(request, 'Instrutor atualizado com sucesso!')
+    except Exception as e:
+        messages.error(request, f'Erro ao atualizar instrutor: {str(e)}')
+    return redirect('dashboard')
+
+
+def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
+    """Exclui de verdade; se vínculo (FK) impedir, inativa e avisa.
+
+    Retorna (ok, mensagem). Nunca quebra vínculo nem apaga histórico
+    financeiro/avaliativo ligado ao registro.
+    """
+    try:
+        supabase.table(tabela).delete().eq(coluna, codigo).execute()
+        return True, f'{rotulo} excluído com sucesso!'
+    except Exception:
+        try:
+            supabase.table(tabela).update({"status": False}).eq(coluna, codigo).execute()
+            return True, (f'{rotulo} tem registros vinculados (treinos, pagamentos ou '
+                          'avaliações), então não foi apagado: foi inativado.')
+        except Exception as e:
+            return False, f'Erro ao excluir {rotulo.lower()}: {str(e)}'
+
+
+def excluir_aluno(request, cod_aluno):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != "POST":
+        return redirect('dashboard')
+    ok, msg = _excluir_com_fallback("aluno", "cod_aluno", cod_aluno, 'Aluno')
+    (messages.success if ok else messages.error)(request, msg)
+    return redirect('dashboard')
+
+
+def excluir_instrutor(request, cod_instrutor):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != "POST":
+        return redirect('dashboard')
+    ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
+    (messages.success if ok else messages.error)(request, msg)
+    return redirect('dashboard')
 
 def perfil(request, cod_aluno):
     aluno = {}
@@ -355,10 +434,34 @@ def perfil(request, cod_aluno):
     except Exception as e:
         dias_restantes_treino = None
 
+    # 🔥 Treino do dia: o que começa hoje; senão o vigente hoje;
+    # senão o mais recente, rotulado honestamente na tela.
+    hoje = date.today()
+    treino_hoje = None
+    treino_hoje_eh_hoje = False
+    for treino in treinos:
+        if treino.get('data_inicio') == hoje:
+            treino_hoje = treino
+            treino_hoje_eh_hoje = True
+            break
+    if treino_hoje is None:
+        for treino in treinos:
+            inicio, fim = treino.get('data_inicio'), treino.get('data_final')
+            if inicio and fim and inicio <= hoje <= fim:
+                treino_hoje = treino
+                treino_hoje_eh_hoje = True
+                break
+    if treino_hoje is None and treinos:
+        treino_hoje = max(
+            treinos,
+            key=lambda t: t.get('data_inicio') or date.min)
+
     # 🔥 Contexto final
     contexto = {
         'cod_aluno': cod_aluno,
         'treinos': treinos,
+        'treino_hoje': treino_hoje,
+        'treino_hoje_eh_hoje': treino_hoje_eh_hoje,
         'aluno': aluno,
         'data_formatada': data_formatada,
         'ano': ano,
@@ -450,7 +553,7 @@ def cadastrar_aluno(request):
             'email': request.POST.get('email'),
             'telefone': request.POST.get('telefone'),
             'Cod_instrutor': request.POST.get('Cod_instrutor'),
-            'status': request.POST.get('status') == 'True',
+            'status': request.POST.get('status') in ('Ativo', 'True', 'on'),
             'data_nascimento': request.POST.get('data_nascimento'),
             'sexo': request.POST.get('sexo'),
             'Cod_plano': request.POST.get('plano')
@@ -548,6 +651,7 @@ def dashboard(request):
         if status == 'Inativo':
             total_inativos += 1  # Incrementa se for inativo
 
+        aluno['documento'] = aluno.get('documento') or aluno.get('cpf') or ''
         cod_instrutor = aluno.get('Cod_instrutor')
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
 
@@ -623,6 +727,7 @@ def dashboard(request):
         'total_inativos': total_inativos,
         'total_ativos': total_alunos - total_inativos,
         'instrutores': instrutores,
+        'instrutores_carga': sorted(instrutores, key=lambda i: i.get('total_alunos', 0), reverse=True),
         'instrutor_menor_carga': instrutor_menor_carga,
         'soma_valores': soma_valores,
         'ultimo_pagamento': ultimo_valor_pago,
@@ -1422,7 +1527,7 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
 
 
 def gerar_relatorio_pdf(request, cod_aluno):
-    if not pode_ver_aluno(request, cod_aluno):
+    if not (so_admin(request) or pode_ver_aluno(request, cod_aluno)):
         return render(request, '403.html', status=403)
 
     try:
@@ -1449,6 +1554,100 @@ def gerar_relatorio_pdf(request, cod_aluno):
         return response
     except Exception:
         logger.exception("Erro ao gerar relatório PDF do aluno %s", cod_aluno)
+        return HttpResponse(
+            "Não foi possível gerar o relatório agora. Tente novamente em instantes.",
+            status=500)
+
+
+def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avaliacoes):
+    """PDF do instrutor: dados, carga e alunos vinculados."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import (Paragraph, SimpleDocTemplate, Spacer,
+                                    Table, TableStyle)
+
+    def txt(valor):
+        return str(valor) if valor not in (None, "") else "-"
+
+    estilos = getSampleStyleSheet()
+    titulo = ParagraphStyle('titulo_i', parent=estilos['Title'], fontSize=18,
+                            textColor=colors.HexColor('#111114'), spaceAfter=14)
+    secao = ParagraphStyle('secao_i', parent=estilos['Heading2'], fontSize=13,
+                           textColor=colors.HexColor('#111114'),
+                           spaceBefore=16, spaceAfter=8)
+    corpo = estilos['BodyText']
+    ativos = sum(1 for a in alunos if a.get('status'))
+    story = [
+        Paragraph("Relatório do Instrutor", titulo),
+        Paragraph("Dados do Instrutor", secao),
+        Paragraph(f"<b>Nome:</b> {txt(instrutor_data.get('nome'))}", corpo),
+        Paragraph(f"<b>Email:</b> {txt(instrutor_data.get('email'))}", corpo),
+        Paragraph(f"<b>Telefone:</b> {txt(instrutor_data.get('telefone'))}", corpo),
+        Paragraph(f"<b>Num. Confef:</b> {txt(instrutor_data.get('num_confef'))}", corpo),
+        Paragraph(f"<b>Função:</b> {txt(instrutor_data.get('funcao'))}", corpo),
+        Paragraph("Carga e desempenho", secao),
+        Paragraph(f"<b>Alunos vinculados:</b> {len(alunos)} ({ativos} ativo(s))", corpo),
+        Paragraph(f"<b>Treinos criados:</b> {total_treinos}", corpo),
+        Paragraph(f"<b>Avaliações realizadas:</b> {total_avaliacoes}", corpo),
+        Paragraph("Alunos vinculados", secao),
+    ]
+    if alunos:
+        dados = [["Aluno", "Email", "Telefone", "Status"]] + [
+            [txt((a.get('nome') or '') + (' ' + a['sobrenome'] if a.get('sobrenome') else '')),
+             txt(a.get('email')), txt(a.get('telefone')),
+             'Ativo' if a.get('status') else 'Inativo'] for a in alunos]
+        tab = Table(dados, repeatRows=1, hAlign='LEFT')
+        tab.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#111114')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#ffd000')),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cccccc')),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1),
+             [colors.white, colors.HexColor('#f5f5f5')]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        story.append(tab)
+    else:
+        story.append(Paragraph("Nenhum aluno vinculado.", corpo))
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4,
+                      title=f"Relatório do instrutor {txt(instrutor_data.get('nome'))}",
+                      leftMargin=1.6 * cm, rightMargin=1.6 * cm,
+                      topMargin=1.6 * cm, bottomMargin=1.6 * cm).build(story)
+    return buf.getvalue()
+
+
+def gerar_relatorio_pdf_instrutor(request, cod_instrutor):
+    """Admin gera o PDF do instrutor a partir da área dele."""
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    try:
+        resp = supabase.table("instrutor").select("*").eq(
+            "cod_instrutor", cod_instrutor).execute()
+        if not resp.data:
+            return HttpResponse("Instrutor não encontrado.", status=404)
+        instrutor_data = resp.data[0]
+        alunos = supabase.table("aluno").select("*").eq(
+            "Cod_instrutor", cod_instrutor).execute().data or []
+        treinos = supabase.table("treino").select("cod_treino").eq(
+            "cod_instrutor", cod_instrutor).execute().data or []
+        avaliacoes = supabase.table("avaliacao_fisica").select("id").eq(
+            "cod_instrutor", cod_instrutor).execute().data or []
+        pdf_bytes = _pdf_relatorio_instrutor(
+            instrutor_data, alunos, len(treinos), len(avaliacoes))
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = (
+            f'inline; filename="relatorio_instrutor_{cod_instrutor}.pdf"')
+        return response
+    except Exception:
+        logger.exception("Erro ao gerar relatório PDF do instrutor %s", cod_instrutor)
         return HttpResponse(
             "Não foi possível gerar o relatório agora. Tente novamente em instantes.",
             status=500)

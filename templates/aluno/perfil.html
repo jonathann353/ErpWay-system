@@ -7,7 +7,7 @@
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220d">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220e">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -59,51 +59,17 @@
 
         <div class="pv-grid2 pv-equal">
             <section class="erp-panel pv-card-equal" id="treinos">
-                <div class="erp-panel-head"><div><h2>Seu treino</h2><p class="sub">Toque no botão para marcar o exercício como feito.</p></div>
-                    {% if treinos|length > 1 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-ver-todos="seuTreinoBox">Ver todos</button>{% endif %}</div>
-                <div class="pv-card-body" id="seuTreinoBox" data-paginate data-per-page="1">
-                {% if treinos %}
-                <div class="pv-treino-lista">
-                    {% for treino in treinos %}
-                    <article class="pv-treino-item" data-page-item>
-                        <h3 class="text-lg font-bold">{{ treino.tipo_treino }}</h3>
-                        <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
-                        {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
-                        <h4 class="erp-eyebrow mt-4 mb-2">Exercícios</h4>
-                        <div data-paginate data-per-page="4">
-                        <ul class="space-y-2">
-                            {% for ex in treino.exercicios %}
-                            <li class="pv-ex" data-page-item>
-                                <span class="grow">
-                                    <b>{{ ex.nome_exercicio }}</b>
-                                    <small>{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg</small></span>
-                                {% if ex.concluido %}
-                                <span class="pv-check done" aria-label="Exercício concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
-                                {% else %}
-                                <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
-                                    {% csrf_token %}
-                                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
-                                </form>
-                                {% endif %}
-                            </li>
-                            {% empty %}
-                            <li class="erp-muted text-sm">Sem exercícios neste treino.</li>
-                            {% endfor %}
-                        </ul>
-                        <div class="pv-pager" data-pager>
-                            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
-                            <span class="pv-pager-info" data-info></span>
-                            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
-                        </div>
-                        </div>
-                    </article>
-                    {% endfor %}
-                </div>
-                <div class="pv-pager" data-pager>
-                    <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
-                    <span class="pv-pager-info" data-info></span>
-                    <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
-                </div>
+                <div class="erp-panel-head"><div><h2>Seu treino</h2><p class="sub">{% if treino_hoje_eh_hoje %}Treino de hoje. Toque para ver os exercícios.{% elif treino_hoje %}Sem treino para hoje. Este é o seu treino mais recente.{% else %}Seus treinos aparecem aqui.{% endif %}</p></div>
+                    {% if treinos %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTreinos')">Ver todos os treinos</button>{% endif %}</div>
+                <div class="pv-card-body">
+                {% if treino_hoje %}
+                <button type="button" class="pv-treino-hoje" onclick="openModal('modalTreino-{{ treino_hoje.cod_treino }}')" aria-label="Abrir exercícios do treino {{ treino_hoje.tipo_treino }}">
+                    <span class="pv-pill {% if treino_hoje_eh_hoje %}ok{% else %}grey{% endif %}">{% if treino_hoje_eh_hoje %}Hoje{% else %}Mais recente{% endif %}</span>
+                    <h3 class="text-lg font-bold">{{ treino_hoje.tipo_treino }}</h3>
+                    <p class="erp-muted text-sm mt-1">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }}</p>
+                    {% if treino_hoje.objetivo %}<p class="erp-muted text-sm mt-2">{{ treino_hoje.objetivo }}</p>{% endif %}
+                    <p class="erp-muted text-sm mt-3">{{ treino_hoje.exercicios|length }} exercício(s) · toque para abrir e marcar como feito</p>
+                </button>
                 {% else %}
                 <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
                 {% endif %}
@@ -117,9 +83,9 @@
                 <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
                 <div class="erp-panel-head" style="margin-top:20px"><div><h2>Pagamentos anteriores</h2></div>
-                    <button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Listar pagamentos</button></div>
+                    {% if pagamentos|length > 1 %}<button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>{% endif %}</div>
                 <ul class="divide-y divide-neutral-800">
-                    {% for pagamento in pagamentos|slice:":3" %}
+                    {% for pagamento in pagamentos|slice:":1" %}
                     <li class="flex flex-wrap justify-between items-center gap-2 py-4">
                         <span>
                             <span class="block font-semibold">{% if pagamento.criado_em %}{{ pagamento.criado_em|date:"d/m/Y H:i" }}{% else %}Sem data{% endif %}</span>
@@ -133,8 +99,8 @@
                 </ul>
             </section></div>
         </div>
-        <div class="pv-grid2">
-            <section class="erp-panel" id="progresso">
+        <div class="pv-grid2 pv-equal">
+            <section class="erp-panel pv-card-equal" id="progresso">
                 <div class="erp-panel-head">
                     <div>
                         <h2>Evolução física</h2><p>Peso e IMC · histórico de avaliações</p>
@@ -161,9 +127,9 @@
                         <button type="button" data-serie="peso">Peso</button>
                         <button type="button" data-serie="imc">IMC</button>
                     </div>
-                <canvas id="graficoProgresso" height="200"></canvas>
+                <div class="pv-chartbox"><canvas id="graficoProgresso"></canvas></div>
             </section>
-            <section class="erp-panel" id="avaliacoes">
+            <section class="erp-panel pv-card-equal" id="avaliacoes">
                 <div class="erp-panel-head">
                     <div>
                         <p class="erp-eyebrow">Acompanhamento físico</p>
@@ -243,38 +209,19 @@
 
 <!-- ===== Modal: todos os treinos ===== -->
 <div id="modalTreinos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
-    <div class="erp-modal-card w-full max-w-6xl max-h-[90vh] overflow-y-auto relative">
-        <button onclick="document.getElementById('modalTreinos').classList.add('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+    <div class="erp-modal-card w-full max-w-lg max-h-[90vh] relative">
+        <button onclick="closeModal('modalTreinos')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Treinos</p>
-        <h2 class="erp-title mb-6">Todos os treinos</h2>
-
+        <h2 class="erp-title mb-4">Todos os treinos</h2>
         {% if treinos %}
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div class="pv-scroll">
             {% for treino in treinos %}
-            <article class="erp-panel">
-                <h3 class="text-lg font-bold">{{ treino.tipo_treino }}</h3>
-                <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
-                {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
-                <h4 class="erp-eyebrow mt-4 mb-2">Exercícios</h4>
-                <ul class="space-y-2">
-                    {% for ex in treino.exercicios %}
-                    <li class="flex items-center justify-between gap-3">
-                        <span>
-                            <span class="block text-sm font-semibold">{{ ex.nome_exercicio }}</span>
-                            <span class="erp-muted text-xs">{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg</span>
-                        </span>
-                        {% if ex.concluido %}
-                        <input type="checkbox" checked disabled class="accent-green-600 w-5 h-5" aria-label="Exercício concluído">
-                        {% else %}
-                        <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
-                            {% csrf_token %}
-                            <input type="checkbox" name="status" onchange="this.form.submit()" class="accent-yellow-400 w-5 h-5" aria-label="Marcar exercício como concluído">
-                        </form>
-                        {% endif %}
-                    </li>
-                    {% endfor %}
-                </ul>
-            </article>
+            <button type="button" class="pv-treino-row" onclick="closeModal('modalTreinos'); openModal('modalTreino-{{ treino.cod_treino }}')">
+                <span class="pv-avatar">T</span>
+                <span class="grow"><b>{{ treino.tipo_treino }}</b>
+                <small>{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }} · {{ treino.exercicios|length }} exercício(s)</small></span>
+                {% if treino_hoje and treino.cod_treino == treino_hoje.cod_treino and treino_hoje_eh_hoje %}<span class="pv-pill ok">Hoje</span>{% endif %}
+            </button>
             {% endfor %}
         </div>
         {% else %}
@@ -282,6 +229,47 @@
         {% endif %}
     </div>
 </div>
+
+<!-- ===== Modais: exercícios de cada treino ===== -->
+{% for treino in treinos %}
+<div id="modalTreino-{{ treino.cod_treino }}" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="erp-modal-card w-full max-w-lg max-h-[90vh] relative">
+        <button onclick="closeModal('modalTreino-{{ treino.cod_treino }}')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Treino</p>
+        <h2 class="erp-title">{{ treino.tipo_treino }}</h2>
+        <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
+        {% if treino.objetivo %}<p class="erp-muted text-sm mt-2">{{ treino.objetivo }}</p>{% endif %}
+        {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
+        <h4 class="erp-eyebrow mt-5 mb-2">Exercícios</h4>
+        <div class="pv-scroll">
+        <ul class="space-y-2">
+            {% for ex in treino.exercicios %}
+            <li class="pv-ex">
+                <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" alt="GIF de {{ ex.nome_exercicio }}" loading="lazy">
+                <span class="grow">
+                    <b>{{ ex.nome_exercicio }}</b>
+                    <small>{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg{% if ex.observacao %} • {{ ex.observacao }}{% endif %}</small></span>
+                {% if ex.concluido %}
+                <span class="pv-check done" aria-label="Exercício concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
+                {% else %}
+                <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
+                    {% csrf_token %}
+                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+                </form>
+                {% endif %}
+            </li>
+            {% empty %}
+            <li class="erp-muted text-sm">Sem exercícios neste treino.</li>
+            {% endfor %}
+        </ul>
+        </div>
+        <div class="flex justify-between gap-3 mt-5">
+            <button type="button" class="erp-btn erp-btn-ghost" onclick="closeModal('modalTreino-{{ treino.cod_treino }}'); openModal('modalTreinos')">Ver todos os treinos</button>
+            <button type="button" class="erp-btn" onclick="closeModal('modalTreino-{{ treino.cod_treino }}')">Fechar</button>
+        </div>
+    </div>
+</div>
+{% endfor %}
 
 <!-- ===== Modal: histórico de avaliações ===== -->
 <div id="modalHistoricoAvaliacao" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
@@ -291,7 +279,7 @@
         <h2 class="erp-title mb-6">Histórico de avaliações</h2>
 
         {% if avaliacoes %}
-        <div class="space-y-4">
+        <div class="space-y-4 pv-scroll">
             {% for avaliacao in avaliacoes %}
             <article class="erp-panel">
                 <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -323,7 +311,7 @@
         <p class="erp-eyebrow">Financeiro</p>
         <h3 class="erp-title mb-5">Pagamentos de {{ aluno.nome }}</h3>
 
-        <div class="overflow-y-auto max-h-80">
+        <div class="pv-scroll">
             <ul class="divide-y divide-neutral-800">
                 {% for pagamento in pagamentos %}
                 <li class="flex flex-wrap justify-between items-center gap-2 py-3">
@@ -555,7 +543,7 @@
     const modalListarPagamentos = document.getElementById('modalListarPagamentos');
     const fecharModalListar = document.getElementById('fecharModalListar');
 
-    btnListarPagamentos.addEventListener('click', () => {
+    if (btnListarPagamentos) btnListarPagamentos.addEventListener('click', () => {
         modalListarPagamentos.classList.remove('hidden');
     });
     fecharModalListar.addEventListener('click', () => {
@@ -683,6 +671,32 @@
     if (toggle) toggle.addEventListener('click', function () { all = !all; render(); });
     render();
   });
+</script>
+
+<script>
+  // GIF do catálogo próprio Way, casado pelo nome do exercício.
+  (function () {
+    var imgs = document.querySelectorAll('[data-gif-exercicio]');
+    if (!imgs.length) return;
+    var BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/';
+    function norm(t) {
+      return String(t || '').toLowerCase().normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+    }
+    fetch(BASE + 'catalogo.json')
+      .then(function (r) { if (!r.ok) throw new Error('catalogo'); return r.json(); })
+      .then(function (catalogo) {
+        if (!Array.isArray(catalogo)) return;
+        var mapa = {};
+        catalogo.forEach(function (ex) { if (ex.nome && ex.gif) mapa[norm(ex.nome)] = ex.gif; });
+        imgs.forEach(function (img) {
+          var gif = mapa[norm(img.getAttribute('data-gif-exercicio'))];
+          if (gif) { img.src = BASE + gif; img.classList.remove('hidden'); }
+        });
+      })
+      .catch(function () { /* sem catálogo, exercício segue só com texto */ });
+  })();
 </script>
 </body>
 </html>

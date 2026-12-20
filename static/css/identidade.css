@@ -414,3 +414,28 @@ body.way-preview .erp-modal-card .erp-kpi-card{background:var(--card)}
 .pv-pager-info{color:var(--mut);font-size:13px;font-weight:700;text-align:center}
 .pv-treino-lista{display:flex;flex-direction:column;gap:14px}
 .pv-treino-item{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card2)}
+
+/* ===== Padrão de tabelas/listas: 3 visíveis no card + Ver todos em modal
+   com scroll interno (modal já é limitado; paginar dentro dele só adiciona
+   cliques e perde o contexto da busca/filtro) ===== */
+.pv-scroll{max-height:56vh;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+.pv-scroll::-webkit-scrollbar{width:8px}
+.pv-scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
+.pv-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.pv-row-actions .erp-btn{padding:6px 10px;font-size:12.5px;white-space:nowrap}
+.pv-btn-danger{background:transparent;border:1px solid rgba(239,68,68,.55);color:#f87171}
+.pv-btn-danger:hover{background:rgba(239,68,68,.12)}
+.pv-treino-hoje{display:block;width:100%;text-align:left;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px;color:var(--ink);cursor:pointer;font:inherit}
+.pv-treino-hoje:hover{border-color:var(--y)}
+.pv-treino-hoje h3{margin:6px 0 2px}
+.pv-treino-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);padding:13px 2px;color:var(--ink);cursor:pointer;font:inherit}
+.pv-treino-row:first-of-type{border-top:0}
+.pv-treino-row:hover b{color:var(--y)}
+.pv-treino-row .grow{flex:1;min-width:0}
+.pv-treino-row small{color:var(--mut);font-weight:600;display:block}
+.pv-gif{width:64px;height:64px;object-fit:cover;border-radius:12px;background:var(--bg);flex:0 0 auto}
+.pv-chartbox{flex:1;min-height:220px;position:relative;margin-top:12px}
+.pv-chartbox canvas{position:absolute;inset:0}
+.pv-gif.hidden{display:none}
+.erp-btn.pv-btn-danger{background:transparent;border:1px solid rgba(239,68,68,.55);color:#f87171;box-shadow:none}
+.erp-btn.pv-btn-danger:hover{background:rgba(239,68,68,.12)}
