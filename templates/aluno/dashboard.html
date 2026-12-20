@@ -5,143 +5,51 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | ERP Way Systems</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <script src="https://code.highcharts.com/highcharts.js"></script>
 </head>
-<body>
+<body class="way-preview">
 <div x-data="{ sidebarOpen: false }" class="erp-shell">
     <div :class="sidebarOpen ? 'block' : 'hidden'" @click="sidebarOpen = false"
         class="fixed inset-0 z-20 bg-black opacity-50 lg:hidden"></div>
 
-    <aside :class="sidebarOpen ? 'aberta' : ''" class="erp-sidebar">
-        <a class="erp-logo" href="{% url 'dashboard' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
-        <nav aria-label="Navegação principal">
-            <a class="erp-nav-item ativo" href="{% url 'dashboard' %}">
-                <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path>
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path>
-                </svg>
-                <span>Dashboard</span>
-            </a>
-            <button type="button" class="erp-nav-item" onclick="openModal('modalInstrutor')">
-                <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M17 14v6m-3-3h6M6 10h2a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v2a2 2 0 002 2zm10 0h2a2 2 0 002-2V6a2 2 0 00-2-2h-2a2 2 0 00-2 2v2a2 2 0 002 2zM6 20h2a2 2 0 002-2v-2a2 2 0 00-2-2H6a2 2 0 00-2 2v2a2 2 0 002 2z">
-                    </path>
-                </svg>
-                <span>Cadastrar instrutor</span><span class="erp-nav-badge">{{ total_instrutores }}</span>
-            </button>
-            <button type="button" class="erp-nav-item" onclick="openModal('modalAgendarAula')">
-                <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10">
-                    </path>
-                </svg>
-                <span>Agendar aula experimental</span>
-            </button>
-            <button type="button" class="erp-nav-item" onclick="openModal('modalFaturamento')">
-                <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                    stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z">
-                    </path>
-                </svg>
-                <span>Faturamento</span>
-            </button>
-        </nav>
-
-        <div class="erp-user-card">
-            <span class="erp-avatar">{{ user.username|first|upper }}</span>
-            <span><strong>{{ user.username }}</strong><small>Administrador</small></span>
-        </div>
-        <form method="post" action="{% url 'logout' %}" class="erp-logout">
-            {% csrf_token %}
-            <button type="submit" class="erp-nav-item"><i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sair</button>
-        </form>
-    </aside>
-
     <main class="erp-page">
-        <header class="erp-page-head">
+        <header class="pv-head">
             <div>
-                <h1 class="erp-title">Olá, {{ user.username }}</h1>
-                <p class="sub">Visão geral da academia · alunos, instrutores e pagamentos</p>
+                <div class="k">Área do administrador</div>
+                <h1>Gestão da academia</h1>
+                <p>Tudo se resolve aqui, em modal, sem entrar no perfil de aluno ou instrutor como se fosse a pessoa.</p>
             </div>
-            <div class="flex items-center gap-3">
-                <button @click="sidebarOpen = true" class="erp-btn-ghost erp-btn-sm lg:hidden" aria-label="Abrir menu"><i class="fas fa-bars" aria-hidden="true"></i></button>
-                <button type="button" onclick="openModal('modalRelatorio')" class="erp-btn-ghost">Emitir Relatório</button>
-                <button type="button" onclick="openModal('modalAluno')" class="erp-btn">+ Novo aluno</button>
-            </div>
+            <div class="pv-who"><div class="pv-avatar">{{ user.username|first|upper }}</div><div><b>{{ user.username }}</b><span>Administrador</span></div>
+            <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
 
         <section class="erp-kpi-grid" aria-label="Indicadores">
-            <article class="erp-kpi-card">
-                <div class="erp-kpi-top"><span class="erp-kpi-icon"><i class="fas fa-users" aria-hidden="true"></i></span><span class="erp-chip ativo">base atual</span></div>
-                <p class="valor">{{ total_alunos }}</p><p class="rotulo">Alunos cadastrados</p>
-            </article>
-            <article class="erp-kpi-card">
-                <div class="erp-kpi-top"><span class="erp-kpi-icon verde"><i class="fas fa-chart-line" aria-hidden="true"></i></span><span class="erp-chip ativo">pagamentos</span></div>
-                <p class="valor">R$ {{ soma_valores|floatformat:2 }}</p><p class="rotulo">Receita registrada</p>
-            </article>
-            <article class="erp-kpi-card">
-                <div class="erp-kpi-top"><span class="erp-kpi-icon vermelho"><i class="fas fa-clock" aria-hidden="true"></i></span><span class="erp-chip inativo">{{ total_inativos }} alunos</span></div>
-                <p class="valor">{{ total_inativos }}</p><p class="rotulo">Alunos inativos</p>
-            </article>
-            <article class="erp-kpi-card">
-                <div class="erp-kpi-top"><span class="erp-kpi-icon azul"><i class="fas fa-bolt" aria-hidden="true"></i></span><span class="erp-chip">recente</span></div>
-                <p class="valor">R$ {{ ultimo_pagamento|floatformat:2 }}</p><p class="rotulo">Último pagamento</p>
-            </article>
+            <article class="erp-kpi-card"><p class="rotulo">Alunos ativos</p><p class="valor">{{ total_ativos }}</p><p>{{ total_alunos }} cadastrados no total</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Instrutores</p><p class="valor">{{ total_instrutores }}</p><p>equipe atual</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Faturamento aprovado</p><p class="valor"><em>R$</em> {{ faturamento_aprovado|floatformat:2 }}</p><p>{{ qtd_aprovados }} pagamento(s) aprovado(s)</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Mensalidades pendentes</p><p class="valor">{{ qtd_pendentes }}</p><p>R$ {{ faturamento_pendente|floatformat:2 }} em aberto</p></article>
         </section>
 
-        <section class="erp-grid-2" aria-label="Análises">
-            <article class="erp-panel">
-                <div class="erp-panel-head"><div><h2>Alunos por status</h2><p>Ativos e inativos na base atual</p></div>
-                <p style="font-size:1.6rem;font-weight:900">{{ total_alunos }} <span class="erp-muted" style="font-size:.9rem">alunos</span></p></div>
-                <div id="statusChart" class="w-full"></div>
-            </article>
-            <article class="erp-panel">
-                <div class="erp-panel-head"><div><h2>Planos</h2><p>Planos cadastrados na academia</p></div></div>
-                {% for plano in planos %}
-                <div class="erp-plan-row"><span class="erp-dot"></span>
-                    <div style="flex:1"><strong>{{ plano.nome }}</strong><div class="erp-muted">R$ {{ plano.valor_mensal }} / mês</div></div>
-                </div>
-                {% empty %}<p class="erp-muted">Nenhum plano cadastrado.</p>{% endfor %}
-            </article>
-        </section>
-
-        <div class="flex flex-col lg:flex-row lg:items-start gap-6">
-            <section class="erp-panel flex-1 w-full" aria-label="Alunos e instrutores">
+        <div class="pv-grid2">
+            <section class="erp-panel" aria-label="Alunos e instrutores">
                 <div x-data="{
                         openTab: 1,
                         activeClasses: 'border-b-2 border-blue-600 text-blue-700',
                         inactiveClasses: 'text-gray-500 hover:text-gray-700'
                     }">
                     <div class="erp-panel-head">
-                        <div>
-                            <h2>Alunos</h2><p>{{ total_alunos }} alunos cadastrados</p>
-                        </div>
-                        <button id="clearStudentFilters" type="button" class="erp-btn-ghost erp-btn-sm">
-                            <i class="fas fa-times" aria-hidden="true"></i> Limpar Filtros
-                        </button>
+                        <div><h2>Alunos</h2><p class="sub">Filtros funcionais: status, instrutor e busca por nome.</p></div>
+                        <span class="pv-pill grey">{{ total_alunos }} alunos</span><button id="clearStudentFilters" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Limpar filtros</button>
                     </div>
-
-                    <ul class="flex gap-2">
-                        <li @click="openTab = 1; renderStudentsTable();" :class="{ '-mb-px': openTab === 1 }">
-                            <button type="button" :class="openTab === 1 ? activeClasses : inactiveClasses"
-                                class="erp-btn-ghost erp-btn-sm">Alunos</button>
-                        </li>
-                        <li @click="openTab = 2; renderInstructorsTable();" :class="{ '-mb-px': openTab === 2 }">
-                            <button type="button" :class="openTab === 2 ? activeClasses : inactiveClasses"
-                                class="erp-btn-ghost erp-btn-sm">Instrutores</button>
-                        </li>
-                    </ul>
+                    <div class="pv-seg" role="tablist" aria-label="Alunos ou instrutores">
+                        <button type="button" id="tabAlunos" class="on" @click="openTab = 1; renderStudentsTable(); document.getElementById('tabAlunos').classList.add('on'); document.getElementById('tabInstrutores').classList.remove('on');">Alunos</button>
+                        <button type="button" id="tabInstrutores" @click="openTab = 2; renderInstructorsTable(); document.getElementById('tabInstrutores').classList.add('on'); document.getElementById('tabAlunos').classList.remove('on');">Instrutores</button>
+                    </div>
 
                     <div x-show="openTab === 1">
                         {% if messages %}
@@ -173,16 +81,18 @@
                                 </script>
                         {% endif %}
 
-                        <div class="flex flex-col md:flex-row gap-3">
-                            <div class="erp-search flex-1">
-                                <input type="text" id="searchInputStudents" class="erp-input"
-                                    placeholder="Buscar aluno pelo nome...">
-                            </div>
-                            <select id="statusFilterStudents" class="erp-select">
-                                <option value="">Todos os Status</option>
-                                <option value="Ativo">Ativo</option>
-                                <option value="Inativo">Inativo</option>
-                            </select>
+                        <div class="pv-filters">
+                            <div class="pv-field"><label for="searchInputStudents">Buscar por nome</label>
+                                <input type="search" id="searchInputStudents" class="erp-input" placeholder="Ex.: Maria"></div>
+                            <div class="pv-field"><label for="statusFilterStudents">Status</label>
+                                <select id="statusFilterStudents" class="erp-select">
+                                    <option value="">Todos</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
+                                </select></div>
+                            <div class="pv-field"><label for="filter_instrutor">Instrutor</label>
+                                <select id="filter_instrutor" class="erp-select">
+                                    <option value="">Todos</option>
+                                    {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>{% endfor %}
+                                </select></div>
                         </div>
 
                         <div class="erp-table-wrap">
@@ -233,97 +143,54 @@
                 </div>
             </section>
 
-            <aside class="erp-panel w-full lg:w-5/12" aria-label="Gestão da academia e filtros">
-                <div class="erp-panel-head">
-                    <div>
-                        <p class="erp-eyebrow"><i class="fas fa-bolt" aria-hidden="true"></i> Atalhos</p>
-                        <h2 class="erp-title">Funcionalidades Rápidas</h2>
-                    </div>
+            <aside class="erp-panel" aria-label="Gestão da academia">
+                <div class="erp-panel-head"><div><h2>Funcionalidades rápidas</h2><p class="sub">Gestão de verdade, cada botão abre seu modal aqui mesmo.</p></div></div>
+                <div class="pv-atalhos">
+                    <button type="button" class="pv-atalho" onclick="openModal('modalAluno')"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21c0-3.6 3.1-6 7-6M18 14v7M14.5 17.5h7"/></svg></span><span><b>Cadastrar aluno</b><small>Nome, plano e instrutor responsável</small></span></button>
+                    <button type="button" class="pv-atalho" onclick="openModal('modalAgendarAula')"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v6M9 16h6"/></svg></span><span><b>Agendar Aula</b><small>Aula experimental já direcionada ao instrutor que vai acompanhar</small></span></button>
+                    <button type="button" class="pv-atalho" onclick="openModal('modalInstrutor')"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg></span><span><b>Cadastrar instrutor</b><small>Novo membro da equipe</small></span></button>
+                    <button type="button" class="pv-atalho" onclick="openModal('modalPlanos')"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg></span><span><b>Gerenciar planos</b><small>Valor mensal e matrícula que alimentam o Pix</small></span></button>
+                    <button type="button" class="pv-atalho" onclick="openModal('modalFaturamento')"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg></span><span><b>Faturamento</b><small>Pagamentos aprovados e pendentes</small></span></button>
+                    <button type="button" class="pv-atalho" onclick="openModal('modalRelatorio')"><span class="ic"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 17v-4M12.5 17V9M16 17v-6"/></svg></span><span><b>Emitir Relatório</b><small>Métricas da academia, carga dos instrutores, mensalidades, avaliação e presença</small></span></button>
                 </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <button type="button" onclick="openModal('modalAluno')" class="erp-btn">
-                        <i class="fas fa-user-plus" aria-hidden="true"></i> Cadastrar Novo Aluno
-                    </button>
-                    <button type="button" onclick="openModal('modalInstrutor')" class="erp-btn-ghost">
-                        <i class="fas fa-chalkboard-teacher" aria-hidden="true"></i> Cadastrar Instrutor
-                    </button>
-                    <button type="button" onclick="openModal('modalPlanos')" class="erp-btn-ghost">
-                        <i class="fas fa-tags" aria-hidden="true"></i> Gerenciar Planos
-                    </button>
-                    <button type="button" onclick="openModal('modalFaturamento')" class="erp-btn-ghost">
-                        <i class="fas fa-chart-line" aria-hidden="true"></i> Faturamento
-                    </button>
-                    <button type="button" onclick="openModal('modalAgendarAula')" class="erp-btn-ghost">
-                        <i class="fas fa-calendar-alt" aria-hidden="true"></i> Agendar Aula
-                    </button>
-                    <button type="button" onclick="openModal('modalRelatorio')" class="erp-btn-ghost">
-                        <i class="fas fa-file-alt" aria-hidden="true"></i> Emitir Relatório
-                    </button>
-                </div>
-
-                <div class="erp-panel-head">
-                    <div>
-                        <p class="erp-eyebrow"><i class="fas fa-filter" aria-hidden="true"></i> Busca</p>
-                        <h3 class="erp-title">Filtros Avançados</h3>
-                    </div>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label for="filter_status" class="erp-muted">Status</label>
-                        <select id="filter_status" class="erp-select">
-                            <option value="">Todos</option>
-                            <option value="Ativo">Ativo</option>
-                            <option value="Inativo">Inativo</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter_instrutor" class="erp-muted">Instrutor</label>
-                        <select id="filter_instrutor" class="erp-select">
-                            <option value="">Todos</option>
-                            {% for instrutor in instrutores %}
-                            <option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }} ({{ instrutor.total_alunos }} alunos)</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="md:col-span-2">
-                        <label for="search_query" class="erp-muted">Buscar por nome, CPF, e-mail ou telefone</label>
-                        <div class="erp-search">
-                            <input type="text" id="search_query" class="erp-input" placeholder="Digite para buscar...">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="erp-panel-head">
-                    <div>
-                        <p class="erp-eyebrow"><i class="fas fa-calendar-alt" aria-hidden="true"></i> Recepção</p>
-                        <h3 class="erp-title">Aulas experimentais</h3>
-                    </div>
-                </div>
-                {% if not agenda_disponivel %}
-                <p class="erp-muted">Agenda ainda não ativada: crie a tabela <code>aulas_experimentais</code> no Supabase para começar a agendar.</p>
-                {% elif aulas_experimentais %}
-                <ul class="grid gap-3">
-                    {% for aula in aulas_experimentais %}
-                    <li class="erp-plan-row"><span class="erp-dot"></span>
-                        <div style="flex:1"><strong>{{ aula.nome }}</strong>
-                        <div class="erp-muted">{{ aula.data_aula }} às {{ aula.hora_aula }} · {{ aula.nome_instrutor }}</div></div>
-                        <span class="erp-chip">{{ aula.status }}</span>
-                    </li>
-                    {% endfor %}
-                </ul>
-                {% else %}
-                <p class="erp-muted">Nenhuma aula experimental agendada.</p>
-                {% endif %}
-                {% if instrutor_menor_carga %}
-                <p class="erp-muted mt-4">Menor carga agora: <strong>{{ instrutor_menor_carga.nome }}</strong> com {{ instrutor_menor_carga.total_alunos }} aluno(s). Direcione o próximo aluno para ele.</p>
-                {% endif %}
+                <div class="pv-note"><b>Recepção:</b> aluno novo se cadastra e já sai com a <b>aula experimental agendada</b> com o instrutor que vai acompanhá-lo. O <b>relatório</b> mostra onde cada instrutor está na carga, para ninguém ficar sobrecarregado.</div>
             </aside>
+        </div>
+
+        <div class="pv-admin-extra">
+            <section class="erp-panel" aria-label="Agenda de aulas experimentais">
+                <div class="erp-panel-head"><div><h2>Agenda de aulas experimentais</h2><p class="sub">Próximas aulas da recepção, já com o instrutor responsável por cada aluno novo.</p></div>
+                <button type="button" class="erp-btn erp-btn-sm" onclick="openModal('modalAgendarAula')">+ Agendar Aula</button></div>
+                {% if not agenda_disponivel %}
+                <div class="pv-empty">Agenda ainda não ativada.<br>Crie a tabela <code>aulas_experimentais</code> no Supabase para começar a agendar.</div>
+                {% elif aulas_experimentais %}
+                <div>{% for aula in aulas_experimentais %}
+                    <div class="pv-agenda-row"><div class="pv-agenda-when"><b>{{ aula.hora_aula }}</b><span>{{ aula.data_aula }}</span></div>
+                    <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %} · com {{ aula.nome_instrutor }}</small></div>
+                    <span class="pv-pill warn">{{ aula.status }}</span></div>
+                {% endfor %}</div>
+                {% else %}
+                <div class="pv-empty">Nenhuma aula experimental agendada.<br>Use Agendar Aula quando um aluno novo chegar.</div>
+                {% endif %}
+            </section>
+
+            <section class="erp-panel" aria-label="Carga por instrutor">
+                <div class="erp-panel-head"><div><h2>Carga por instrutor</h2><p class="sub">Alunos por instrutor, para direcionar os novos sem sobrecarregar ninguém.</p></div>
+                <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalRelatorio')">Emitir Relatório</button></div>
+                {% for instrutor in instrutores %}
+                <div class="pv-loadrow"><div class="pv-loadtop"><b>{{ instrutor.nome }}</b><span>{{ instrutor.total_alunos }} aluno(s)</span>
+                {% if instrutor_menor_carga and instrutor.cod_instrutor == instrutor_menor_carga.cod_instrutor %}<span class="pv-pill ok">Menor carga</span>{% endif %}</div>
+                <div class="pv-loadbar"><i style="width:{% widthratio instrutor.total_alunos total_alunos 100 %}%"></i></div></div>
+                {% empty %}<div class="pv-empty">Nenhum instrutor cadastrado.</div>{% endfor %}
+                {% if instrutor_menor_carga %}<div class="pv-reco"><b>Para onde direcionar o próximo aluno:</b> {{ instrutor_menor_carga.nome }}, com {{ instrutor_menor_carga.total_alunos }} aluno(s), é quem tem mais espaço.</div>{% endif %}
+            </section>
         </div>
     </main>
 </div>
 
 <div id="modalAluno" class="erp-modal hidden">
     <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalAluno\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Novo cadastro</p>
         <h2 class="erp-title">Cadastrar Novo Aluno</h2>
         <p class="erp-muted">Preencha os dados do aluno para concluir o cadastro.</p>
@@ -395,6 +262,7 @@
 
 <div id="modalInstrutor" class="erp-modal hidden">
     <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalInstrutor\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Equipe</p>
         <h2 class="erp-title">Cadastrar Instrutor</h2>
         <p class="erp-muted">O instrutor entra na lista de responsáveis pelos alunos. O login dele é vinculado depois, no cadastro de usuário.</p>
@@ -424,6 +292,7 @@
 
 <div id="modalPlanos" class="erp-modal hidden">
     <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalPlanos\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Gestão</p>
         <h2 class="erp-title">Gerenciar Planos</h2>
         <p class="erp-muted">O valor mensal é o que alimenta a cobrança Pix do aluno.</p>
@@ -454,18 +323,20 @@
 
 <div id="modalFaturamento" class="erp-modal hidden">
     <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalFaturamento\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Financeiro</p>
         <h2 class="erp-title">Faturamento</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
             <article class="erp-kpi-card"><p class="valor">R$ {{ faturamento_aprovado|floatformat:2 }}</p><p class="rotulo">Aprovado ({{ qtd_aprovados }} pagamento(s))</p></article>
             <article class="erp-kpi-card"><p class="valor">R$ {{ faturamento_pendente|floatformat:2 }}</p><p class="rotulo">Pendente ({{ qtd_pendentes }} pagamento(s))</p></article>
         </div>
+        <div class="pv-seg" id="fatSeg"><button type="button" class="on" data-fat="">Todos</button><button type="button" data-fat="approved">Aprovados</button><button type="button" data-fat="pending">Pendentes</button></div>
         <div class="erp-table-wrap">
             <table class="erp-table">
                 <thead><tr><th>Aluno (código)</th><th>Valor</th><th>Status</th><th>Data</th></tr></thead>
                 <tbody>
                 {% for pagamento in pagamentos_recentes %}
-                    <tr><td>{{ pagamento.aluno }}</td><td>R$ {{ pagamento.valor }}</td>
+                    <tr data-fat-status="{{ pagamento.status|lower }}"><td>{{ pagamento.aluno }}</td><td>R$ {{ pagamento.valor }}</td>
                     <td><span class="erp-chip {% if pagamento.status == 'approved' %}ativo{% elif pagamento.status == 'pending' %}{% else %}inativo{% endif %}">{{ pagamento.status|upper }}</span></td>
                     <td>{{ pagamento.criado_em|default:"Sem data" }}</td></tr>
                 {% empty %}<tr><td colspan="4" class="erp-muted">Nenhum pagamento registrado.</td></tr>{% endfor %}
@@ -480,6 +351,7 @@
 
 <div id="modalAgendarAula" class="erp-modal hidden">
     <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalAgendarAula\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Recepção</p>
         <h2 class="erp-title">Agendar Aula Experimental</h2>
         <p class="erp-muted">Primeiro contato na recepção: cadastre o visitante e direcione para o instrutor que vai acompanhá-lo.</p>
@@ -526,7 +398,8 @@
 </div>
 
 <div id="modalRelatorio" class="erp-modal hidden">
-    <div class="erp-modal-card">
+    <div class="erp-modal-card pv-wide">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal(\'modalRelatorio\')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Gestão</p>
         <h2 class="erp-title">Emitir Relatório</h2>
         <p class="erp-muted">Métricas reais da academia para acompanhar instrutores, mensalidades e avaliações.</p>
@@ -546,7 +419,11 @@
                 </tbody>
             </table>
         </div>
-        <p class="erp-muted mt-4">Presença: ainda não há registro de presença no sistema, por isso não aparece neste relatório.</p>
+        <h3 class="erp-title" style="margin-top:20px">Mensalidades</h3>
+        <div class="pv-stackbar"><i style="flex:{{ faturamento_aprovado }};background:var(--ok)"></i><i style="flex:{{ faturamento_pendente }};background:var(--warn)"></i></div>
+        <div class="pv-legend"><span><i style="background:var(--ok)"></i>Aprovadas <span>R$ {{ faturamento_aprovado|floatformat:2 }}</span></span><span><i style="background:var(--warn)"></i>Pendentes <span>R$ {{ faturamento_pendente|floatformat:2 }}</span></span></div>
+        <h3 class="erp-title" style="margin-top:20px">Avaliação e presença</h3>
+        <div class="pv-empty" style="margin-top:10px">Presença: ainda não há registro de presença no sistema.<br>As avaliações por instrutor estão na tabela acima.</div>
         <div class="flex justify-end gap-4 mt-4">
             <button type="button" onclick="closeModal('modalRelatorio')" class="erp-btn-ghost">Fechar</button>
             <a href="{% url 'relatorio_csv' %}" class="erp-btn">Exportar CSV</a>
@@ -561,66 +438,6 @@
     <button type="button" onclick="openModal('modalRelatorio')">Relatório</button>
 </nav>
 
-<script>
-                        
-                        document.addEventListener('DOMContentLoaded', function () {
-                            Highcharts.chart('statusChart', {
-                                chart: {
-                                    type:  'column',
-                                    backgroundColor: 'transparent',
-                                    height: '60%'
-                                },
-                                title: { text: null },
-                                tooltip: {
-                                    pointFormat: '{series.name}: <b>{point.percentage:.1f}%</b>'
-                                },
-                                accessibility: {
-                                    point: { valueSuffix: '%' }
-                                },
-                                plotOptions: {
-                                    pie: {
-                                        allowPointSelect: true,
-                                        cursor: 'pointer',
-                                        dataLabels: {
-                                            enabled: true,
-                                            format: '<b>{point.name}</b>: {point.y}'
-                                        }
-                                    }
-                                },
-                                series: [{
-                                    name: 'Alunos',
-                                    colorByPoint: true,
-                                    data: [{
-                                        name: 'Ativos',
-                                        y: {{ total_ativos|default:0 }},
-                                        color: '#10B981' // verde
-                                    }, {
-                                        name: 'Inativos',
-                                        y: {{ total_inativos|default:0 }},
-                                        color: '#EF4444' // vermelho
-                                    }]
-                                }],
-                                credits: { enabled: false }
-                            });
-
-                            const btnMensal = document.getElementById('btnMensal');
-                            const btnAnual = document.getElementById('btnAnual');
-
-                            if (btnMensal) {
-                                btnMensal.addEventListener('click', () => {
-                                    btnMensal.classList.add('bg-indigo-100', 'text-indigo-600');
-                                    btnAnual.classList.remove('bg-indigo-100', 'text-indigo-600');
-                                });
-                            }
-
-                            if (btnAnual) {
-                                btnAnual.addEventListener('click', () => {
-                                    btnAnual.classList.add('bg-indigo-100', 'text-indigo-600');
-                                    btnMensal.classList.remove('bg-indigo-100', 'text-indigo-600');
-                                });
-                            }
-                        });
-                    </script>
 <script>
                         function openModal(id) {
                             document.getElementById(id).classList.remove("hidden");
@@ -714,13 +531,11 @@
         nextStudentPageBtn.disabled = currentStudentPage === totalPages;
     }
 
-    const filterStatusAside = document.getElementById('filter_status');
     const filterInstrutorAside = document.getElementById('filter_instrutor');
-    const searchQueryAside = document.getElementById('search_query');
 
     function applyStudentFilter() {
-    const searchTerm = (searchInputStudents.value || searchQueryAside.value).trim().toLowerCase();
-    const selectedStatus = statusFilterStudents.value || filterStatusAside.value;
+    const searchTerm = searchInputStudents.value.trim().toLowerCase();
+    const selectedStatus = statusFilterStudents.value;
     const selectedInstrutor = filterInstrutorAside.value;
 
     filteredStudents = allStudents.filter(aluno => {
@@ -742,18 +557,14 @@
 
     searchInputStudents.addEventListener('input', applyStudentFilter);
     statusFilterStudents.addEventListener('change', applyStudentFilter);
-    filterStatusAside.addEventListener('change', applyStudentFilter);
     filterInstrutorAside.addEventListener('change', applyStudentFilter);
-    searchQueryAside.addEventListener('input', applyStudentFilter);
 
     const clearStudentFilters = document.getElementById('clearStudentFilters');
 
 clearStudentFilters.addEventListener('click', () => {
     searchInputStudents.value = '';
     statusFilterStudents.value = '';
-    filterStatusAside.value = '';
     filterInstrutorAside.value = '';
-    searchQueryAside.value = '';
     applyStudentFilter();
 });
 
@@ -855,6 +666,12 @@ clearStudentFilters.addEventListener('click', () => {
         renderStudentsTable();
         // Instructors table will be rendered when its tab is clicked
     });
+</script>
+<script>
+document.querySelectorAll('#fatSeg button').forEach(function(b){b.addEventListener('click',function(){
+  document.querySelectorAll('#fatSeg button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
+  document.querySelectorAll('[data-fat-status]').forEach(function(r){r.style.display=(!b.dataset.fat||r.dataset.fatStatus===b.dataset.fat)?'':'none';});
+});});
 </script>
 </body>
 </html>
