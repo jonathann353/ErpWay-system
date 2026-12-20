@@ -25,7 +25,19 @@ API_FLASK_KEY = os.environ.get("API_FLASK_KEY", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    if host.strip()
+]
+CSRF_TRUSTED_ORIGINS = []
+
+# Tunel de desenvolvimento (ngrok): so libera os dominios do tunel quando
+# DJANGO_ALLOW_TUNNEL=1 estiver no ambiente local. Sem a variavel, nada muda
+# e a producao continua fechada apenas nos hosts configurados acima.
+if os.environ.get("DJANGO_ALLOW_TUNNEL", "").strip().lower() in {"1", "true", "yes", "on"}:
+    ALLOWED_HOSTS += [".ngrok-free.app", ".ngrok.app"]
+    CSRF_TRUSTED_ORIGINS += ["https://*.ngrok-free.app", "https://*.ngrok.app"]
 
 # Application definition
 
