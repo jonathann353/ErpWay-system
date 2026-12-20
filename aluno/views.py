@@ -5,6 +5,7 @@ import mercadopago
 import hashlib
 import hmac
 import json
+import csv
 import base64
 import io
 import matplotlib.pyplot as plt
@@ -13,7 +14,7 @@ from django.template.loader import render_to_string
 # from weasyprint import HTML
 from dateutil import parser
 from django.conf import settings
-from datetime import datetime
+from datetime import datetime, timedelta, date
 from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.http import HttpResponseForbidden
@@ -394,7 +395,7 @@ def listar_treinos_do_aluno(request, cod_aluno):
 
     try:
         url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
-        response = api.get(url)
+        response = api.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -470,7 +471,7 @@ def graficos(request):
     url = 'https://api-flask-academia.onrender.com/listar/aluno'
 
     try:
-        response = api.get(url)
+        response = api.get(url, timeout=10)
         response.raise_for_status()
         alunos = response.json()
 
@@ -493,6 +494,7 @@ def graficos(request):
 @login_required_custom
 def dashboard(request):
     alunos = []
+    dados_api = []
     mapa_instrutores = {}
 
     if not so_admin(request):
@@ -500,7 +502,7 @@ def dashboard(request):
 
     # --- Consulta de alunos ---
     try:
-        response = api.get('https://api-flask-academia.onrender.com/listar/aluno')
+        response = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=10)
 
         if response.status_code == 200:
             dados_api = response.json().get('dados', [])
@@ -516,7 +518,7 @@ def dashboard(request):
     # --- Consulta de instrutores ---
     instrutores = []
     try:
-        response_instrutor = api.get('https://api-flask-academia.onrender.com/listar/instrutor')
+        response_instrutor = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=10)
 
         if response_instrutor.status_code == 200:
             dados_instrutor = response_instrutor.json().get('dados', [])
@@ -552,32 +554,218 @@ def dashboard(request):
     total_alunos = len(alunos)
     total_instrutores = len(instrutores)
 
-    # --- Consulta de pagamentos no Supabase ---
+    # --- Pagamentos reais (tabela pagamentos) ---
+    pagamentos_recentes = []
+    faturamento_aprovado = 0
+    faturamento_pendente = 0
+    qtd_aprovados = 0
+    qtd_pendentes = 0
     try:
-        pagamentos = supabase.table("pagamento").select("valor, data_pagamento").execute()
-        dados_pagamentos = pagamentos.data or []
+        resp_pag = supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(50).execute()
+        pagamentos_recentes = resp_pag.data or []
+        for pag in pagamentos_recentes:
+            valor_pag = float(pag.get('valor') or 0)
+            status_pag = str(pag.get('status') or '').lower()
+            if status_pag in ('approved', 'aprovado'):
+                faturamento_aprovado += valor_pag
+                qtd_aprovados += 1
+            elif status_pag in ('pending', 'pendente', 'in_process'):
+                faturamento_pendente += valor_pag
+                qtd_pendentes += 1
+    except Exception:
+        pagamentos_recentes = []
 
-        soma_valores = sum(item.get('valor', 0) for item in dados_pagamentos)
-        ultimo_pagamento = max(dados_pagamentos, key=lambda x: x.get('data_pagamento'), default=None)
-        ultimo_valor_pago = ultimo_pagamento.get('valor', 0) if ultimo_pagamento else 0
+    soma_valores = faturamento_aprovado
+    ultimo_valor_pago = float(pagamentos_recentes[0].get('valor') or 0) if pagamentos_recentes else 0
 
-    except Exception as e:
-        soma_valores = 0
-        ultimo_valor_pago = 0
-        messages.error(request, f"Erro ao consultar pagamentos no Supabase: {str(e)}")
-    
+    # --- Carga de alunos por instrutor ---
+    carga = {}
+    for aluno in alunos:
+        cod = aluno.get('Cod_instrutor')
+        if cod is not None:
+            carga[cod] = carga.get(cod, 0) + 1
+    for instrutor in instrutores:
+        instrutor['total_alunos'] = carga.get(instrutor.get('cod_instrutor'), 0)
+    instrutor_menor_carga = min(instrutores, key=lambda i: i.get('total_alunos', 0), default=None)
+
+    # --- Avaliações por instrutor (relatório) ---
+    avaliacoes_por_instrutor = {}
+    try:
+        resp_aval = supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute()
+        for aval in (resp_aval.data or []):
+            cod = aval.get('cod_instrutor')
+            if cod is not None:
+                avaliacoes_por_instrutor[cod] = avaliacoes_por_instrutor.get(cod, 0) + 1
+    except Exception:
+        avaliacoes_por_instrutor = {}
+    for instrutor in instrutores:
+        instrutor['total_avaliacoes'] = avaliacoes_por_instrutor.get(instrutor.get('cod_instrutor'), 0)
+
+    # --- Agenda de aulas experimentais (tabela nova, pode ainda não existir) ---
+    aulas_experimentais = []
+    agenda_disponivel = True
+    try:
+        resp_agenda = supabase.table("aulas_experimentais").select("*").order("data_aula", desc=False).limit(20).execute()
+        aulas_experimentais = resp_agenda.data or []
+        for aula in aulas_experimentais:
+            aula['nome_instrutor'] = mapa_instrutores.get(aula.get('cod_instrutor'), 'Não atribuído')
+    except Exception:
+        agenda_disponivel = False
+        aulas_experimentais = []
+
     planos = consultar_planos_supabase()
     return render(request, 'aluno/dashboard.html', {
         'alunos': alunos,
         'total_alunos': total_alunos,
         'total_instrutores': total_instrutores,
-        'total_inativos': total_inativos,  # Envia para o template
+        'total_inativos': total_inativos,
+        'total_ativos': total_alunos - total_inativos,
         'instrutores': instrutores,
+        'instrutor_menor_carga': instrutor_menor_carga,
         'soma_valores': soma_valores,
         'ultimo_pagamento': ultimo_valor_pago,
         'planos': planos,
+        'pagamentos_recentes': pagamentos_recentes,
+        'faturamento_aprovado': faturamento_aprovado,
+        'faturamento_pendente': faturamento_pendente,
+        'qtd_aprovados': qtd_aprovados,
+        'qtd_pendentes': qtd_pendentes,
+        'aulas_experimentais': aulas_experimentais,
+        'agenda_disponivel': agenda_disponivel,
     })
     
+def cadastrar_instrutor(request):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return redirect('dashboard')
+    nome = (request.POST.get('nome') or '').strip()
+    if not nome:
+        messages.error(request, 'Informe o nome do instrutor.')
+        return redirect('dashboard')
+    try:
+        supabase.table("instrutor").insert({
+            "nome": nome,
+            "num_confef": request.POST.get('num_confef') or None,
+            "telefone": request.POST.get('telefone') or None,
+            "funcao": request.POST.get('funcao') or None,
+            "email": request.POST.get('email') or None,
+            "status": True,
+        }).execute()
+        messages.success(request, 'Instrutor cadastrado com sucesso!')
+    except Exception as e:
+        messages.error(request, f'Erro ao cadastrar instrutor: {str(e)}')
+    return redirect('dashboard')
+
+def gerenciar_plano(request):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return redirect('dashboard')
+    nome = (request.POST.get('nome') or '').strip()
+    try:
+        valor_mensal = float((request.POST.get('valor_mensal') or '0').replace(',', '.'))
+        matricula = float((request.POST.get('matricula') or '0').replace(',', '.'))
+    except ValueError:
+        messages.error(request, 'Valor do plano inválido.')
+        return redirect('dashboard')
+    if not nome or valor_mensal <= 0:
+        messages.error(request, 'Informe nome e valor mensal do plano.')
+        return redirect('dashboard')
+    dados = {"nome": nome, "valor_mensal": valor_mensal, "matricula": matricula}
+    plano_id = request.POST.get('plano_id')
+    try:
+        if plano_id:
+            supabase.table("planos").update(dados).eq("id", int(plano_id)).execute()
+            messages.success(request, 'Plano atualizado com sucesso!')
+        else:
+            supabase.table("planos").insert(dados).execute()
+            messages.success(request, 'Plano criado com sucesso!')
+    except Exception as e:
+        messages.error(request, f'Erro ao salvar plano: {str(e)}')
+    return redirect('dashboard')
+
+def agendar_aula_experimental(request):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return redirect('dashboard')
+    nome = (request.POST.get('nome') or '').strip()
+    cod_instrutor = request.POST.get('cod_instrutor')
+    data_aula = request.POST.get('data_aula')
+    hora_aula = request.POST.get('hora_aula')
+    if not (nome and cod_instrutor and data_aula and hora_aula):
+        messages.error(request, 'Preencha nome, instrutor, data e horário da aula experimental.')
+        return redirect('dashboard')
+    try:
+        supabase.table("aulas_experimentais").insert({
+            "nome": nome,
+            "email": request.POST.get('email') or None,
+            "telefone": request.POST.get('telefone') or None,
+            "tipo": request.POST.get('tipo') or 'visitante',
+            "cod_plano_interesse": int(request.POST['cod_plano_interesse']) if request.POST.get('cod_plano_interesse') else None,
+            "cod_instrutor": int(cod_instrutor),
+            "data_aula": data_aula,
+            "hora_aula": hora_aula,
+            "objetivo": request.POST.get('objetivo') or None,
+            "observacoes": request.POST.get('observacoes') or None,
+            "status": "agendada",
+        }).execute()
+        messages.success(request, 'Aula experimental agendada com sucesso!')
+    except Exception:
+        messages.error(request, 'Não foi possível agendar: a tabela aulas_experimentais ainda não existe no Supabase. Rode o SQL de criação uma vez e tente de novo.')
+    return redirect('dashboard')
+
+def relatorio_csv(request):
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    alunos = []
+    instrutores = []
+    try:
+        resp = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=10)
+        if resp.status_code == 200:
+            alunos = resp.json().get('dados', [])
+    except requests.exceptions.RequestException:
+        alunos = []
+    try:
+        resp = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=10)
+        if resp.status_code == 200:
+            instrutores = resp.json().get('dados', [])
+    except requests.exceptions.RequestException:
+        instrutores = []
+    mapa = {i.get('cod_instrutor'): i.get('nome') for i in instrutores}
+    carga = {}
+    for aluno in alunos:
+        cod = aluno.get('Cod_instrutor')
+        if cod is not None:
+            carga[cod] = carga.get(cod, 0) + 1
+    pagamentos = []
+    try:
+        pagamentos = supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(500).execute().data or []
+    except Exception:
+        pagamentos = []
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="relatorio-academia.csv"'
+    writer = csv.writer(response, delimiter=';')
+    writer.writerow(['Relatório da academia', date.today().isoformat()])
+    writer.writerow([])
+    writer.writerow(['Instrutor', 'Alunos vinculados'])
+    for instrutor in instrutores:
+        writer.writerow([instrutor.get('nome'), carga.get(instrutor.get('cod_instrutor'), 0)])
+    writer.writerow([])
+    writer.writerow(['Aluno', 'Email', 'Telefone', 'Status', 'Instrutor'])
+    for aluno in alunos:
+        writer.writerow([aluno.get('nome'), aluno.get('email'), aluno.get('telefone'),
+                         'Ativo' if aluno.get('status') else 'Inativo',
+                         mapa.get(aluno.get('Cod_instrutor'), 'Não atribuído')])
+    writer.writerow([])
+    writer.writerow(['Pagamento', 'Aluno (código)', 'Valor', 'Status', 'Criado em'])
+    for pag in pagamentos:
+        writer.writerow([pag.get('mp_payment_id'), pag.get('aluno'), pag.get('valor'),
+                         pag.get('status'), pag.get('criado_em')])
+    return response
+
+
 def buscar_global(request):
 
     if not so_admin(request):
@@ -713,7 +901,7 @@ def dashboard_instrutor(request, cod_instrutor):
     # Primeiro busca os dados dos alunos do instrutor
     try:
         url = f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'
-        response = api.get(url)
+        response = api.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -764,6 +952,11 @@ def dashboard_instrutor(request, cod_instrutor):
             'ultimas_avaliacoes': [],
             'mapa_alunos': {},
             'alunos_ids': [],
+            'avaliacoes_mes': 0,
+            'alunos_ativos': 0,
+            'alunos_inativos': 0,
+            'treinos_semana_labels': [],
+            'treinos_semana_valores': [],
             'error': 'Erro ao se comunicar com a API.',
             'exception': str(e)
         })
@@ -771,7 +964,7 @@ def dashboard_instrutor(request, cod_instrutor):
     # Busca a lista de instrutores para obter o nome
     try:
         url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        resp_instrutor = api.get(url_instrutor)
+        resp_instrutor = api.get(url_instrutor, timeout=10)
         resp_instrutor.raise_for_status()
 
         dados_instrutor = resp_instrutor.json().get('dados', [])
@@ -830,6 +1023,33 @@ def dashboard_instrutor(request, cod_instrutor):
         print(f"Erro ao contar avaliações: {e}")
         avaliacao_count = 0
 
+    # --- Dados reais para os gráficos ---
+    alunos_ativos = sum(1 for a in alunos if a.get('status') == 'Ativo')
+    alunos_inativos = len(alunos) - alunos_ativos
+    hoje = date.today()
+    treinos_semana_labels = []
+    treinos_semana_valores = []
+    treinos_por_dia = {}
+    try:
+        inicio_semana = (hoje - timedelta(days=6)).isoformat()
+        resp_semana = supabase.table('treino').select('data_inicio').eq('cod_instrutor', cod_instrutor).gte('data_inicio', inicio_semana).execute()
+        for treino in (resp_semana.data or []):
+            dia_treino = str(treino.get('data_inicio') or '')[:10]
+            treinos_por_dia[dia_treino] = treinos_por_dia.get(dia_treino, 0) + 1
+    except Exception:
+        treinos_por_dia = {}
+    for i in range(6, -1, -1):
+        dia_ref = hoje - timedelta(days=i)
+        treinos_semana_labels.append(dia_ref.strftime('%d/%m'))
+        treinos_semana_valores.append(treinos_por_dia.get(dia_ref.isoformat(), 0))
+    avaliacoes_mes = 0
+    try:
+        inicio_mes = hoje.replace(day=1).isoformat()
+        resp_mes = supabase.table('avaliacao_fisica').select('id', count='exact').eq('cod_instrutor', cod_instrutor).gte('data_avaliacao', inicio_mes).execute()
+        avaliacoes_mes = resp_mes.count or 0
+    except Exception:
+        avaliacoes_mes = 0
+
     context = {
         'cod_instrutor': cod_instrutor,
         'instrutor_nome': instrutor_nome,
@@ -838,6 +1058,11 @@ def dashboard_instrutor(request, cod_instrutor):
         'year': datetime.now().year,
         'treino_count': treino_count,
         'avaliacao_count': avaliacao_count,
+        'avaliacoes_mes': avaliacoes_mes,
+        'alunos_ativos': alunos_ativos,
+        'alunos_inativos': alunos_inativos,
+        'treinos_semana_labels': treinos_semana_labels,
+        'treinos_semana_valores': treinos_semana_valores,
         'ultimos_treinos': ultimos_treinos,
         'ultimas_avaliacoes': ultimas_avaliacoes,
         'mapa_alunos': mapa_alunos,
@@ -882,7 +1107,7 @@ def salvar_avaliacao(request, cod_instrutor):
             }
 
             url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
-            response = api.post(url, json=avaliacao)
+            response = api.post(url, json=avaliacao, timeout=10)
 
             if response.status_code == 201:
                 messages.success(request, 'Avaliação salva com sucesso!')
@@ -989,7 +1214,7 @@ def adicionar_treino(request):
             "dia_semana": dia_semana
         }
 
-        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload)
+        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload, timeout=10)
 
         # 🔍 DEBUG: veja o que a API retorna
         print("=== RESPOSTA DA API ===")
@@ -1050,7 +1275,7 @@ def adicionar_exercicios_ao_treino(request):
                 "carga": float(ex.get("carga") or 0),
             }
 
-            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload)
+            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload, timeout=10)
             print(">>> ENVIANDO:", payload)
             print(">>> RESPOSTA:", response.status_code, response.text)
 
@@ -1214,6 +1439,8 @@ def criar_pagamento_pix(request, cod_aluno):
     if not pode_agir_como_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
+    quer_json = request.headers.get('X-Requested-With') == 'fetch'
+
     if request.method == 'POST':
         nome = request.POST.get('nome')
         email = request.POST.get('email')
@@ -1223,6 +1450,8 @@ def criar_pagamento_pix(request, cod_aluno):
         cod_plano = aluno_resp.data.get('Cod_plano') if aluno_resp.data else None
 
         if not cod_plano:
+            if quer_json:
+                return JsonResponse({'error': 'Aluno sem plano definido. Fale com a academia.'}, status=400)
             messages.error(request, 'Aluno sem plano definido. Fale com a academia.')
             return redirect('perfil', cod_aluno=cod_aluno)
 
@@ -1230,6 +1459,8 @@ def criar_pagamento_pix(request, cod_aluno):
         valor = plano_resp.data.get('valor_mensal') if plano_resp.data else None
 
         if not valor or float(valor) <= 0:
+            if quer_json:
+                return JsonResponse({'error': 'Valor do plano não definido. Fale com a academia.'}, status=400)
             messages.error(request, 'Valor do plano não definido. Fale com a academia.')
             return redirect('perfil', cod_aluno=cod_aluno)
 
@@ -1244,7 +1475,7 @@ def criar_pagamento_pix(request, cod_aluno):
         "last_name": "",
         "identification": {
             "type": documento_tipo,
-            "number": documento_numero.replace('.', '').replace('-', '').replace('/', '')
+            "number": (documento_numero or '').replace('.', '').replace('-', '').replace('/', '')
         }
     },
         #     "back_urls": {
@@ -1275,7 +1506,14 @@ def criar_pagamento_pix(request, cod_aluno):
                 "qr_code_base64": qr_code_base64,
             }).execute()
 
-            # 🔥 Exibe o QRCode diretamente
+            if quer_json:
+                return JsonResponse({
+                    'qr_code': qr_code,
+                    'qr_code_base64': qr_code_base64,
+                    'status': status,
+                    'valor': valor,
+                })
+
             return render(request, 'pagamento_qrcode.html', {
                 'qr_code': qr_code,
                 'qr_code_base64': qr_code_base64,
@@ -1365,7 +1603,7 @@ def consultar_planos_supabase():
     }
 
     try:
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=10)
         if response.status_code == 200:
             planos = response.json()
             print("✔ Planos retornados do Supabase:")
