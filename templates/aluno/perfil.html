@@ -7,7 +7,7 @@
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220h">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220i">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -74,7 +74,8 @@
                     <h3 class="text-lg font-bold">{{ treino_hoje.tipo_treino }}</h3>
                     <p class="erp-muted text-sm mt-1">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }}</p>
                     {% if treino_hoje.objetivo %}<p class="erp-muted text-sm mt-2">{{ treino_hoje.objetivo }}</p>{% endif %}
-                    <p class="erp-muted text-sm mt-3">{{ treino_hoje.exercicios|length }} exercício(s) · toque para abrir e marcar como feito</p>
+                    <p class="erp-muted text-sm mt-3">{{ treino_hoje.exercicios|length }} exercício(s) · toque para abrir, ver o GIF do movimento e marcar como feito</p>
+                    <span class="pv-ex-preview">{% for ex in treino_hoje.exercicios|slice:":3" %}<span>{{ ex.nome_exercicio }}</span>{% endfor %}{% if treino_hoje.exercicios|length > 3 %}<span>+{{ treino_hoje.exercicios|length|add:"-3" }} mais</span>{% endif %}</span>
                 </button>
                 {% else %}
                 <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
@@ -225,7 +226,7 @@
             <button type="button" class="pv-treino-row" onclick="closeModal('modalTreinos'); openModal('modalTreino-{{ treino.cod_treino }}')">
                 <span class="pv-avatar">T</span>
                 <span class="grow"><b>{{ treino.tipo_treino }}</b>
-                <small>{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }} · {{ treino.exercicios|length }} exercício(s)</small></span>
+                <small>{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }} · {{ treino.exercicios|length }} exercício(s){% if treino.objetivo %} · {{ treino.objetivo }}{% endif %}</small></span>
                 {% if treino_hoje and treino.cod_treino == treino_hoje.cod_treino and treino_hoje_eh_hoje %}<span class="pv-pill ok">Hoje</span>{% endif %}
             </button>
             {% endfor %}
@@ -246,21 +247,33 @@
         <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
         {% if treino.objetivo %}<p class="erp-muted text-sm mt-2">{{ treino.objetivo }}</p>{% endif %}
         {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
+        <div class="pv-progresso" data-progresso-treino>
+            <div class="pv-progresso-topo"><span>Progresso do treino</span><b data-progresso-texto></b></div>
+            <div class="pv-progresso-barra"><span data-progresso-fill></span></div>
+            <p class="pv-progresso-dica">Use o GIF de cada exercício como referência do movimento correto.</p>
+        </div>
         <h4 class="erp-eyebrow mt-5 mb-2">Exercícios</h4>
         <div class="pv-scroll">
         <ul class="space-y-2">
             {% for ex in treino.exercicios %}
-            <li class="pv-ex">
-                <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" alt="GIF de {{ ex.nome_exercicio }}" loading="lazy">
+            <li class="pv-ex{% if ex.concluido %} feito{% endif %}" data-exercicio>
+                <span class="pv-gif-box">
+                    <span class="pv-gif-placeholder" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>
+                    <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="lazy">
+                </span>
                 <span class="grow">
                     <b>{{ ex.nome_exercicio }}</b>
-                    <small>{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg{% if ex.observacao %} • {{ ex.observacao }}{% endif %}</small></span>
+                    <span class="pv-ex-chips">
+                        <span>{{ ex.serie }} séries</span><span>{{ ex.repeticoes }} repetições</span>{% if ex.carga %}<span>{{ ex.carga }} kg</span>{% endif %}
+                    </span>
+                    {% if ex.observacao %}<small class="pv-ex-obs">{{ ex.observacao }}</small>{% endif %}
+                    <small class="pv-ex-instrucao hidden" data-gif-instrucao></small></span>
                 {% if ex.concluido %}
                 <span class="pv-check done" aria-label="Exercício concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
                 {% else %}
                 <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
                     {% csrf_token %}
-                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído" title="Marcar como feito"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
                 </form>
                 {% endif %}
             </li>
@@ -680,28 +693,57 @@
 </script>
 
 <script>
-  // GIF do catálogo próprio Way, casado pelo nome do exercício.
+  // GIF do catálogo próprio Way, casado pelo nome do exercício
+  // (exato, sem sufixo de equipamento ou por palavras principais).
   (function () {
-    var imgs = document.querySelectorAll('[data-gif-exercicio]');
-    if (!imgs.length) return;
     var BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/';
     function norm(t) {
       return String(t || '').toLowerCase().normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ')
         .replace(/\s+/g, ' ').trim();
     }
-    fetch(BASE + 'catalogo.json')
-      .then(function (r) { if (!r.ok) throw new Error('catalogo'); return r.json(); })
-      .then(function (catalogo) {
-        if (!Array.isArray(catalogo)) return;
-        var mapa = {};
-        catalogo.forEach(function (ex) { if (ex.nome && ex.gif) mapa[norm(ex.nome)] = ex.gif; });
-        imgs.forEach(function (img) {
-          var gif = mapa[norm(img.getAttribute('data-gif-exercicio'))];
-          if (gif) { img.src = BASE + gif; img.classList.remove('hidden'); }
-        });
-      })
-      .catch(function () { /* sem catálogo, exercício segue só com texto */ });
+    var imgs = document.querySelectorAll('[data-gif-exercicio]');
+    if (imgs.length) {
+      fetch(BASE + 'catalogo.json')
+        .then(function (r) { if (!r.ok) throw new Error('catalogo'); return r.json(); })
+        .then(function (catalogo) {
+          if (!Array.isArray(catalogo)) return;
+          var itens = catalogo.filter(function (ex) { return ex.nome && ex.gif; })
+            .map(function (ex) { return { nome: norm(ex.nome), gif: ex.gif, instrucoes: ex.instrucoes || '' }; });
+          imgs.forEach(function (img) {
+            var alvo = norm(img.getAttribute('data-gif-exercicio'));
+            var achado = itens.filter(function (i) { return i.nome === alvo; })[0]
+              || itens.filter(function (i) { return i.nome.indexOf(alvo + ' ') === 0 || alvo.indexOf(i.nome + ' ') === 0; })[0]
+              || itens.filter(function (i) {
+                   var palavras = alvo.split(' ').filter(function (w) { return w.length > 2; });
+                   return palavras.length && palavras.every(function (w) { return i.nome.split(' ').indexOf(w) >= 0; });
+                 })[0];
+            if (!achado) return; /* fica o placeholder honesto */
+            img.onload = function () {
+              img.classList.remove('hidden');
+              var box = img.closest('.pv-gif-box');
+              var ph = box && box.querySelector('.pv-gif-placeholder');
+              if (ph) ph.classList.add('hidden');
+            };
+            img.src = BASE + achado.gif;
+            if (achado.instrucoes) {
+              var li = img.closest('[data-exercicio]');
+              var nota = li && li.querySelector('[data-gif-instrucao]');
+              if (nota) { nota.textContent = achado.instrucoes; nota.classList.remove('hidden'); }
+            }
+          });
+        })
+        .catch(function () { /* sem catálogo, fica o placeholder */ });
+    }
+    // Progresso de feitos por modal de treino.
+    document.querySelectorAll('[data-progresso-treino]').forEach(function (box) {
+      var modal = box.closest('.erp-modal');
+      var total = modal.querySelectorAll('[data-exercicio]').length;
+      var feitos = modal.querySelectorAll('[data-exercicio].feito').length;
+      var pct = total ? Math.round(feitos * 100 / total) : 0;
+      box.querySelector('[data-progresso-texto]').textContent = feitos + ' de ' + total + ' feitos (' + pct + '%)';
+      box.querySelector('[data-progresso-fill]').style.width = pct + '%';
+    });
   })();
 </script>
 

@@ -482,3 +482,35 @@ body.way-preview .erp-table-wrap.pv-scroll{overflow-y:auto;overflow-x:hidden;max
   #modalRelatorio .pv-stackbar{clear:both}
   #modalRelatorio .pv-legend{display:flex;flex-wrap:wrap;gap:8px 16px}
 }
+
+/* Aluno: treino do dia e modais de exercícios com GIF do movimento */
+.pv-ex-preview{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.pv-ex-preview span{font-size:12px;font-weight:700;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--bg2)}
+.pv-progresso{margin-top:18px;border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--card2)}
+.pv-progresso-topo{display:flex;justify-content:space-between;gap:12px;font-size:13px;font-weight:800;color:var(--mut)}
+.pv-progresso-topo b{color:var(--y)}
+.pv-progresso-barra{height:8px;border-radius:999px;background:var(--bg);overflow:hidden;margin-top:10px}
+.pv-progresso-barra span{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--y),#b89400);transition:width .3s ease}
+.pv-progresso-dica{margin:10px 0 0;font-size:12.5px;color:var(--mut);font-weight:600}
+body.way-preview .pv-ex{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--card2);margin-bottom:12px}
+body.way-preview .pv-ex.feito{border-color:rgba(255,208,0,.45)}
+body.way-preview .pv-ex.feito b{color:var(--y)}
+.pv-gif-box{position:relative;width:112px;height:112px;border-radius:14px;overflow:hidden;background:radial-gradient(120px 90px at 50% 0%,rgba(255,208,0,.14),transparent 70%),var(--bg);border:1px solid var(--line);flex:none}
+.pv-gif-box .pv-gif{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+.pv-gif-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--y);text-align:center;padding:8px}
+.pv-gif-placeholder i{font-size:26px}
+.pv-gif-placeholder small{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.pv-gif-placeholder.hidden{display:none}
+.pv-ex-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pv-ex-chips span{font-size:12px;font-weight:800;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.pv-ex-obs,.pv-ex-instrucao{display:block;margin-top:8px;color:var(--mut);font-weight:600;line-height:1.45}
+.pv-ex-instrucao{color:#d8d2b8}
+body.way-preview .pv-ex .pv-check{width:46px;height:46px;border-radius:14px}
+@media(max-width:680px){
+  body.way-preview .pv-ex{grid-template-columns:88px minmax(0,1fr);gap:12px;padding:12px}
+  .pv-gif-box{width:88px;height:88px}
+  body.way-preview .pv-ex form,body.way-preview .pv-ex .pv-check.done{grid-column:2;justify-self:start}
+  body.way-preview .pv-ex .pv-check{width:auto;height:40px;padding:0 16px}
+  body.way-preview .pv-ex .pv-check::after{content:"Marcar feito";font-weight:800;font-size:13px;margin-left:8px}
+  body.way-preview .pv-ex .pv-check.done::after{content:"Feito"}
+}
