@@ -393,3 +393,24 @@ body.way-preview .erp-modal-card .erp-kpi-card{background:var(--card)}
 .pv-cat{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:7px;color:var(--ink);cursor:pointer;font:inherit}
 .pv-cat img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--bg)}
 .pv-cat:hover{border-color:var(--y)}
+
+/* ===== Cards lado a lado com altura padrão + paginação (instrutor/aluno) ===== */
+.pv-grid2.pv-equal{align-items:stretch}
+.pv-grid2.pv-equal>.erp-panel,.pv-grid2.pv-equal>div{display:flex;flex-direction:column;min-width:0}
+.pv-grid2.pv-equal>div>.erp-panel{flex:1;display:flex;flex-direction:column;margin-bottom:0}
+.pv-card-equal{display:flex;flex-direction:column;height:100%}
+.pv-card-body{flex:1;min-height:0}
+.pv-aluno{padding:13px 4px;border-top:1px solid var(--line)}
+.pv-aluno:first-child{border-top:0;padding-top:2px}
+.pv-aluno-top{display:flex;gap:13px;align-items:center;min-width:0}
+.pv-aluno-top .grow{flex:1;min-width:0}
+.pv-aluno-top b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-aluno-top small{color:var(--mut);font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-actions{display:flex;gap:8px;margin-top:11px}
+.pv-actions .erp-btn{flex:1 1 0;min-width:0;padding:8px 6px;white-space:nowrap;justify-content:center;text-align:center}
+.pv-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.pv-pager .erp-btn{min-width:92px}
+.pv-pager .erp-btn:disabled{opacity:.4;cursor:default}
+.pv-pager-info{color:var(--mut);font-size:13px;font-weight:700;text-align:center}
+.pv-treino-lista{display:flex;flex-direction:column;gap:14px}
+.pv-treino-item{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card2)}

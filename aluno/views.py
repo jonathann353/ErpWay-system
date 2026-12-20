@@ -8,6 +8,8 @@ import json
 import csv
 import base64
 import io
+import matplotlib
+matplotlib.use('Agg')  # sem GUI: o servidor roda fora da thread principal
 import matplotlib.pyplot as plt
 from django.http import HttpResponse
 from django.template.loader import render_to_string
@@ -1292,73 +1294,165 @@ def adicionar_exercicios_ao_treino(request):
     except Exception as e:
         return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
 
-def gerar_relatorio_pdf(request, cod_aluno):
+def _grafico_imc_png(avaliacoes):
+    """PNG (bytes) da evolução do IMC, ou None sem dados suficientes."""
+    pontos = []
+    for a in avaliacoes or []:
+        if a.get("imc") in (None, ""):
+            continue
+        rotulo = str(a.get("data_avaliacao") or "")
+        try:
+            rotulo = datetime.strptime(rotulo[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+        except (ValueError, TypeError):
+            pass
+        try:
+            pontos.append((rotulo, float(a["imc"])))
+        except (ValueError, TypeError):
+            continue
+    if not pontos:
+        return None
+    fig = plt.figure(figsize=(6, 3))
+    try:
+        plt.plot([p[0] for p in pontos], [p[1] for p in pontos],
+                 marker='o', linestyle='-', color='#b8860b')
+        plt.title("Evolução do IMC")
+        plt.xlabel("Data")
+        plt.ylabel("IMC")
+        plt.grid(True)
+        plt.tight_layout()
+        buf = io.BytesIO()
+        plt.savefig(buf, format="png", dpi=130)
+        return buf.getvalue()
+    finally:
+        plt.close(fig)
 
+
+def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
+    """Monta o PDF do relatório em memória com ReportLab."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate,
+                                    Spacer, Table, TableStyle)
+
+    def txt(valor):
+        return str(valor) if valor not in (None, "") else "-"
+
+    estilos = getSampleStyleSheet()
+    titulo = ParagraphStyle('titulo', parent=estilos['Title'], fontSize=18,
+                            textColor=colors.HexColor('#111114'), spaceAfter=14)
+    secao = ParagraphStyle('secao', parent=estilos['Heading2'], fontSize=13,
+                           textColor=colors.HexColor('#111114'),
+                           spaceBefore=16, spaceAfter=8)
+    subsecao = ParagraphStyle('subsecao', parent=estilos['Heading3'], fontSize=11,
+                              spaceBefore=12, spaceAfter=6)
+    corpo = estilos['BodyText']
+
+    def tabela(cabecalho, linhas):
+        dados = [cabecalho] + linhas
+        tab = Table(dados, repeatRows=1, hAlign='LEFT')
+        tab.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#111114')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#ffd000')),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cccccc')),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1),
+             [colors.white, colors.HexColor('#f5f5f5')]),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        return tab
+
+    nome = txt(aluno_data.get("nome"))
+    if aluno_data.get("sobrenome"):
+        nome = f"{nome} {aluno_data['sobrenome']}"
+    story = [
+        Paragraph("Relatório Completo do Aluno", titulo),
+        Paragraph("Dados do Aluno", secao),
+        Paragraph(f"<b>Nome:</b> {nome}", corpo),
+        Paragraph(f"<b>Email:</b> {txt(aluno_data.get('email'))}", corpo),
+        Paragraph(f"<b>Telefone:</b> {txt(aluno_data.get('telefone'))}", corpo),
+        Paragraph("Avaliações Físicas", secao),
+    ]
+    if avaliacoes:
+        story.append(tabela(
+            ["Data", "Peso (kg)", "Altura (m)", "IMC", "Observações"],
+            [[txt(a.get("data_avaliacao")), txt(a.get("peso")),
+              txt(a.get("altura")), txt(a.get("imc")),
+              txt(a.get("observacoes"))] for a in avaliacoes]))
+        if grafico_png:
+            story.append(Spacer(1, 10))
+            story.append(Paragraph("<b>Evolução do IMC ao longo do tempo:</b>", corpo))
+            story.append(Image(io.BytesIO(grafico_png), width=15 * cm, height=7.5 * cm))
+    else:
+        story.append(Paragraph("Sem avaliações registradas.", corpo))
+
+    story.append(Paragraph("Treinos", secao))
+    if treinos:
+        for treino in treinos:
+            story.append(Paragraph(
+                f"{txt(treino.get('tipo_treino'))} - {txt(treino.get('data_inicio'))}",
+                subsecao))
+            story.append(Paragraph(
+                f"<b>Objetivo:</b> {txt(treino.get('objetivo'))}<br/>"
+                f"<b>Observações:</b> {txt(treino.get('observacoes'))}", corpo))
+            story.append(Spacer(1, 6))
+            exercicios = treino.get("exercicios") or []
+            if exercicios:
+                story.append(tabela(
+                    ["Exercício", "Séries", "Repetições", "Intervalo"],
+                    [[txt(e.get("exercicio") or e.get("nome_exercicio")),
+                      txt(e.get("serie")), txt(e.get("repeticao") or e.get("repeticoes")),
+                      txt(e.get("intervalo"))] for e in exercicios]))
+            else:
+                story.append(Paragraph("Sem exercícios cadastrados.", corpo))
+    else:
+        story.append(Paragraph("Sem treinos cadastrados.", corpo))
+
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4, title=f"Relatório do aluno {nome}",
+                      leftMargin=1.6 * cm, rightMargin=1.6 * cm,
+                      topMargin=1.6 * cm, bottomMargin=1.6 * cm).build(story)
+    return buf.getvalue()
+
+
+def gerar_relatorio_pdf(request, cod_aluno):
     if not pode_ver_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
     try:
-        cod_instrutor = request.GET.get("cod_instrutor")
-        if not cod_instrutor:
-            return HttpResponse("Código do instrutor é obrigatório.", status=400)
+        # Aluno direto do banco; o escopo já foi conferido em pode_ver_aluno
+        # (instrutor só aluno dele, aluno só ele mesmo).
+        aluno_resp = supabase.table("aluno").select("*").eq("cod_aluno", cod_aluno).execute()
+        if not aluno_resp.data:
+            return HttpResponse("Aluno não encontrado.", status=404)
+        aluno_data = aluno_resp.data[0]
 
-        # Buscar todos os alunos do instrutor
-        resp = api.get(f"{BASE_URL}/alunos/do/instrutor/{cod_instrutor}")
-        resp.raise_for_status()
-        alunos = resp.json().get("alunos", [])
-        aluno_data = next((a for a in alunos if a["cod_aluno"] == cod_aluno), None)
-        if not aluno_data:
-            return HttpResponse("Aluno não encontrado", status=404)
-
-        # Treinos
         treinos_resp = supabase.table("treino").select("*").eq("cod_aluno", cod_aluno).execute()
         treinos = treinos_resp.data or []
-
         for treino in treinos:
             exercicios_resp = supabase.table("exercicio").select("*").eq("cod_treino", treino["cod_treino"]).execute()
             treino["exercicios"] = exercicios_resp.data or []
 
-        # Avaliações físicas
         avaliacoes_resp = supabase.table("avaliacao_fisica").select("*").eq("cod_aluno", cod_aluno).execute()
         avaliacoes = avaliacoes_resp.data or []
 
-        # Criar gráfico em memória (base64)
-        grafico_imc = None
-        if avaliacoes:
-            datas = [datetime.strptime(a["data_avaliacao"], "%Y-%m-%d").strftime("%b/%Y") for a in avaliacoes if a.get("imc")]
-            imcs = [a["imc"] for a in avaliacoes if a.get("imc")]
-            if datas and imcs:
-                plt.figure(figsize=(6, 3))
-                plt.plot(datas, imcs, marker='o', linestyle='-', color='blue')
-                plt.title("Evolução do IMC")
-                plt.xlabel("Data")
-                plt.ylabel("IMC")
-                plt.grid(True)
-                plt.tight_layout()
-
-                buf = io.BytesIO()
-                plt.savefig(buf, format="png")
-                plt.close()
-                buf.seek(0)
-                img_base64 = base64.b64encode(buf.read()).decode("utf-8")
-                grafico_imc = f"data:image/png;base64,{img_base64}"
-
-        # Renderiza HTML
-        html_string = render_to_string("instrutor/relatorio_pdf.html", {
-            "aluno": aluno_data,
-            "treinos": treinos,
-            "avaliacoes": avaliacoes,
-            "grafico_imc": grafico_imc,
-        })
-
-        # # Gera PDF com WeasyPrint (tudo em memória)
-        # pdf_file = HTML(string=html_string).write_pdf()
-        # response = HttpResponse(pdf_file, content_type='application/pdf')
-        # response['Content-Disposition'] = f'inline; filename="relatorio_aluno_{cod_aluno}.pdf"'
+        pdf_bytes = _pdf_relatorio_aluno(
+            aluno_data, treinos, avaliacoes, _grafico_imc_png(avaliacoes))
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'inline; filename="relatorio_aluno_{cod_aluno}.pdf"'
         return response
+    except Exception:
+        logger.exception("Erro ao gerar relatório PDF do aluno %s", cod_aluno)
+        return HttpResponse(
+            "Não foi possível gerar o relatório agora. Tente novamente em instantes.",
+            status=500)
 
-    except Exception as e:
-        return HttpResponse(f"Erro: {e}", status=500)
 ###########
 
 def register_view(request):

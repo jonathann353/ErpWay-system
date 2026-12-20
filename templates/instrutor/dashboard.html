@@ -20,7 +20,7 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220c">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220d">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
@@ -90,56 +90,54 @@
       {% else %}<div class="pv-empty">Nenhuma avaliação registrada ainda.<br>Use o botão Avaliação em um aluno seu para começar.</div>{% endif %}
     </section>
 
-<div class="pv-grid2">
+<div class="pv-grid2 pv-equal">
 <!-- ===== Seus Alunos ===== -->
-      <section class="erp-panel" id="alunos">
+      <section class="erp-panel pv-card-equal" id="alunos">
         <div class="erp-panel-head"><div><h2>Meus alunos</h2><p class="sub">Só quem está vinculado a você. Ações abrem modal aqui.</p></div>
-          <button type="button" id="openAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button></div>
-        <div class="erp-table-wrap">
-          <table class="erp-table">
-            <thead>
-              <tr><th>Aluno</th><th>Status</th><th>Último Treino</th><th>Ações</th><th>Relatório</th></tr>
-            </thead>
-            <tbody>
-              {% for aluno in alunos|slice:":5" %}
-              <tr>
-                <td>
-                  <div class="flex items-center gap-3">
-                    {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar c{{ forloop.counter }}">{{ aluno.nome|first|upper }}</span>{% endif %}
-                    <div>
-                      <div class="font-semibold">{{ aluno.nome }}</div>
-                      <div class="erp-muted text-sm">{{ aluno.email }}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <span class="erp-chip {% if aluno.status == 'Ativo' %}bg-emerald-500/15 text-emerald-300{% elif aluno.status == 'Inativo' %}bg-red-500/15 text-red-300{% else %}bg-amber-500/15 text-amber-300{% endif %}">{{ aluno.status }}</span>
-                </td>
-                <td class="erp-muted">{{ aluno.ultimo_treino|default:"Nenhum" }}</td>
-                <td>
-                  <button onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
-                  <button onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
-                  <button onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
-                </td>
-                <td>
-                  <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" class="erp-btn erp-btn-sm">PDF</a>
-                </td>
-              </tr>
-              {% empty %}
-              <tr><td colspan="5" class="erp-muted">Nenhum aluno vinculado ainda.</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          {% if alunos|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-ver-todos="meusAlunosBox">Ver todos</button>{% endif %}</div>
+        <div class="pv-card-body" id="meusAlunosBox" data-paginate data-per-page="3">
+          {% for aluno in alunos %}
+          <div class="pv-aluno" data-page-item>
+            <div class="pv-aluno-top">
+              {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar">{{ aluno.nome|first|upper }}</span>{% endif %}
+              <div class="grow">
+                <b>{{ aluno.nome }}</b>
+                <small>{{ aluno.email }}{% if aluno.ultimo_treino %} · último treino {{ aluno.ultimo_treino }}{% endif %}</small>
+              </div>
+              <span class="erp-chip {% if aluno.status == 'Ativo' %}ativo{% elif aluno.status == 'Inativo' %}inativo{% endif %}">{{ aluno.status }}</span>
+            </div>
+            <div class="pv-actions">
+              <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
+              <button type="button" onclick="editarAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.cpf|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.ultimo_treino|default:'Nenhum'|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
+              <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
+              <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
+            </div>
+          </div>
+          {% empty %}
+          <div class="pv-empty">Nenhum aluno vinculado ainda.</div>
+          {% endfor %}
+          <div class="pv-pager" data-pager>
+            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
+            <span class="pv-pager-info" data-info></span>
+            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
+          </div>
         </div>
       </section>
 
-      <section class="erp-panel">
+      <section class="erp-panel pv-card-equal">
         <div class="erp-panel-head"><div><h2>Montar treino</h2><p class="sub">Seus treinos mais recentes.</p></div></div>
+        <div class="pv-card-body" id="montarTreinoBox" data-paginate data-per-page="3">
         {% if ultimos_treinos %}
         <div class="pv-rows">{% for treino in ultimos_treinos %}
-          <div class="pv-row"><div class="pv-avatar">T</div><div class="grow"><b>{{ treino.tipo_treino }}</b><small>Aluno {{ treino.cod_aluno }} · início {{ treino.data_inicio }}</small></div></div>
+          <div class="pv-row" data-page-item><div class="pv-avatar">T</div><div class="grow"><b>{{ treino.tipo_treino }}</b><small>Aluno {{ treino.cod_aluno }} · início {{ treino.data_inicio }}</small></div></div>
         {% endfor %}</div>
+        <div class="pv-pager" data-pager>
+          <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
+          <span class="pv-pager-info" data-info></span>
+          <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
+        </div>
         {% else %}<div class="pv-empty">Nenhum treino criado ainda.</div>{% endif %}
+        </div>
         <div class="pv-mfoot">
           <button type="button" class="erp-btn erp-btn-ghost" onclick="openModal('treinoModal')">Novo treino</button>
           <button type="button" class="erp-btn" onclick="openModal('treinoModal')">+ Adicionar exercício</button>
@@ -548,8 +546,10 @@
           </td>
           <td class="text-sm erp-muted">${esc(aluno.ultimo_treino)}</td>
           <td class="text-sm font-medium">
-            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="verAlunoPorIndice(${i})">Ver</button>
-            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="editarAlunoPorIndice(${i})">Editar</button>
+            <div class="pv-actions" style="margin-top:0;min-width:190px">
+              <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="verAlunoPorIndice(${i})">Ver</button>
+              <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="editarAlunoPorIndice(${i})">Editar</button>
+            </div>
           </td>
         `;
                   tableBody.appendChild(linha);
@@ -594,7 +594,7 @@
               }
             });
 
-            openModalBtn.addEventListener('click', (e) => {
+            if (openModalBtn) openModalBtn.addEventListener('click', (e) => {
               e.preventDefault();
               paginaAtual = 1;
               alunosFiltrados = alunos.slice().sort((a, b) => a.nome.localeCompare(b.nome));
@@ -1141,5 +1141,37 @@
       busca.addEventListener('input', () => renderCatalogo(busca.value));
     })();
   </script>
+
+<script>
+  // Paginação padrão dos cards (Meus alunos, Montar treino): 3 por página,
+  // com Anterior/Próxima e Ver todos/Mostrar menos na mesma página.
+  document.querySelectorAll('[data-paginate]').forEach(function (box) {
+    var per = parseInt(box.getAttribute('data-per-page') || '3', 10);
+    var items = Array.prototype.slice.call(box.querySelectorAll('[data-page-item]')).filter(function (it) { return it.closest('[data-paginate]') === box; });
+    var pager = box.querySelector(':scope > [data-pager]') || box.querySelector('[data-pager]');
+    if (!pager || items.length <= per) {
+      if (pager) pager.style.display = 'none';
+      return;
+    }
+    var prev = pager.querySelector('[data-prev]');
+    var next = pager.querySelector('[data-next]');
+    var info = pager.querySelector('[data-info]');
+    var toggle = document.querySelector('[data-ver-todos="' + box.id + '"]');
+    var page = 1, all = false, pages = Math.ceil(items.length / per);
+    function render() {
+      items.forEach(function (it, idx) {
+        it.style.display = (all || (idx >= (page - 1) * per && idx < page * per)) ? '' : 'none';
+      });
+      info.textContent = all ? ('Mostrando todos (' + items.length + ')') : ('Página ' + page + ' de ' + pages);
+      prev.disabled = all || page <= 1;
+      next.disabled = all || page >= pages;
+      if (toggle) toggle.textContent = all ? 'Mostrar menos' : 'Ver todos';
+    }
+    prev.addEventListener('click', function () { if (page > 1) { page--; render(); } });
+    next.addEventListener('click', function () { if (page < pages) { page++; render(); } });
+    if (toggle) toggle.addEventListener('click', function () { all = !all; render(); });
+    render();
+  });
+</script>
 </body>
 </html>

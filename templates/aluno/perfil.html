@@ -7,7 +7,7 @@
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220c">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220d">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -57,21 +57,23 @@
             <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor %}<em>R$</em> {{ valor }}{% else %}—{% endif %}</p><p>{% if status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
         </section>
 
-        <div class="pv-grid2">
-            <section class="erp-panel" id="treinos">
+        <div class="pv-grid2 pv-equal">
+            <section class="erp-panel pv-card-equal" id="treinos">
                 <div class="erp-panel-head"><div><h2>Seu treino</h2><p class="sub">Toque no botão para marcar o exercício como feito.</p></div>
-                    <button onclick="document.getElementById('modalTreinos').classList.remove('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button></div>
+                    {% if treinos|length > 1 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-ver-todos="seuTreinoBox">Ver todos</button>{% endif %}</div>
+                <div class="pv-card-body" id="seuTreinoBox" data-paginate data-per-page="1">
                 {% if treinos %}
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {% for treino in treinos|slice:":5" %}
-                    <article class="erp-panel">
+                <div class="pv-treino-lista">
+                    {% for treino in treinos %}
+                    <article class="pv-treino-item" data-page-item>
                         <h3 class="text-lg font-bold">{{ treino.tipo_treino }}</h3>
                         <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
                         {% if treino.observacoes %}<p class="erp-muted text-sm mt-2">{{ treino.observacoes }}</p>{% endif %}
                         <h4 class="erp-eyebrow mt-4 mb-2">Exercícios</h4>
+                        <div data-paginate data-per-page="4">
                         <ul class="space-y-2">
                             {% for ex in treino.exercicios %}
-                            <li class="pv-ex">
+                            <li class="pv-ex" data-page-item>
                                 <span class="grow">
                                     <b>{{ ex.nome_exercicio }}</b>
                                     <small>{{ ex.serie }} séries • {{ ex.repeticoes }} repetições • {{ ex.carga }}kg</small></span>
@@ -84,16 +86,30 @@
                                 </form>
                                 {% endif %}
                             </li>
+                            {% empty %}
+                            <li class="erp-muted text-sm">Sem exercícios neste treino.</li>
                             {% endfor %}
                         </ul>
+                        <div class="pv-pager" data-pager>
+                            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
+                            <span class="pv-pager-info" data-info></span>
+                            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
+                        </div>
+                        </div>
                     </article>
                     {% endfor %}
+                </div>
+                <div class="pv-pager" data-pager>
+                    <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-prev>Anterior</button>
+                    <span class="pv-pager-info" data-info></span>
+                    <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-next>Próxima</button>
                 </div>
                 {% else %}
                 <p class="erp-muted">Nenhum treino cadastrado para este aluno.</p>
                 {% endif %}
+                </div>
             </section>
-            <div><section class="erp-panel erp-mensalidade" id="pagamentos">
+            <div><section class="erp-panel erp-mensalidade pv-card-equal" id="pagamentos">
                 <div class="erp-panel-head"><div><h2>Faturamento</h2><p class="sub">Mensalidade do seu plano.</p></div>
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
                 <div class="pv-pixval">{% if valor %}<em>R$</em> {{ valor }}{% else %}—{% endif %}</div>
@@ -636,5 +652,37 @@
     });
 </script>
 
+
+<script>
+  // Paginação padrão dos cards (treinos e exercícios): Anterior/Próxima
+  // e Ver todos/Mostrar menos na mesma página.
+  document.querySelectorAll('[data-paginate]').forEach(function (box) {
+    var per = parseInt(box.getAttribute('data-per-page') || '3', 10);
+    var items = Array.prototype.slice.call(box.querySelectorAll('[data-page-item]')).filter(function (it) { return it.closest('[data-paginate]') === box; });
+    var pager = box.querySelector(':scope > [data-pager]') || box.querySelector('[data-pager]');
+    if (!pager || items.length <= per) {
+      if (pager) pager.style.display = 'none';
+      return;
+    }
+    var prev = pager.querySelector('[data-prev]');
+    var next = pager.querySelector('[data-next]');
+    var info = pager.querySelector('[data-info]');
+    var toggle = box.id ? document.querySelector('[data-ver-todos="' + box.id + '"]') : null;
+    var page = 1, all = false, pages = Math.ceil(items.length / per);
+    function render() {
+      items.forEach(function (it, idx) {
+        it.style.display = (all || (idx >= (page - 1) * per && idx < page * per)) ? '' : 'none';
+      });
+      info.textContent = all ? ('Mostrando todos (' + items.length + ')') : ('Página ' + page + ' de ' + pages);
+      prev.disabled = all || page <= 1;
+      next.disabled = all || page >= pages;
+      if (toggle) toggle.textContent = all ? 'Mostrar menos' : 'Ver todos';
+    }
+    prev.addEventListener('click', function () { if (page > 1) { page--; render(); } });
+    next.addEventListener('click', function () { if (page < pages) { page++; render(); } });
+    if (toggle) toggle.addEventListener('click', function () { all = !all; render(); });
+    render();
+  });
+</script>
 </body>
 </html>
