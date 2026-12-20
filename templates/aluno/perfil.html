@@ -262,9 +262,9 @@
                     <img class="pv-gif hidden" data-gif-exercicio="{{ ex.nome_exercicio }}" data-gif-url="{{ ex.gif_url|default:'' }}" alt="GIF do movimento: {{ ex.nome_exercicio }}" loading="eager">
                 </span>
                 <span class="grow">
-                    <b>{{ ex.nome_exercicio }}</b>
+                    <b>{{ ex.nome_exercicio|default:"Exercício" }}</b>
                     <span class="pv-ex-chips">
-                        <span>{{ ex.serie }} séries</span><span>{{ ex.repeticoes }} repetições</span>{% if ex.carga %}<span>{{ ex.carga }} kg</span>{% endif %}
+                        {% if ex.serie %}<span>{{ ex.serie }} séries</span>{% endif %}{% if ex.repeticoes %}<span>{{ ex.repeticoes }} repetições</span>{% endif %}{% if ex.intervalo %}<span>intervalo {{ ex.intervalo }}</span>{% endif %}{% if ex.carga %}<span>{{ ex.carga }} kg</span>{% endif %}
                     </span>
                     {% if ex.observacao %}<small class="pv-ex-obs">{{ ex.observacao }}</small>{% endif %}
                     <small class="pv-ex-instrucao hidden" data-gif-instrucao></small></span>

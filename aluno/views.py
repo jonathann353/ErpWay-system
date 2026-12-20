@@ -334,12 +334,19 @@ def perfil(request, cod_aluno):
 
                         exercicios = treino_data.get('exercicios', [])
                         for ex in exercicios:
+                            # API Flask/tabela exercicio usam 'exercicio' e
+                            # 'repeticao'; aceita tambem os nomes antigos.
+                            nome_ex = (ex.get('exercicio') or ex.get('nome_exercicio')
+                                       or ex.get('nome') or '')
+                            if str(nome_ex).strip().lower() in ('none', 'null'):
+                                nome_ex = ''
                             treino['exercicios'].append({
                                 'cod_exercicio': ex.get('cod_exercicio'),
-                                'nome_exercicio': ex.get('nome_exercicio'),
+                                'nome_exercicio': nome_ex,
                                 'serie': ex.get('serie'),
-                                'repeticoes': ex.get('repeticoes'),
+                                'repeticoes': ex.get('repeticao', ex.get('repeticoes')),
                                 'carga': ex.get('carga'),
+                                'intervalo': ex.get('intervalo'),
                                 'observacao': ex.get('observacao'),
                                 'concluido': ex.get('concluido', False),
                                 'gif_url': ex.get('gif_url') or ex.get('gif') or ex.get('url_gif') or ex.get('imagem') or ''
