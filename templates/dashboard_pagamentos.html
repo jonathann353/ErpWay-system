@@ -19,10 +19,10 @@
 
     <!-- ===== Sidebar (desktop) ===== -->
     <aside class="erp-sidebar">
-        <a class="erp-logo" href="{% url 'dashboard' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
+        <a class="erp-logo" href="{% url 'perfil' cod_aluno=cod_aluno %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
 
         <nav class="flex flex-col gap-1 mt-6" aria-label="Navegação de pagamentos">
-            <a class="erp-nav-item" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i> Início</a>
+            <a class="erp-nav-item" href="{% url 'perfil' cod_aluno=cod_aluno %}"><i class="fas fa-home" aria-hidden="true"></i> Início</a>
             <a class="erp-nav-item" href="{% url 'perfil' cod_aluno=cod_aluno %}"><i class="fas fa-user" aria-hidden="true"></i> Meu perfil</a>
             <a class="erp-nav-item ativo" href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i> Pagamentos</a>
         </nav>
@@ -39,9 +39,6 @@
                 <button onclick="document.getElementById('modalPagamento').classList.remove('hidden')" class="erp-btn">
                     <i class="fas fa-qrcode" aria-hidden="true"></i> Novo pagamento
                 </button>
-                <form method="get" action="{% url 'atualizar_status_pagamento' payment_id=115850362334 %}">
-                    <button type="submit" class="erp-btn erp-btn-ghost">Atualizar status</button>
-                </form>
             </div>
         </header>
 

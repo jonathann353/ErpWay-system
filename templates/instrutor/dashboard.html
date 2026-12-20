@@ -983,7 +983,7 @@
           form.reset();
           abrirModalExercicio(payload.cod_aluno, result.cod_treino, payload.tipo_treino);
         } else {
-          alert("Erro: " + (result.message || "Erro ao salvar treino"));
+          alert("Erro: " + (result.erro || result.message || "Erro ao salvar treino"));
         }
       } catch (error) {
         alert("Erro inesperado.");
@@ -1036,7 +1036,7 @@
           closeModal('exercicioModal');
           form.reset();
         } else {
-          alert("Erro: " + result.message);
+          alert("Erro: " + (result.erro || result.message || "erro desconhecido"));
         }
       } catch (error) {
         alert("Erro ao adicionar exercícios.");

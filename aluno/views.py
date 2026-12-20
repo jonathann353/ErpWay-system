@@ -168,27 +168,10 @@ def assinatura_webhook_valida(request, payment_id):
 
 @login_required_custom
 def Aluno(request):
-
+    # Página legada duplicada; a gestão de alunos vive na dashboard do admin.
     if not so_admin(request):
         return render(request, '403.html', status=403)
-
-    try:
-        # Requisição GET para a API externa que lista os alunos
-        response = api.get('https://api-flask-academia.onrender.com/listar/aluno')
-
-        if response.status_code == 200:
-            alunos = response.json().get('dados', [])
-        else:
-            alunos = []
-            error_message = response.json().get('message', 'Erro desconhecido')
-            messages.error(request, f"Erro ao buscar alunos: {error_message}")
-
-    except requests.exceptions.RequestException as e:
-        alunos = []
-        messages.error(request, f"Erro de conexão com a API: {str(e)}")
-
-    # Passa alunos para o template
-    return render(request, 'aluno/aluno.html', {'alunos': alunos})
+    return redirect('dashboard')
 
 def editar_aluno(request, cod_aluno):
     """Admin edita qualquer aluno; instrutor, só aluno vinculado a ele.
@@ -196,10 +179,16 @@ def editar_aluno(request, cod_aluno):
     Ambos a partir da própria área (modal), sem impersonação.
     """
     eh_admin = so_admin(request)
-    if not eh_admin and not aluno_do_instrutor(request, cod_aluno):
+    eh_proprio_aluno = pode_agir_como_aluno(request, cod_aluno)
+    if not eh_admin and not eh_proprio_aluno and not aluno_do_instrutor(request, cod_aluno):
         return render(request, '403.html', status=403)
-    destino = 'dashboard' if eh_admin else 'dashboard_instrutor'
-    destino_kwargs = {} if eh_admin else {'cod_instrutor': request.session.get('cod_instrutor')}
+    if eh_admin:
+        destino, destino_kwargs = 'dashboard', {}
+    elif eh_proprio_aluno:
+        destino, destino_kwargs = 'perfil', {'cod_aluno': cod_aluno}
+    else:
+        destino = 'dashboard_instrutor'
+        destino_kwargs = {'cod_instrutor': request.session.get('cod_instrutor')}
     if request.method != "POST":
         return redirect(destino, **destino_kwargs)
 
@@ -227,9 +216,13 @@ def editar_aluno(request, cod_aluno):
         messages.error(request, 'Informe o nome do aluno.')
         return redirect(destino, **destino_kwargs)
     if not eh_admin:
-        # Instrutor não transfere aluno nem troca plano pelo modal dele.
+        # Instrutor/aluno não transferem aluno nem trocam plano pelo modal.
         dados.pop("Cod_instrutor", None)
         dados.pop("Cod_plano", None)
+    if eh_proprio_aluno:
+        # Aluno edita só os dados de contato dele.
+        for campo in ("documento", "status"):
+            dados.pop(campo, None)
     dados = {k: v for k, v in dados.items() if v not in (None, '') or k == 'status'}
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
@@ -977,30 +970,15 @@ def relatorio_csv(request):
 
 
 def buscar_global(request):
-
+    # Busca/filtros vivem no card Alunos da dashboard do admin.
     if not so_admin(request):
         return render(request, '403.html', status=403)
-
-    q = request.GET.get('q', '')
-    resultados = Aluno.objects.filter(
-        q(nome__icontains=q) | q(cpf__icontains=q) | q(email__icontains=q)
-    )
-    return render(request, 'resultados_busca.html', {'resultados': resultados})
+    return redirect('dashboard')
 
 def filtrar_alunos(request):
-
     if not so_admin(request):
         return render(request, '403.html', status=403)
-
-    status = request.GET.get('status')
-    
-
-    alunos = Aluno.objects.all()
-
-    if status:
-        alunos = alunos.filter(status=status)
-
-    return render(request, 'alunos_filtrados.html', {'alunos': alunos})
+    return redirect('dashboard')
 
     
 def logout_view(request):
@@ -1793,42 +1771,11 @@ def register_view(request):
     return render(request, "accounts/register.html")
     
 def listar_instrutores(request):
-
+    # A lista de instrutores vive na aba Instrutores da dashboard do admin.
     if not so_admin(request):
         return render(request, '403.html', status=403)
+    return redirect('dashboard')
 
-    try:
-        response = api.get('https://api-flask-academia.onrender.com/listar/instrutor')
-
-        if response.status_code == 200:
-            dados_api = response.json().get('dados', [])
-            print("Dados da API instrutores:", dados_api)  # <-- Debug
-
-            instrutores = []
-
-            for instrutor in dados_api:
-                status = 'Ativo' if instrutor.get('ativo', False) else 'Inativo'
-                instrutor['status'] = status
-                instrutores.append(instrutor)
-        else:
-            instrutores = []
-            error_message = response.json().get('message', 'Erro desconhecido')
-            print(f"Erro ao buscar instrutores: {error_message}")
-            messages.error(request, f"Erro ao buscar instrutores: {error_message}")
-
-    except requests.exceptions.RequestException as e:
-        instrutores = []
-        print(f"Erro de conexão com a API: {str(e)}")
-        messages.error(request, f"Erro de conexão com a API: {str(e)}")
-
-    total_instrutores = len(instrutores)
-    print(f"Total instrutores encontrados: {total_instrutores}")
-
-    return render(request, 'aluno/dashboard.html', {
-    'instrutores': instrutores,
-    'total_instrutores': total_instrutores
-})
-    
 def criar_pagamento_pix(request, cod_aluno):
 
     if not pode_agir_como_aluno(request, cod_aluno):

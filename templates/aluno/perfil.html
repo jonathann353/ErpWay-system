@@ -442,25 +442,25 @@
 
         <div class="flex flex-col items-center my-6">
             <img src="{{ aluno.foto_url }}" alt="Foto de perfil" class="erp-avatar w-20 h-20 rounded-full object-cover mb-3">
-            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Alterar foto</button>
         </div>
 
-        <form class="space-y-4">
+        <form class="space-y-4" method="post" action="{% url 'editar_aluno' cod_aluno=cod_aluno %}">
+            {% csrf_token %}
             <div>
                 <label class="erp-eyebrow block mb-2">Nome</label>
-                <input type="text" class="erp-input" value="{{ aluno.nome }}">
+                <input type="text" name="nome" class="erp-input" value="{{ aluno.nome }}" required>
             </div>
             <div>
                 <label class="erp-eyebrow block mb-2">Email</label>
-                <input type="email" class="erp-input" value="{{ aluno.email }}">
+                <input type="email" name="email" class="erp-input" value="{{ aluno.email }}" required>
             </div>
             <div>
                 <label class="erp-eyebrow block mb-2">Telefone</label>
-                <input type="tel" class="erp-input" value="{{ aluno.telefone }}">
+                <input type="tel" name="telefone" class="erp-input" value="{{ aluno.telefone }}">
             </div>
             <div>
                 <label class="erp-eyebrow block mb-2">Data de nascimento</label>
-                <input type="date" class="erp-input" value="{{ aluno.data_nascimento }}">
+                <input type="date" class="erp-input" value="{{ aluno.data_nascimento }}" readonly>
             </div>
             <div class="flex justify-end gap-3 pt-2">
                 <button type="button" onclick="closeModal('editProfileModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
@@ -472,7 +472,7 @@
 
 <!-- ===== Barra inferior (mobile) ===== -->
 <nav class="erp-bottombar" aria-label="Navegação principal">
-    <a href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
+    <a href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
     <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treinos</a>
     <a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pagamentos</a>
     <a class="ativo" href="#perfil-topo"><i class="fas fa-user" aria-hidden="true"></i>Perfil</a>

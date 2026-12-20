@@ -12,13 +12,13 @@
 {% endblock style %}
 
 {% block nav %}
-        <a href="#">home</a>
+        <a href="#sobre">home</a>
         <a href="#sobre">sobre</a>
         <a href="#planos">planos</a>
         <a href="#galeria">galeria</a>
         <a href="#contato">contato</a>
         <a href="#endereco">endereço</a>
-        <a href="#"><ion-icon name="person-sharp"></ion-icon></a>
+        <a href="{% url 'login' %}"><ion-icon name="person-sharp"></ion-icon></a>
 {% endblock nav %}
 {% block content %}
     <div class="Termo_de_uso">

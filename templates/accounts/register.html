@@ -24,7 +24,7 @@
     <p class="sub">Cadastre-se para acessar o painel da academia.</p>
     {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
     {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
-    <form method="POST" action="#">
+    <form method="POST" action="{% url 'register' %}">
       {% csrf_token %}
       <div class="erp-field"><label for="username" class="erp-label">Usuário</label>
         <input type="text" id="username" name="username" autocomplete="username" class="erp-input" placeholder="Digite seu usuário" required>

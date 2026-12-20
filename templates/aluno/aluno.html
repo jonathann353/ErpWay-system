@@ -163,7 +163,7 @@
             document.getElementById('edit-cod_instrutor').value = '';
 
             // Ajusta a ação para a URL de inserção
-            document.getElementById('editForm').action = '/inserir_aluno/';
+            document.getElementById('editForm').action = '{% url 'cadastrar_aluno' %}';
           } else {
             // Caso contrário, é para editar
             var cod_aluno = button.getAttribute('data-id');
