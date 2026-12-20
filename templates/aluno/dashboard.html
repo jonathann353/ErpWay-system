@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | ERP Way Systems</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220g">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220h">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -629,6 +629,13 @@
                         }
                     </script>
 <script>
+    function limpaNone(v) {
+      const s = String(v ?? '').trim();
+      return /^(none|null|undefined)$/i.test(s) ? '' : s;
+    }
+    function nomeCompletoDe(nome, sobrenome) {
+      return [limpaNone(nome), limpaNone(sobrenome)].filter(Boolean).join(' ');
+    }
     function esc(v) {
       return String(v ?? '').replace(/[&<>"']/g, c => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -697,7 +704,7 @@
     }
     // Linha no mesmo padrão do card Meus alunos do instrutor.
     function linhaAluno(aluno) {
-        const nome = (aluno.nome + ' ' + (aluno.sobrenome || '')).trim();
+        const nome = nomeCompletoDe(aluno.nome, aluno.sobrenome);
         const inicial = (aluno.nome || '').trim().charAt(0).toUpperCase();
         const detalhe = [aluno.email, aluno.nome_instrutor ? 'instrutor ' + aluno.nome_instrutor : ''].filter(Boolean).join(' · ');
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
@@ -717,7 +724,7 @@
     }
     function preencher(id, valor) {
         const el = document.getElementById(id);
-        if (el) el.textContent = valor || '—';
+        if (el) el.textContent = limpaNone(valor) || '—';
     }
     function valorCampo(id, valor) {
         const el = document.getElementById(id);
@@ -728,7 +735,7 @@
         if (btnAluno) {
             const aluno = allStudents.find(a => String(a.cod_aluno) === btnAluno.dataset.cod);
             if (!aluno) return;
-            const nomeCompleto = (aluno.nome + ' ' + (aluno.sobrenome || '')).trim();
+            const nomeCompleto = nomeCompletoDe(aluno.nome, aluno.sobrenome);
             if (btnAluno.dataset.acaoAluno === 'ver') {
                 preencher('verAlunoNome', nomeCompleto);
                 preencher('verAlunoEmail', aluno.email);
@@ -739,8 +746,8 @@
                 openModal('modalVerAluno');
             } else if (btnAluno.dataset.acaoAluno === 'editar') {
                 document.getElementById('formEditarAluno').action = urlComCodigo(URLS_ADMIN.editarAluno, aluno.cod_aluno);
-                valorCampo('ed-aluno-nome', aluno.nome);
-                valorCampo('ed-aluno-sobrenome', aluno.sobrenome);
+                valorCampo('ed-aluno-nome', limpaNone(aluno.nome));
+                valorCampo('ed-aluno-sobrenome', limpaNone(aluno.sobrenome));
                 valorCampo('ed-aluno-cpf', aluno.cpf);
                 valorCampo('ed-aluno-email', aluno.email);
                 valorCampo('ed-aluno-telefone', aluno.telefone);

@@ -174,7 +174,7 @@ img{max-width:100%}
   .erp-table td::before{content:attr(data-label);color:var(--muted);font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
   .erp-table td:not([data-label])::before,.erp-table td[data-label=""]::before{content:none}
   .erp-page-head{align-items:flex-start;flex-direction:column}
-  .erp-modal{padding:.7rem;align-items:flex-end}
+  .erp-modal{padding:.7rem;align-items:center}
 }
 
 /* ===== Prints aprovados: componentes fiéis à prévia ===== */
@@ -385,7 +385,7 @@ body.way-preview .erp-modal-card .erp-kpi-card{background:var(--card)}
 .pv-stackbar i{display:block;height:100%}
 @media(max-width:920px){.pv-grid2,.pv-admin-extra,.pv-charts{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:860px){body.way-preview .erp-kpi-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-@media(max-width:680px){body.way-preview .erp-modal{align-items:flex-end;padding:0}body.way-preview .erp-modal-card{border-radius:22px 22px 0 0;max-height:92dvh}}
+@media(max-width:680px){body.way-preview .erp-modal{align-items:center;padding:14px}body.way-preview .erp-modal-card{border-radius:22px;max-height:calc(100dvh - 28px)}}
 @media(max-width:640px){.pv-filters{grid-template-columns:1fr}body.way-preview .erp-page{padding:22px 14px 96px}}
 @media(max-width:520px){.pv-atalhos{grid-template-columns:1fr}}
 .pv-catgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
@@ -465,4 +465,20 @@ body.way-preview .erp-modal-card .pv-x-auto{position:absolute;top:14px;right:14p
 @media(max-width:1023px){
   body.way-preview .pv-layout{display:block!important}
   .pv-side{display:none}
+}
+
+/* ===== Mobile: modal centralizado + relatório sem sobreposição ===== */
+body.way-preview .erp-table-wrap.pv-scroll{overflow-y:auto;overflow-x:hidden;max-height:46vh}
+@media(max-width:680px){
+  body.way-preview .erp-modal{align-items:center!important;justify-content:center;padding:14px}
+  body.way-preview .erp-modal-card{border-radius:22px;max-height:calc(100dvh - 28px);overflow-y:auto;margin:auto}
+  body.way-preview .erp-modal-card.pv-wide{max-width:100%}
+  #modalRelatorio .erp-table{min-width:0;width:100%}
+  #modalRelatorio .erp-table thead{display:none}
+  #modalRelatorio .erp-table,#modalRelatorio .erp-table tbody{display:block;width:100%}
+  #modalRelatorio .erp-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;margin:0 0 8px;padding:10px 12px;background:var(--card2)}
+  #modalRelatorio .erp-table td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere}
+  #modalRelatorio .erp-table td::before{content:none}
+  #modalRelatorio .pv-stackbar{clear:both}
+  #modalRelatorio .pv-legend{display:flex;flex-wrap:wrap;gap:8px 16px}
 }

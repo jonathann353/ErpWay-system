@@ -7,7 +7,7 @@
     <title>Meu Perfil | ERP Way</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220g">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220h">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -351,7 +351,7 @@
             </div>
             <div>
                 <label class="erp-eyebrow block mb-2" for="pix-sobrenome">Sobrenome</label>
-                <input id="pix-sobrenome" name="sobrenome" placeholder="Sobrenome" required value="{{ aluno.sobrenome }}" class="erp-input">
+                <input id="pix-sobrenome" name="sobrenome" placeholder="Sobrenome" required value="{{ aluno.sobrenome|default:'' }}" class="erp-input">
             </div>
             <div>
                 <label class="erp-eyebrow block mb-2" for="pix-email">Email</label>

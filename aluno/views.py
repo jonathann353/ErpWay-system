@@ -39,6 +39,16 @@ api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
 
 logger = logging.getLogger(__name__)
 
+def limpar_none(valor):
+    # A API/banco pode devolver o texto 'None'; nunca exibir isso como nome.
+    if valor is None:
+        return ''
+    texto = str(valor).strip()
+    return '' if texto.lower() in ('none', 'null', 'undefined') else texto
+
+def nome_completo(nome, sobrenome=None):
+    return ' '.join(x for x in (limpar_none(nome), limpar_none(sobrenome)) if x)
+
 def so_admin(request):
     return request.session.get('papel') == 'admin'
 
@@ -651,7 +661,9 @@ def dashboard(request):
         if status == 'Inativo':
             total_inativos += 1  # Incrementa se for inativo
 
-        aluno['documento'] = aluno.get('documento') or aluno.get('cpf') or ''
+        aluno['nome'] = limpar_none(aluno.get('nome'))
+        aluno['sobrenome'] = limpar_none(aluno.get('sobrenome'))
+        aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
         cod_instrutor = aluno.get('Cod_instrutor')
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
 
@@ -1474,8 +1486,7 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
         return tab
 
     nome = txt(aluno_data.get("nome"))
-    if aluno_data.get("sobrenome"):
-        nome = f"{nome} {aluno_data['sobrenome']}"
+    nome = nome_completo(nome, aluno_data.get("sobrenome"))
     story = [
         Paragraph("Relatório Completo do Aluno", titulo),
         Paragraph("Dados do Aluno", secao),
@@ -1595,7 +1606,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
     ]
     if alunos:
         dados = [["Aluno", "Email", "Telefone", "Status"]] + [
-            [txt((a.get('nome') or '') + (' ' + a['sobrenome'] if a.get('sobrenome') else '')),
+            [txt(nome_completo(a.get('nome'), a.get('sobrenome'))),
              txt(a.get('email')), txt(a.get('telefone')),
              'Ativo' if a.get('status') else 'Inativo'] for a in alunos]
         tab = Table(dados, repeatRows=1, hAlign='LEFT')
