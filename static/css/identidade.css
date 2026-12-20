@@ -439,3 +439,30 @@ body.way-preview .erp-modal-card .erp-kpi-card{background:var(--card)}
 .pv-gif.hidden{display:none}
 .erp-btn.pv-btn-danger{background:transparent;border:1px solid rgba(239,68,68,.55);color:#f87171;box-shadow:none}
 .erp-btn.pv-btn-danger:hover{background:rgba(239,68,68,.12)}
+
+/* ===== Menu lateral de volta + rodapé (admin/instrutor/aluno) ===== */
+body.way-preview .pv-layout{display:grid!important;grid-template-columns:248px minmax(0,1fr);align-items:start;max-width:1520px;margin:0 auto;width:100%}
+body.way-preview .pv-layout .erp-page{min-width:0}
+.pv-side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:26px 16px 20px;border-right:1px solid var(--line);background:linear-gradient(180deg,#121215,#0c0c0e)}
+.pv-side-logo{display:flex;align-items:center;gap:11px;padding:2px 8px 20px}
+.pv-side-mark{width:42px;height:42px;flex:none;border-radius:13px;background:var(--y);color:var(--yink);display:grid;place-items:center;font-family:Sora;font-weight:800;font-size:19px}
+.pv-side-logo strong{font-family:Sora;font-size:16px;display:block;line-height:1.15}
+.pv-side-logo strong em{font-style:normal;color:var(--y)}
+.pv-side-logo small{color:var(--mut);font-size:11.5px;font-weight:700}
+.pv-side-nav{display:flex;flex-direction:column;gap:4px}
+.pv-side-item{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:13px;border:0;background:transparent;color:var(--mut);font:inherit;font-weight:700;font-size:14.5px;text-decoration:none;cursor:pointer;text-align:left;min-height:46px}
+.pv-side-item i{width:18px;text-align:center;flex:none}
+.pv-side-item:hover{color:var(--ink);background:var(--card)}
+.pv-side-item.ativo{background:rgba(255,208,0,.14);color:var(--y)}
+.pv-side-item.ativo::before{content:"";position:absolute;left:-16px;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--y)}
+.pv-side-user{margin-top:auto;display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.pv-side-user .pv-avatar{width:42px;height:42px;flex:none;border-radius:13px;background:linear-gradient(140deg,var(--y),#b8860b);color:var(--yink);display:grid;place-items:center;font-family:Sora;font-weight:800}
+.pv-side-user .grow{flex:1;min-width:0}
+.pv-side-user b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-side-user span{color:var(--mut);font-size:12px;font-weight:700}
+.pv-footer{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim,#76736b);font-size:13px;font-weight:600;text-align:center}
+body.way-preview .erp-modal-card .pv-x-auto{position:absolute;top:14px;right:14px;z-index:2}
+@media(max-width:1023px){
+  body.way-preview .pv-layout{display:block!important}
+  .pv-side{display:none}
+}

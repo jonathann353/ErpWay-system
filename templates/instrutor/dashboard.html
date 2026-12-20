@@ -20,13 +20,19 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220e">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220g">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
-<div class="pv-wrap">
+<div class="pv-wrap pv-layout">
 
-  <!-- ===== Menu mobile (drawer) ===== -->
+<aside class="pv-side" aria-label="Menu lateral">
+      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Meus alunos</a><button type="button" class="pv-side-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button><a class="pv-side-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a><button type="button" class="pv-side-item" onclick="openModal('exercicioModal')"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button></nav>
+      <div class="pv-side-user"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
+      <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
+    </aside>
+      <!-- ===== Menu mobile (drawer) ===== -->
   <div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] z-50 transform -translate-x-full transition-transform flex flex-col overflow-y-auto">
     <button id="closeMenuBtn" class="erp-btn erp-btn-ghost erp-btn-sm self-end" aria-label="Fechar menu">&times;</button>
     <p class="erp-eyebrow">Painel do Instrutor</p>
@@ -174,7 +180,7 @@
       </section>
 
       <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3">
-      <p>© {{ year }} ERP Way. Todos os direitos reservados.</p>
+      <p>© 2026 ERP Way. Todos os direitos reservados.</p>
     </footer>
   </div><!-- /erp-page -->
 
@@ -1231,6 +1237,47 @@
     if (toggle) toggle.addEventListener('click', function () { all = !all; render(); });
     render();
   });
+</script>
+
+<script>
+/* Fechar modal de tres jeitos em todos os modais: X, clique fora, Fechar/Cancelar (+ Escape). */
+(function(){
+  function fechar(m){ if(!m) return; m.classList.add('hidden'); m.classList.remove('flex'); }
+  window.closeModal=function(id){ fechar(document.getElementById(id)); };
+  window.openModal=function(id){ var m=document.getElementById(id); if(m){ m.classList.remove('hidden'); m.classList.add('flex'); } };
+  document.querySelectorAll('.erp-modal').forEach(function(m){
+    var card=m.querySelector('.erp-modal-card')||m.firstElementChild;
+    if(!card) return;
+    if(!card.querySelector('.pv-x,[aria-label="Fechar"]')){
+      var x=document.createElement('button'); x.type='button'; x.className='pv-x pv-x-auto';
+      x.setAttribute('aria-label','Fechar'); x.textContent='✕'; card.prepend(x);
+    }
+    var botoes=Array.prototype.slice.call(card.querySelectorAll('button'));
+    var temFechar=botoes.some(function(b){ return /^(fechar|cancelar)$/i.test((b.textContent||'').trim()); });
+    if(!temFechar){
+      var foot=document.createElement('div'); foot.className='pv-mfoot';
+      var b=document.createElement('button'); b.type='button';
+      b.className='erp-btn erp-btn-ghost'; b.textContent='Fechar';
+      foot.appendChild(b); card.appendChild(foot);
+    }
+  });
+  document.addEventListener('click',function(ev){
+    var modal=ev.target.closest ? ev.target.closest('.erp-modal') : null;
+    if(ev.target.classList && ev.target.classList.contains('erp-modal')){ fechar(ev.target); return; }
+    if(!modal) return;
+    var btn=ev.target.closest ? ev.target.closest('button') : null;
+    if(!btn) return;
+    var txt=(btn.textContent||'').trim();
+    if(btn.classList.contains('pv-x') || btn.getAttribute('aria-label')==='Fechar' || /^(fechar|cancelar)$/i.test(txt)){
+      fechar(modal);
+    }
+  });
+  document.addEventListener('keydown',function(ev){
+    if(ev.key!=='Escape') return;
+    var abertos=Array.prototype.slice.call(document.querySelectorAll('.erp-modal:not(.hidden)'));
+    if(abertos.length) fechar(abertos[abertos.length-1]);
+  });
+})();
 </script>
 </body>
 </html>
