@@ -52,6 +52,36 @@ def limpar_none(valor):
 def nome_completo(nome, sobrenome=None):
     return ' '.join(x for x in (limpar_none(nome), limpar_none(sobrenome)) if x)
 
+def status_bool(valor):
+    """Status canonico: boolean na tabela aluno/instrutor.
+
+    Aceita os formatos que ja circularam entre banco, API Flask e
+    formularios: boolean, 1/0 e textos como 'Ativo', 'true', 'False'.
+    Retorna None para valor desconhecido, sem inventar status.
+    """
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in ('ativo', 'ativa', 'true', 't', 'sim', 's', 'on', '1'):
+            return True
+        if texto in ('inativo', 'inativa', 'false', 'f', 'nao', 'não', 'n', 'off', '0'):
+            return False
+    return None
+
+def status_texto(valor):
+    """Rotulo de exibicao do status real; desconhecido fica neutro."""
+    resultado = status_bool(valor)
+    if resultado is True:
+        return 'Ativo'
+    if resultado is False:
+        return 'Inativo'
+    texto = limpar_none(valor)
+    return texto if texto else 'Sem status'
+
+
 CATALOGO_GIF_BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/'
 _catalogo_gif_cache = {'quando': 0, 'itens': []}
 
@@ -208,7 +238,7 @@ def editar_aluno(request, cod_aluno):
         "documento": (request.POST.get("cpf") or '').strip(),
         "email": (request.POST.get("email") or '').strip(),
         "telefone": (request.POST.get("telefone") or '').strip(),
-        "status": request.POST.get("status") in ('Ativo', 'True', 'on', 'true'),
+        "status": status_bool(request.POST.get("status")) is True,
         "Cod_instrutor": inteiro(request.POST.get("Cod_instrutor")),
         "Cod_plano": inteiro(request.POST.get("plano")),
     }
@@ -248,7 +278,7 @@ def editar_instrutor(request, cod_instrutor):
         "telefone": (request.POST.get("telefone") or '').strip() or None,
         "email": (request.POST.get("email") or '').strip() or None,
         "funcao": (request.POST.get("funcao") or '').strip() or None,
-        "status": request.POST.get("status") in ('Ativo', 'True', 'on', 'true'),
+        "status": status_bool(request.POST.get("status")) is True,
     }
     try:
         supabase.table("instrutor").update(dados).eq("cod_instrutor", cod_instrutor).execute()
@@ -346,7 +376,7 @@ def perfil(request, cod_aluno):
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
 
     if aluno:
-        aluno['status'] = 'Ativo' if aluno.get('status') else 'Inativo'
+        aluno['status'] = status_texto(aluno.get('status'))
 
         # Captura e força o tipo inteiro
         cod_instrutor_raw = aluno.get('Cod_instrutor') or aluno.get('cod_instrutor')
@@ -647,7 +677,7 @@ def cadastrar_aluno(request):
             'email': request.POST.get('email'),
             'telefone': request.POST.get('telefone'),
             'Cod_instrutor': request.POST.get('Cod_instrutor'),
-            'status': request.POST.get('status') in ('Ativo', 'True', 'on'),
+            'status': status_bool(request.POST.get('status')) is True,
             'data_nascimento': request.POST.get('data_nascimento'),
             'sexo': request.POST.get('sexo'),
             'Cod_plano': request.POST.get('plano')
@@ -674,8 +704,8 @@ def graficos(request):
         response.raise_for_status()
         alunos = response.json()
 
-        ativos = sum(1 for aluno in alunos if aluno.get('status') == True)
-        inativos = sum(1 for aluno in alunos if aluno.get('status') == False)
+        ativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is True)
+        inativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is False)
 
         labels = ['Ativos', 'Inativos']
         data = [ativos, inativos]
@@ -722,6 +752,8 @@ def dashboard(request):
         if response_instrutor.status_code == 200:
             dados_instrutor = response_instrutor.json().get('dados', [])
             instrutores = dados_instrutor
+            for instrutor in instrutores:
+                instrutor['status'] = status_bool(instrutor.get('status'))
 
             mapa_instrutores = {
                 instrutor['cod_instrutor']: instrutor['nome']
@@ -739,7 +771,7 @@ def dashboard(request):
     total_inativos = 0  # Variável para contar inativos
 
     for aluno in dados_api:
-        status = 'Ativo' if aluno.get('status') else 'Inativo'
+        status = status_texto(aluno.get('status'))
         aluno['status'] = status
 
         if status == 'Inativo':
@@ -959,7 +991,7 @@ def relatorio_csv(request):
     writer.writerow(['Aluno', 'Email', 'Telefone', 'Status', 'Instrutor'])
     for aluno in alunos:
         writer.writerow([aluno.get('nome'), aluno.get('email'), aluno.get('telefone'),
-                         'Ativo' if aluno.get('status') else 'Inativo',
+                         status_texto(aluno.get('status')),
                          mapa.get(aluno.get('Cod_instrutor'), 'Não atribuído')])
     writer.writerow([])
     writer.writerow(['Pagamento', 'Aluno (código)', 'Valor', 'Status', 'Criado em'])
@@ -1100,27 +1132,11 @@ def dashboard_instrutor(request, cod_instrutor):
         for aluno in alunos:
             cod_aluno = aluno.get('cod_aluno')
 
-            # Tenta usar o status da API primeiro
-            status_api = aluno.get('status')
-
-            if status_api in ['Ativo', 'Inativo']:
-                aluno['status'] = status_api
-            else:
-                try:
-                    result = supabase.table('pagamentos') \
-                        .select('status') \
-                        .eq('aluno', cod_aluno) \
-                        .order('criado_em', desc=True) \
-                        .limit(1) \
-                        .execute()
-
-                    pagamentos = result.data or []
-                    status_pagamento = pagamentos[0]['status'] if pagamentos else None
-                    aluno['status'] = 'Ativo' if status_pagamento == 'aprovado' else 'Inativo'
-
-                except Exception as e:
-                    print(f"Erro ao buscar status do aluno {cod_aluno}: {e}")
-                    aluno['status'] = 'Inativo'
+            # Status real do aluno, padronizado como nas outras telas.
+            # Antes: status booleano da API nao casava com 'Ativo'/'Inativo'
+            # e caia na derivacao por pagamento, marcando quase todos
+            # como Inativo.
+            aluno['status'] = status_texto(aluno.get('status'))
 
 
         instrutor_id = data.get('instrutor_id') or cod_instrutor
@@ -1658,7 +1674,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
                            textColor=colors.HexColor('#111114'),
                            spaceBefore=16, spaceAfter=8)
     corpo = estilos['BodyText']
-    ativos = sum(1 for a in alunos if a.get('status'))
+    ativos = sum(1 for a in alunos if status_bool(a.get('status')) is True)
     story = [
         Paragraph("Relatório do Instrutor", titulo),
         Paragraph("Dados do Instrutor", secao),
@@ -1677,7 +1693,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
         dados = [["Aluno", "Email", "Telefone", "Status"]] + [
             [txt(nome_completo(a.get('nome'), a.get('sobrenome'))),
              txt(a.get('email')), txt(a.get('telefone')),
-             'Ativo' if a.get('status') else 'Inativo'] for a in alunos]
+             status_texto(a.get('status'))] for a in alunos]
         tab = Table(dados, repeatRows=1, hAlign='LEFT')
         tab.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#111114')),
