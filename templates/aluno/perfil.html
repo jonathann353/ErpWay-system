@@ -194,7 +194,7 @@
         </span>
         <div class="min-w-0">
             <h3 class="text-lg font-bold uppercase truncate">{{ aluno.nome }}</h3>
-            <p class="erp-muted text-sm">Membro desde {{ aluno.data_cadastro }}</p>
+            {% if aluno.data_cadastro %}<p class="erp-muted text-sm">Membro desde {{ aluno.data_cadastro }}</p>{% endif %}
         </div>
     </div>
 
@@ -441,7 +441,7 @@
         </div>
 
         <div class="flex flex-col items-center my-6">
-            <img src="{{ aluno.foto_url }}" alt="Foto de perfil" class="erp-avatar w-20 h-20 rounded-full object-cover mb-3">
+            {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de perfil" class="erp-avatar w-20 h-20 rounded-full object-cover mb-3">{% else %}<span class="erp-avatar w-20 h-20 rounded-full flex items-center justify-center text-2xl font-black mb-3">{{ aluno.nome|first|upper }}</span>{% endif %}
         </div>
 
         <form class="space-y-4" method="post" action="{% url 'editar_aluno' cod_aluno=cod_aluno %}">

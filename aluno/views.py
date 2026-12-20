@@ -82,6 +82,48 @@ def status_texto(valor):
     return texto if texto else 'Sem status'
 
 
+def _linhas_supabase(tabela, coluna, ids):
+    """Busca linhas reais do Supabase por ids, sem inventar campo.
+
+    Usado quando a rota da API Flask nao devolve um campo que a tela
+    le (status, email, Cod_plano, foto). select('*') evita quebrar se
+    uma coluna opcional ainda nao existir na tabela.
+    """
+    ids = [i for i in dict.fromkeys(ids or []) if i is not None]
+    if not ids:
+        return {}
+    try:
+        resp = supabase.table(tabela).select('*').in_(coluna, ids).execute()
+        return {linha.get(coluna): linha for linha in (resp.data or [])}
+    except Exception:
+        logger.exception('Falha ao completar campos de %s', tabela)
+        return {}
+
+def _completar(registro, linha, campos):
+    """Preenche campo ausente/vazio com o valor real da tabela."""
+    if not linha:
+        return registro
+    for campo in campos:
+        if registro.get(campo) in (None, '') and linha.get(campo) not in (None, ''):
+            registro[campo] = linha.get(campo)
+    return registro
+
+def _foto_url(registro):
+    foto = limpar_none(registro.get('foto_url') or registro.get('foto') or registro.get('url_foto'))
+    return foto if foto.startswith(('http://', 'https://', '/')) else ''
+
+def _erro_api(response, padrao):
+    """Mensagem amigavel da API, sem HTML cru nem detalhe interno."""
+    try:
+        dados = response.json()
+        if isinstance(dados, dict):
+            msg = limpar_none(dados.get('erro') or dados.get('message') or dados.get('mensagem'))
+            if msg and '<' not in msg and len(msg) <= 200:
+                return msg
+    except Exception:
+        pass
+    return padrao
+
 CATALOGO_GIF_BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/'
 _catalogo_gif_cache = {'quando': 0, 'itens': []}
 
@@ -232,16 +274,23 @@ def editar_aluno(request, cod_aluno):
     sobrenome = (request.POST.get("sobrenome") or '').strip()
     if "sobrenome" not in request.POST and ' ' in nome_completo:
         nome_completo, sobrenome = nome_completo.split(' ', 1)
-    dados = {
-        "nome": nome_completo,
-        "sobrenome": sobrenome,
-        "documento": (request.POST.get("cpf") or '').strip(),
-        "email": (request.POST.get("email") or '').strip(),
-        "telefone": (request.POST.get("telefone") or '').strip(),
-        "status": status_bool(request.POST.get("status")) is True,
-        "Cod_instrutor": inteiro(request.POST.get("Cod_instrutor")),
-        "Cod_plano": inteiro(request.POST.get("plano")),
-    }
+    # Nunca apagar dado: campo ausente/vazio no formulario preserva o
+    # valor atual (o modal pode nao ter recebido o campo da API).
+    dados = {"nome": nome_completo}
+    for campo_post, campo_banco in (("sobrenome", "sobrenome"), ("cpf", "documento"),
+                                    ("email", "email"), ("telefone", "telefone")):
+        valor = (request.POST.get(campo_post) or '').strip()
+        if valor:
+            dados[campo_banco] = valor
+    if sobrenome and "sobrenome" not in dados:
+        dados["sobrenome"] = sobrenome
+    status_novo = status_bool(request.POST.get("status"))
+    if status_novo is not None:
+        dados["status"] = status_novo
+    if inteiro(request.POST.get("Cod_instrutor")) is not None:
+        dados["Cod_instrutor"] = inteiro(request.POST.get("Cod_instrutor"))
+    if inteiro(request.POST.get("plano")) is not None:
+        dados["Cod_plano"] = inteiro(request.POST.get("plano"))
     if not dados["nome"]:
         messages.error(request, 'Informe o nome do aluno.')
         return redirect(destino, **destino_kwargs)
@@ -253,7 +302,6 @@ def editar_aluno(request, cod_aluno):
         # Aluno edita só os dados de contato dele.
         for campo in ("documento", "status"):
             dados.pop(campo, None)
-    dados = {k: v for k, v in dados.items() if v not in (None, '') or k == 'status'}
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
         messages.success(request, 'Aluno atualizado com sucesso!')
@@ -272,14 +320,15 @@ def editar_instrutor(request, cod_instrutor):
     if not nome:
         messages.error(request, 'Informe o nome do instrutor.')
         return redirect('dashboard')
-    dados = {
-        "nome": nome,
-        "num_confef": (request.POST.get("num_confef") or '').strip() or None,
-        "telefone": (request.POST.get("telefone") or '').strip() or None,
-        "email": (request.POST.get("email") or '').strip() or None,
-        "funcao": (request.POST.get("funcao") or '').strip() or None,
-        "status": status_bool(request.POST.get("status")) is True,
-    }
+    # Nunca apagar dado: campo vazio/ausente preserva o valor atual.
+    dados = {"nome": nome}
+    for campo in ("num_confef", "telefone", "email", "funcao"):
+        valor = (request.POST.get(campo) or '').strip()
+        if valor:
+            dados[campo] = valor
+    status_novo = status_bool(request.POST.get("status"))
+    if status_novo is not None:
+        dados["status"] = status_novo
     try:
         supabase.table("instrutor").update(dados).eq("cod_instrutor", cod_instrutor).execute()
         messages.success(request, 'Instrutor atualizado com sucesso!')
@@ -341,7 +390,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar dados do aluno
     try:
         url_aluno = f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}'
-        response = api.get(url_aluno)
+        response = api.get(url_aluno, timeout=10)
 
         if response.status_code == 200:
             dados = response.json()
@@ -355,7 +404,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar dados dos instrutores
     try:
         url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        response = api.get(url_instrutor)
+        response = api.get(url_instrutor, timeout=10)
 
         if response.status_code == 200:
             dados_instrutores_raw = response.json()
@@ -366,7 +415,6 @@ def perfil(request, cod_aluno):
                 for instrutor in dados_instrutores if isinstance(instrutor, dict)
             }
 
-            print("Instrutores formatados:", mapa_instrutores)
 
         else:
             messages.error(request, "Erro ao buscar dados dos instrutores.")
@@ -376,7 +424,22 @@ def perfil(request, cod_aluno):
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
 
     if aluno:
+        # Completa campos que /busca/aluno nao devolve e mapeia nomes
+        # que a tela le (cpf, foto_url, data_cadastro, documento Pix).
+        linha_aluno = _linhas_supabase('aluno', 'cod_aluno', [cod_aluno]).get(cod_aluno, {})
+        _completar(aluno, linha_aluno, ('documento', 'foto', 'foto_url', 'data_cadastro',
+                                        'criado_em', 'created_at', 'Cod_plano', 'status'))
         aluno['status'] = status_texto(aluno.get('status'))
+        aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
+        aluno['cpf'] = aluno['documento']
+        digitos_doc = re.sub(r'\D', '', aluno['documento'])
+        aluno['identificationType'] = 'CNPJ' if len(digitos_doc) == 14 else 'CPF'
+        aluno['foto_url'] = _foto_url(aluno)
+        cadastro = aluno.get('data_cadastro') or aluno.get('criado_em') or aluno.get('created_at')
+        try:
+            aluno['data_cadastro'] = parser.parse(str(cadastro)).strftime('%d/%m/%Y') if cadastro else ''
+        except Exception:
+            aluno['data_cadastro'] = limpar_none(cadastro)
 
         # Captura e força o tipo inteiro
         cod_instrutor_raw = aluno.get('Cod_instrutor') or aluno.get('cod_instrutor')
@@ -387,8 +450,6 @@ def perfil(request, cod_aluno):
 
         # Usa mapa_instrutores com int nas chaves
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
-        print("dados_instrutores:", dados_instrutores)
-        print("tipo dos itens:", [type(instrutor) for instrutor in dados_instrutores])
         dados_instrutores_raw = response.json()
         dados_instrutores = dados_instrutores_raw.get('dados', [])
 
@@ -400,7 +461,7 @@ def perfil(request, cod_aluno):
     # 🔍 Buscar treinos e exercícios
         try:
             url_treinos = f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'
-            response = api.get(url_treinos)
+            response = api.get(url_treinos, timeout=10)
 
             if response.status_code == 200:
                 dados_treinos = response.json()
@@ -452,13 +513,15 @@ def perfil(request, cod_aluno):
                                 'repeticoes': ex.get('repeticao', ex.get('repeticoes')),
                                 'carga': ex.get('carga'),
                                 'intervalo': ex.get('intervalo'),
-                                'observacao': ex.get('observacao'),
+                                'observacao': limpar_none(ex.get('observacao') or ex.get('observacoes')),
                                 'concluido': ex.get('concluido', False),
                                 'gif_url': gif_url,
                                 'gif_instrucao': gif_instrucao
                             })
 
                         treinos.append(treino)
+            elif response.status_code == 404:
+                treinos = []  # aluno sem treino: estado vazio, nao erro
             else:
                 messages.error(request, "Erro ao buscar dados dos treinos.")
         except Exception as e:
@@ -484,6 +547,8 @@ def perfil(request, cod_aluno):
 
             avaliacoes = sorted(avaliacoes, key=lambda x: x.data_avaliacao, reverse=True)
             ultima_avaliacao = avaliacoes[0] if avaliacoes else None
+        elif response.status_code == 404:
+            avaliacoes = []  # aluno sem avaliacoes: estado vazio
         else:
             messages.error(request, "Erro ao buscar avaliações.")
     except Exception as e:
@@ -625,12 +690,14 @@ def listar_treinos_do_aluno(request, cod_aluno):
     try:
         url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
         response = api.get(url, timeout=10)
+        if response.status_code == 404:
+            return JsonResponse([], safe=False)  # sem treino: lista vazia
         response.raise_for_status()
         data = response.json()
-
         return JsonResponse(data, safe=False)
-    except requests.exceptions.RequestException as e:
-        return JsonResponse({"message": "Erro ao consultar treinos.", "erro": str(e)}, status=400)
+    except requests.exceptions.RequestException:
+        logger.exception('Erro ao consultar treinos do aluno %s', cod_aluno)
+        return JsonResponse({"message": "Erro ao consultar treinos.", "erro": "Não foi possível consultar os treinos agora."}, status=400)
 
     
 def atualizar_status(request, cod_exercicio, cod_aluno):
@@ -648,15 +715,15 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
         url_api = f"https://api-flask-academia.onrender.com/atualizar/exercicio/{cod_exercicio}"
 
         try:
-            response = requests.put(url_api, json=dados, timeout=5)
+            response = api.put(url_api, json=dados, timeout=10)
 
             if response.status_code == 200:
                 messages.success(request, 'Status do exercício atualizado com sucesso!')
             else:
-                erro = response.json().get('message', 'Erro desconhecido')
-                messages.error(request, f"Erro da API: {erro}")
-        except requests.exceptions.RequestException as e:
-            messages.error(request, f"Erro ao conectar com API: {e}")
+                messages.error(request, f"Erro da API: {_erro_api(response, 'Não foi possível atualizar o exercício.')}")
+        except requests.exceptions.RequestException:
+            logger.exception('Erro ao atualizar exercicio %s', cod_exercicio)
+            messages.error(request, "Erro ao conectar com a API. Tente novamente.")
 
         return redirect('perfil', cod_aluno=cod_aluno)
 
@@ -684,7 +751,7 @@ def cadastrar_aluno(request):
         }
 
         try:
-            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno)
+            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno, timeout=10)
             if response.status_code == 201:
                 messages.success(request, 'Aluno cadastrado com sucesso!')
             else:
@@ -702,7 +769,8 @@ def graficos(request):
     try:
         response = api.get(url, timeout=10)
         response.raise_for_status()
-        alunos = response.json()
+        dados_grafico = response.json()
+        alunos = dados_grafico.get('dados', []) if isinstance(dados_grafico, dict) else dados_grafico
 
         ativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is True)
         inativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is False)
@@ -752,7 +820,17 @@ def dashboard(request):
         if response_instrutor.status_code == 200:
             dados_instrutor = response_instrutor.json().get('dados', [])
             instrutores = dados_instrutor
+            # /listar/instrutor nao devolve email/status: completar da
+            # tabela, senao todo instrutor aparece Inativo/sem e-mail e
+            # salvar a edicao apagava os dois.
+            linhas_instrutor = _linhas_supabase(
+                'instrutor', 'cod_instrutor',
+                [i.get('cod_instrutor') for i in instrutores])
             for instrutor in instrutores:
+                _completar(instrutor, linhas_instrutor.get(instrutor.get('cod_instrutor')),
+                           ('email', 'status', 'foto', 'foto_url'))
+                instrutor['email'] = limpar_none(instrutor.get('email'))
+                instrutor['foto_url'] = _foto_url(instrutor)
                 instrutor['status'] = status_bool(instrutor.get('status'))
 
             mapa_instrutores = {
@@ -771,7 +849,14 @@ def dashboard(request):
     total_inativos = 0
     total_ativos = 0
 
+    # /listar/aluno nao devolve Cod_plano/foto: completar da tabela,
+    # senao o Editar sempre mostra "Sem plano".
+    linhas_aluno = _linhas_supabase(
+        'aluno', 'cod_aluno', [a.get('cod_aluno') for a in dados_api])
     for aluno in dados_api:
+        _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
+                   ('Cod_plano', 'foto', 'foto_url', 'documento', 'status'))
+        aluno['foto_url'] = _foto_url(aluno)
         status = status_texto(aluno.get('status'))
         aluno['status'] = status
 
@@ -1126,31 +1211,48 @@ def dashboard_instrutor(request, cod_instrutor):
     try:
         url = f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'
         response = api.get(url, timeout=10)
-        response.raise_for_status()
-        data = response.json()
+        if response.status_code == 404:
+            data = {'alunos': []}  # instrutor sem alunos: estado vazio
+        else:
+            response.raise_for_status()
+            data = response.json()
 
-        alunos = data.get('alunos', [])
+        alunos = data.get('alunos', []) if isinstance(data, dict) else []
 
         # A rota /alunos/do/instrutor da API Flask nao devolve o campo
         # status, entao todos caiam em 'Sem status' no card e no modal
         # Ver. Busca o status real direto da tabela aluno, como o
         # admin e o perfil ja recebem da API, e normaliza igual.
-        status_por_aluno = {}
+        # A rota nao devolve status, foto nem documento: completar da
+        # tabela aluno e derivar o ultimo treino da tabela treino.
         ids_alunos = [a.get('cod_aluno') for a in alunos if a.get('cod_aluno') is not None]
+        linhas_aluno = _linhas_supabase('aluno', 'cod_aluno', ids_alunos)
+        ultimo_treino_por_aluno = {}
         if ids_alunos:
             try:
-                resp_status = supabase.table('aluno').select('cod_aluno, status') \
-                    .in_('cod_aluno', ids_alunos).execute()
-                status_por_aluno = {
-                    linha.get('cod_aluno'): linha.get('status')
-                    for linha in (resp_status.data or [])
-                }
-            except Exception as e:
-                print(f"Erro ao buscar status dos alunos: {e}")
-
+                resp_treinos = supabase.table('treino') \
+                    .select('cod_aluno, data_inicio, tipo_treino') \
+                    .in_('cod_aluno', ids_alunos) \
+                    .order('data_inicio', desc=True).execute()
+                for treino_linha in (resp_treinos.data or []):
+                    cod = treino_linha.get('cod_aluno')
+                    if cod not in ultimo_treino_por_aluno:
+                        quando = str(treino_linha.get('data_inicio') or '')[:10]
+                        try:
+                            quando = datetime.strptime(quando, '%Y-%m-%d').strftime('%d/%m/%Y')
+                        except ValueError:
+                            pass
+                        tipo = limpar_none(treino_linha.get('tipo_treino'))
+                        ultimo_treino_por_aluno[cod] = f"{tipo} · {quando}".strip(' ·')
+            except Exception:
+                logger.exception('Erro ao buscar ultimo treino dos alunos')
         for aluno in alunos:
-            bruto = status_por_aluno.get(aluno.get('cod_aluno'), aluno.get('status'))
-            aluno['status'] = status_texto(bruto)
+            _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
+                       ('status', 'foto', 'foto_url', 'documento', 'email', 'telefone'))
+            aluno['status'] = status_texto(aluno.get('status'))
+            aluno['cpf'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
+            aluno['foto_url'] = _foto_url(aluno)
+            aluno['ultimo_treino'] = ultimo_treino_por_aluno.get(aluno.get('cod_aluno'), '')
 
 
         instrutor_id = data.get('instrutor_id') or cod_instrutor
@@ -1314,15 +1416,21 @@ def salvar_avaliacao(request, cod_instrutor):
             if not aluno_do_instrutor(request, int(cod_aluno)):
                 return render(request, '403.html', status=403)
 
-            avaliacao = {
-                "cod_aluno": int(cod_aluno),
-                "data_avaliacao": data_avaliacao,
-                "peso": float(peso),
-                "altura": float(altura),
-                "imc": float(imc),
-                "meta": float(meta), 
-                "observacoes": observacoes
-            }
+            try:
+                avaliacao = {
+                    "cod_aluno": int(cod_aluno),
+                    "data_avaliacao": data_avaliacao,
+                    "peso": float(peso),
+                    "altura": float(altura),
+                    "imc": float(imc),
+                    # Meta e opcional no formulario: vazia vai como None,
+                    # nunca float('') estourando erro cru na tela.
+                    "meta": float(meta) if str(meta or '').strip() else None,
+                    "observacoes": observacoes
+                }
+            except (TypeError, ValueError):
+                messages.error(request, 'Confira os números da avaliação (peso, altura, IMC e meta).')
+                return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
             url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
             response = api.post(url, json=avaliacao, timeout=10)
@@ -1330,10 +1438,10 @@ def salvar_avaliacao(request, cod_instrutor):
             if response.status_code == 201:
                 messages.success(request, 'Avaliação salva com sucesso!')
             else:
-                erro_msg = response.json().get('message', 'Erro desconhecido ao salvar avaliação.')
-                messages.error(request, f'Erro ao salvar avaliação: {erro_msg}')
-        except Exception as e:
-            messages.error(request, f'Erro inesperado: {str(e)}')
+                messages.error(request, f"Erro ao salvar avaliação: {_erro_api(response, 'Não foi possível salvar a avaliação.')}")
+        except Exception:
+            logger.exception('Erro inesperado ao salvar avaliacao')
+            messages.error(request, 'Erro inesperado ao salvar a avaliação. Tente novamente.')
 
         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
@@ -1386,6 +1494,11 @@ def listar_avaliacoes(request, cod_aluno):
 
                 request.session['ultima_avaliacao'] = request.session['avaliacoes'][0] if avaliacoes else None
 
+        elif response.status_code == 404:
+            avaliacoes = []  # aluno sem avaliacoes: estado vazio
+        elif response.status_code == 404:
+            request.session['avaliacoes'] = []
+            request.session['ultima_avaliacao'] = None
         else:
             messages.error(request, "Erro ao buscar avaliações.")
     except Exception:
@@ -1434,29 +1547,20 @@ def adicionar_treino(request):
 
         response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload, timeout=10)
 
-        # 🔍 DEBUG: veja o que a API retorna
-        print("=== RESPOSTA DA API ===")
-        print("Status code:", response.status_code)
-        print("Response text:", response.text)
-        print("=======================")
-
         if response.status_code not in [200, 201]:
+            logger.warning('API recusou criar treino: status %s', response.status_code)
             return JsonResponse({
                 "message": "Erro ao criar treino.",
-                "erro": response.text,
-                "payload": treino_payload
+                "erro": _erro_api(response, 'Não foi possível criar o treino. Confira os dados e tente novamente.'),
             }, status=400)
 
-        return JsonResponse({
-            "status": "success",
-            "cod_treino": cod_treino,
-            "api_response": response.json()  # mostra a resposta retornada pela API
-        })
+        return JsonResponse({"status": "success", "cod_treino": cod_treino})
 
     except json.JSONDecodeError:
         return JsonResponse({"message": "Dados inválidos no corpo da requisição."}, status=400)
-    except Exception as e:
-        return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
+    except Exception:
+        logger.exception('Erro inesperado ao criar treino')
+        return JsonResponse({"message": "Erro inesperado. Tente novamente."}, status=500)
 
 
 def adicionar_exercicios_ao_treino(request):
@@ -1494,21 +1598,21 @@ def adicionar_exercicios_ao_treino(request):
             }
 
             response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload, timeout=10)
-            print(">>> ENVIANDO:", payload)
-            print(">>> RESPOSTA:", response.status_code, response.text)
 
             if response.status_code not in [200, 201]:
+                logger.warning('API recusou criar exercicio: status %s', response.status_code)
                 return JsonResponse({
-                    "message": "Erro ao criar exercício na API Flask.",
-                    "erro": response.text
+                    "message": "Erro ao criar exercício.",
+                    "erro": _erro_api(response, 'Não foi possível criar o exercício. Confira os dados e tente novamente.')
                 }, status=400)
 
         return JsonResponse({"status": "success", "message": "Exercícios cadastrados com sucesso."})
 
     except json.JSONDecodeError as e:
         return JsonResponse({"message": "Erro ao processar JSON.", "erro": str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({"message": f"Erro inesperado: {str(e)}"}, status=500)
+    except Exception:
+        logger.exception('Erro inesperado ao criar exercicios')
+        return JsonResponse({"message": "Erro inesperado. Tente novamente."}, status=500)
 
 def _grafico_imc_png(avaliacoes):
     """PNG (bytes) da evolução do IMC, ou None sem dados suficientes."""

@@ -91,7 +91,7 @@
                                 <input type="search" id="searchInputStudents" class="erp-input" placeholder="Ex.: Maria"></div>
                             <div class="pv-field"><label for="statusFilterStudents">Status</label>
                                 <select id="statusFilterStudents" class="erp-select">
-                                    <option value="">Todos</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
+                                    <option value="">Todos</option><option value="">Manter status atual</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
                                 </select></div>
                             <div class="pv-field"><label for="filter_instrutor">Instrutor</label>
                                 <select id="filter_instrutor" class="erp-select">
@@ -510,7 +510,7 @@
                 <div><label class="erp-muted" for="ed-aluno-telefone">Telefone</label><input id="ed-aluno-telefone" name="telefone" class="erp-input"></div>
                 <div><label class="erp-muted" for="ed-aluno-status">Status</label>
                     <select id="ed-aluno-status" name="status" class="erp-select">
-                        <option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
+                        <option value="">Manter status atual</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
                     </select></div>
                 <div><label class="erp-muted" for="ed-aluno-instrutor">Instrutor</label>
                     <select id="ed-aluno-instrutor" name="Cod_instrutor" class="erp-select">
@@ -584,7 +584,7 @@
                 <div><label class="erp-muted" for="ed-inst-funcao">Função</label><input id="ed-inst-funcao" name="funcao" class="erp-input"></div>
                 <div><label class="erp-muted" for="ed-inst-status">Status</label>
                     <select id="ed-inst-status" name="status" class="erp-select">
-                        <option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
+                        <option value="">Manter status atual</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
                     </select></div>
             </div>
             <div class="flex justify-end gap-4">
@@ -668,7 +668,7 @@
             telefone: "{{ instrutor.telefone|default:''|escapejs }}",
             email: "{{ instrutor.email|default:''|escapejs }}",
             funcao: "{{ instrutor.funcao|default:''|escapejs }}",
-            status: "{{ instrutor.status|yesno:'Ativo,Inativo' }}",
+            status: "{% if instrutor.status is True %}Ativo{% elif instrutor.status is False %}Inativo{% else %}Sem status{% endif %}",
             total_alunos: "{{ instrutor.total_alunos|default:0 }}",
             total_avaliacoes: "{{ instrutor.total_avaliacoes|default:0 }}"
         } {% if not forloop.last %}, {% endif %}
@@ -751,7 +751,7 @@
                 valorCampo('ed-aluno-cpf', aluno.cpf);
                 valorCampo('ed-aluno-email', aluno.email);
                 valorCampo('ed-aluno-telefone', aluno.telefone);
-                valorCampo('ed-aluno-status', aluno.status === 'Ativo' ? 'Ativo' : 'Inativo');
+                valorCampo('ed-aluno-status', aluno.status === 'Ativo' || aluno.status === 'Inativo' ? aluno.status : '');
                 valorCampo('ed-aluno-instrutor', aluno.cod_instrutor);
                 valorCampo('ed-aluno-plano', aluno.cod_plano);
                 openModal('modalEditarAluno');
@@ -782,7 +782,7 @@
                 valorCampo('ed-inst-telefone', instrutor.telefone);
                 valorCampo('ed-inst-email', instrutor.email);
                 valorCampo('ed-inst-funcao', instrutor.funcao);
-                valorCampo('ed-inst-status', instrutor.status === 'Ativo' ? 'Ativo' : 'Inativo');
+                valorCampo('ed-inst-status', instrutor.status === 'Ativo' || instrutor.status === 'Inativo' ? instrutor.status : '');
                 openModal('modalEditarInstrutor');
             } else if (btnInst.dataset.acaoInstrutor === 'excluir') {
                 document.getElementById('formExcluirInstrutor').action = urlComCodigo(URLS_ADMIN.excluirInstrutor, instrutor.cod_instrutor);

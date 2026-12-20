@@ -598,7 +598,7 @@
           <td>
             <div class="flex items-center">
               <div class="flex-shrink-0">
-                <img class="erp-avatar" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">
+                ${aluno.foto ? `<img class="erp-avatar" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">` : `<span class="erp-avatar">${esc((aluno.nome || '').trim().charAt(0).toUpperCase())}</span>`}
               </div>
               <div class="ml-4">
                 <div class="text-sm font-semibold">${esc(aluno.nome)}</div>
@@ -687,7 +687,7 @@
               document.getElementById('verCpf').textContent = cpf;
               document.getElementById('verStatus').textContent = status;
               document.getElementById('verTreino').textContent = treino;
-              document.getElementById('verFoto').src = foto;
+              var verFoto = document.getElementById('verFoto'); if (foto) { verFoto.src = foto; verFoto.style.display = ''; } else { verFoto.removeAttribute('src'); verFoto.style.display = 'none'; }
               document.getElementById('verAlunoModal').classList.remove('hidden');
             }
 
