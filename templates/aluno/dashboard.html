@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | ERP Way Systems</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220e">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220f">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -43,8 +43,9 @@
                         inactiveClasses: 'text-gray-500 hover:text-gray-700'
                     }">
                     <div class="erp-panel-head">
-                        <div><h2>Alunos</h2><p class="sub">Filtros funcionais: status, instrutor e busca por nome.</p></div>
-                        <span class="pv-pill grey">{{ total_alunos }} alunos</span>{% if alunos|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosAlunos'); renderTodosAlunos();">Ver todos</button>{% endif %}<button id="clearStudentFilters" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Limpar filtros</button>
+                        <div><h2 x-text="openTab === 1 ? 'Alunos' : 'Instrutores'">Alunos</h2><p class="sub" x-text="openTab === 1 ? 'Gestão de todos os alunos. Ações abrem modal aqui.' : 'Gestão de toda a equipe. Ações abrem modal aqui.'">Gestão de todos os alunos. Ações abrem modal aqui.</p></div>
+                        {% if alunos|length > 3 %}<button type="button" x-show="openTab === 1" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosAlunos'); renderTodosAlunos();">Ver todos</button>{% endif %}
+                        {% if instrutores|length > 3 %}<button type="button" x-show="openTab === 2" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosInstrutores'); renderTodosInstrutores();">Ver todos</button>{% endif %}
                     </div>
                     <div class="pv-seg" role="tablist" aria-label="Alunos ou instrutores">
                         <button type="button" id="tabAlunos" class="on" @click="openTab = 1; renderStudentsTable(); document.getElementById('tabAlunos').classList.add('on'); document.getElementById('tabInstrutores').classList.remove('on');">Alunos</button>
@@ -94,53 +95,29 @@
                                     {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>{% endfor %}
                                 </select></div>
                         </div>
-
-                        <div class="erp-table-wrap">
-                            <table class="erp-table">
-                                <thead>
-                                    <tr>
-                                        <th>Aluno</th>
-                                        <th>Contato</th>
-                                        <th>Status</th>
-                                        <th>Instrutor</th>
-                                        <th>Ações</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="studentsTableBody"></tbody>
-                            </table>
+                        <div style="display:flex;justify-content:flex-end;margin:-4px 0 10px">
+                            <button id="clearStudentFilters" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Limpar filtros</button>
                         </div>
-                        <div class="flex justify-center items-center gap-4">
-                            <button id="prevStudentPage" type="button" class="erp-btn-ghost erp-btn-sm">Anterior</button>
-                            <span id="studentPageInfo" class="erp-muted"></span>
-                            <button id="nextStudentPage" type="button" class="erp-btn-ghost erp-btn-sm">Próxima</button>
+
+                        <div class="pv-card-body" id="studentsList"></div>
+                        <div class="pv-pager">
+                            <button id="prevStudentPage" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Anterior</button>
+                            <span id="studentPageInfo" class="pv-pager-info"></span>
+                            <button id="nextStudentPage" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Próxima</button>
                         </div>
                     </div>
 
                     <div x-show="openTab === 2">
-                        <div class="erp-search" style="display:flex;gap:10px;align-items:center">
-                            <input type="text" id="searchInputInstructors" class="erp-input" style="flex:1"
-                                placeholder="Buscar por nome, número Confef, ou telefone...">
-                            {% if instrutores|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosInstrutores'); renderTodosInstrutores();">Ver todos</button>{% endif %}
+                        <div class="pv-filters" style="grid-template-columns:1fr">
+                            <div class="pv-field"><label for="searchInputInstructors">Buscar instrutor</label>
+                                <input type="search" id="searchInputInstructors" class="erp-input"
+                                    placeholder="Nome, número Confef ou telefone..."></div>
                         </div>
-                        <div class="erp-table-wrap">
-                            <table class="erp-table">
-                                <thead>
-                                    <tr>
-                                        <th>ID</th>
-                                        <th>Nome</th>
-                                        <th>Num. Confef</th>
-                                        <th>Telefone</th>
-                                        <th>Função</th>
-                                        <th>Ações</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="instructorsTableBody"></tbody>
-                            </table>
-                        </div>
-                        <div class="flex justify-center items-center gap-4">
-                            <button id="prevInstructorPage" type="button" class="erp-btn-ghost erp-btn-sm">Anterior</button>
-                            <span id="instructorPageInfo" class="erp-muted"></span>
-                            <button id="nextInstructorPage" type="button" class="erp-btn-ghost erp-btn-sm">Próxima</button>
+                        <div class="pv-card-body" id="instructorsList"></div>
+                        <div class="pv-pager">
+                            <button id="prevInstructorPage" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Anterior</button>
+                            <span id="instructorPageInfo" class="pv-pager-info"></span>
+                            <button id="nextInstructorPage" type="button" class="erp-btn erp-btn-ghost erp-btn-sm">Próxima</button>
                         </div>
                     </div>
                 </div>
@@ -443,12 +420,7 @@
         <p class="erp-eyebrow">Gestão</p>
         <h2 class="erp-title">Todos os alunos</h2>
         <p class="erp-muted">Respeita a busca e os filtros do card. Ver, editar, excluir e PDF sem sair da área do administrador.</p>
-        <div class="erp-table-wrap pv-scroll">
-            <table class="erp-table">
-                <thead><tr><th>Aluno</th><th>Contato</th><th>Status</th><th>Instrutor</th><th>Ações</th></tr></thead>
-                <tbody id="todosAlunosBody"></tbody>
-            </table>
-        </div>
+        <div class="pv-scroll" id="todosAlunosBody"></div>
     </div>
 </div>
 
@@ -458,12 +430,7 @@
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalTodosInstrutores')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Equipe</p>
         <h2 class="erp-title">Todos os instrutores</h2>
-        <div class="erp-table-wrap pv-scroll">
-            <table class="erp-table">
-                <thead><tr><th>Nome</th><th>Num. Confef</th><th>Telefone</th><th>Função</th><th>Alunos</th><th>Ações</th></tr></thead>
-                <tbody id="todosInstrutoresBody"></tbody>
-            </table>
-        </div>
+        <div class="pv-scroll" id="todosInstrutoresBody"></div>
     </div>
 </div>
 
@@ -713,15 +680,35 @@
         const cod = esc(aluno.cod_aluno);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="editar" data-cod="${cod}">Editar</button>`
-            + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfAluno, aluno.cod_aluno)}">PDF</a>`
-            + `<button type="button" class="erp-btn erp-btn-sm pv-btn-danger" data-acao-aluno="excluir" data-cod="${cod}">Excluir</button>`;
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-aluno="excluir" data-cod="${cod}">Excluir</button>`
+            + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfAluno, aluno.cod_aluno)}">PDF</a>`;
     }
     function acoesInstrutor(instrutor) {
         const cod = esc(instrutor.cod_instrutor);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="editar" data-cod="${cod}">Editar</button>`
-            + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfInstrutor, instrutor.cod_instrutor)}">PDF</a>`
-            + `<button type="button" class="erp-btn erp-btn-sm pv-btn-danger" data-acao-instrutor="excluir" data-cod="${cod}">Excluir</button>`;
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-instrutor="excluir" data-cod="${cod}">Excluir</button>`
+            + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfInstrutor, instrutor.cod_instrutor)}">PDF</a>`;
+    }
+    // Linha no mesmo padrão do card Meus alunos do instrutor.
+    function linhaAluno(aluno) {
+        const nome = (aluno.nome + ' ' + (aluno.sobrenome || '')).trim();
+        const inicial = (aluno.nome || '').trim().charAt(0).toUpperCase();
+        const detalhe = [aluno.email, aluno.nome_instrutor ? 'instrutor ' + aluno.nome_instrutor : ''].filter(Boolean).join(' · ');
+        return `<div class="pv-aluno"><div class="pv-aluno-top">`
+            + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
+            + `<div class="grow"><b>${esc(nome)}</b><small>${esc(detalhe)}</small></div>`
+            + `<span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span></div>`
+            + `<div class="pv-actions">${acoesAluno(aluno)}</div></div>`;
+    }
+    function linhaInstrutor(instrutor) {
+        const inicial = (instrutor.nome || '').trim().charAt(0).toUpperCase();
+        const detalhe = [instrutor.email, instrutor.funcao, instrutor.total_alunos + ' aluno(s)'].filter(Boolean).join(' · ');
+        return `<div class="pv-aluno"><div class="pv-aluno-top">`
+            + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
+            + `<div class="grow"><b>${esc(instrutor.nome)}</b><small>${esc(detalhe)}</small></div>`
+            + `<span class="erp-chip ${instrutor.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(instrutor.status)}</span></div>`
+            + `<div class="pv-actions">${acoesInstrutor(instrutor)}</div></div>`;
     }
     function preencher(id, valor) {
         const el = document.getElementById(id);
@@ -794,24 +781,13 @@
     });
     function renderTodosAlunos() {
         const body = document.getElementById('todosAlunosBody');
-        body.innerHTML = filteredStudents.length ? filteredStudents.map(aluno => `
-            <tr><td data-label="Aluno"><strong>${esc(aluno.nome)} ${esc(aluno.sobrenome)}</strong><div class="erp-muted">${esc(aluno.email)}</div></td>
-            <td data-label="Contato">${esc(aluno.telefone)}<div class="erp-muted">${esc(aluno.cpf)}</div></td>
-            <td data-label="Status"><span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span></td>
-            <td data-label="Instrutor">${esc(aluno.nome_instrutor)}</td>
-            <td data-label="Ações"><span class="pv-row-actions">${acoesAluno(aluno)}</span></td></tr>`).join('')
-            : '<tr><td colspan="5" class="erp-muted" style="text-align:center">Nenhum aluno encontrado.</td></tr>';
+        body.innerHTML = filteredStudents.length ? filteredStudents.map(linhaAluno).join('')
+            : '<div class="pv-empty">Nenhum aluno encontrado.</div>';
     }
     function renderTodosInstrutores() {
         const body = document.getElementById('todosInstrutoresBody');
-        body.innerHTML = filteredInstructors.length ? filteredInstructors.map(instrutor => `
-            <tr><td data-label="Nome"><strong>${esc(instrutor.nome)}</strong><div class="erp-muted">${esc(instrutor.email)}</div></td>
-            <td data-label="Num. Confef">${esc(instrutor.num_confef)}</td>
-            <td data-label="Telefone">${esc(instrutor.telefone)}</td>
-            <td data-label="Função">${esc(instrutor.funcao)}</td>
-            <td data-label="Alunos">${esc(instrutor.total_alunos)}</td>
-            <td data-label="Ações"><span class="pv-row-actions">${acoesInstrutor(instrutor)}</span></td></tr>`).join('')
-            : '<tr><td colspan="6" class="erp-muted" style="text-align:center">Nenhum instrutor encontrado.</td></tr>';
+        body.innerHTML = filteredInstructors.length ? filteredInstructors.map(linhaInstrutor).join('')
+            : '<div class="pv-empty">Nenhum instrutor encontrado.</div>';
     }
 
 
@@ -819,7 +795,7 @@
     let currentStudentPage = 1;
     let filteredStudents = allStudents;
 
-    const studentsTableBody = document.getElementById('studentsTableBody');
+    const studentsList = document.getElementById('studentsList');
     const studentPageInfo = document.getElementById('studentPageInfo');
     const prevStudentPageBtn = document.getElementById('prevStudentPage');
     const nextStudentPageBtn = document.getElementById('nextStudentPage');
@@ -829,37 +805,12 @@
 
     function renderStudentsTable() {
         const start = (currentStudentPage - 1) * itemsPerPage;
-        const end = start + itemsPerPage;
-        const paginatedStudents = filteredStudents.slice(start, end);
-
-        studentsTableBody.innerHTML = '';
-
-        if (paginatedStudents.length === 0) {
-            const row = document.createElement('tr');
-            row.innerHTML = `
-                <td colspan="5" class="erp-muted" style="text-align:center">
-                    Nenhum aluno encontrado.
-                </td>
-            `;
-            studentsTableBody.appendChild(row);
-        } else {
-            paginatedStudents.forEach((aluno, i) => {
-                const row = document.createElement('tr');
-                const iniciais = (aluno.nome || '').trim().split(/\s+/).slice(0,2).map(p => p.charAt(0).toUpperCase()).join('');
-                row.innerHTML = `
-                    <td data-label="Aluno"><span class="erp-person"><span class="erp-avatar c${(i % 5) + 1}" aria-hidden="true">${esc(iniciais)}</span><span><strong>${esc(aluno.nome)}</strong><small>${esc(aluno.email)}</small></span></span></td>
-                    <td data-label="Contato">${esc(aluno.telefone)}<div class="erp-muted">${esc(aluno.cpf)}</div></td>
-                    <td data-label="Status"><span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span></td>
-                    <td data-label="Instrutor">${esc(aluno.nome_instrutor)}</td>
-                    <td data-label="Ações"><span class="pv-row-actions">${acoesAluno(aluno)}</span></td>
-                `;
-                studentsTableBody.appendChild(row);
-            });
-        }
-
+        const paginatedStudents = filteredStudents.slice(start, start + itemsPerPage);
+        studentsList.innerHTML = paginatedStudents.length
+            ? paginatedStudents.map(linhaAluno).join('')
+            : '<div class="pv-empty">Nenhum aluno encontrado.</div>';
         const totalPages = Math.ceil(filteredStudents.length / itemsPerPage) || 1;
         studentPageInfo.textContent = `Página ${currentStudentPage} de ${totalPages}`;
-
         prevStudentPageBtn.disabled = currentStudentPage === 1;
         nextStudentPageBtn.disabled = currentStudentPage === totalPages;
     }
@@ -921,7 +872,7 @@ clearStudentFilters.addEventListener('click', () => {
     let currentInstructorPage = 1;
     let filteredInstructors = allInstructors;
 
-    const instructorsTableBody = document.getElementById('instructorsTableBody');
+    const instructorsList = document.getElementById('instructorsList');
     const instructorPageInfo = document.getElementById('instructorPageInfo');
     const prevInstructorPageBtn = document.getElementById('prevInstructorPage');
     const nextInstructorPageBtn = document.getElementById('nextInstructorPage');
@@ -929,38 +880,12 @@ clearStudentFilters.addEventListener('click', () => {
 
     function renderInstructorsTable() {
         const start = (currentInstructorPage - 1) * itemsPerPage;
-        const end = start + itemsPerPage;
-        const paginatedInstructors = filteredInstructors.slice(start, end);
-
-        instructorsTableBody.innerHTML = '';
-
-        if (paginatedInstructors.length === 0) {
-            const row = document.createElement('tr');
-            row.innerHTML = `
-                <td colspan="6" class="erp-muted" style="text-align:center">
-                    Nenhum instrutor encontrado.
-                </td>
-            `;
-            instructorsTableBody.appendChild(row);
-        } else {
-            paginatedInstructors.forEach(instrutor => {
-                const row = document.createElement('tr');
-                
-                row.innerHTML = `
-                    <td data-label="ID">${esc(instrutor.cod_instrutor)}</td>
-                    <td data-label="Nome"><span class="erp-avatar" aria-hidden="true">${esc((instrutor.nome || '').trim().charAt(0).toUpperCase())}</span> ${esc(instrutor.nome)}</td>
-                    <td data-label="Num. Confef">${esc(instrutor.num_confef)}</td>
-                    <td data-label="Telefone">${esc(instrutor.telefone)}</td>
-                    <td data-label="Função">${esc(instrutor.funcao)}</td>
-                    <td data-label="Ações"><span class="pv-row-actions">${acoesInstrutor(instrutor)}</span></td>
-                `;
-                instructorsTableBody.appendChild(row);
-            });
-        }
-
+        const paginatedInstructors = filteredInstructors.slice(start, start + itemsPerPage);
+        instructorsList.innerHTML = paginatedInstructors.length
+            ? paginatedInstructors.map(linhaInstrutor).join('')
+            : '<div class="pv-empty">Nenhum instrutor encontrado.</div>';
         const totalPages = Math.ceil(filteredInstructors.length / itemsPerPage) || 1;
         instructorPageInfo.textContent = `Página ${currentInstructorPage} de ${totalPages}`;
-
         prevInstructorPageBtn.disabled = currentInstructorPage === 1;
         nextInstructorPageBtn.disabled = currentInstructorPage === totalPages;
     }
