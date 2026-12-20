@@ -753,6 +753,17 @@ def dashboard_instrutor(request, cod_instrutor):
 
     except requests.exceptions.RequestException as e:
         return render(request, 'instrutor/dashboard.html', {
+            'cod_instrutor': cod_instrutor,
+            'instrutor_nome': 'Nome não disponível',
+            'alunos': [],
+            'dia': dia,
+            'year': datetime.now().year,
+            'treino_count': 0,
+            'avaliacao_count': 0,
+            'ultimos_treinos': [],
+            'ultimas_avaliacoes': [],
+            'mapa_alunos': {},
+            'alunos_ids': [],
             'error': 'Erro ao se comunicar com a API.',
             'exception': str(e)
         })
