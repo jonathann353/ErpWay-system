@@ -611,6 +611,7 @@ def perfil(request, cod_aluno):
                             'observacoes': treino_data.get('observacoes'),
                             'data_inicio': data_inicio,
                             'data_final': data_final,
+                            'conclusao': status_bool(treino_data.get('conclusao', treino_data.get('treino_concluido'))) is True,
                             'exercicios': []
                         }
 
@@ -822,6 +823,54 @@ def listar_treinos_do_aluno(request, cod_aluno):
         return JsonResponse({"message": "Erro ao consultar treinos.", "erro": "Não foi possível consultar os treinos agora."}, status=400)
 
     
+def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
+    """Grava treino.conclusao conforme os exercicios do treino.
+
+    Marcar um exercicio nao conclui o treino sozinho: conclusao vira
+    True apenas quando todos os exercicios daquele treino estao
+    feitos, e volta a False se algum for desmarcado. Retorna o valor
+    gravado, ou None se nao foi possivel sincronizar.
+    """
+    try:
+        resp_ex = supabase.table('exercicio') \
+            .select('cod_exercicio, cod_treino, concluido') \
+            .eq('cod_exercicio', cod_exercicio).execute()
+        linhas_ex = resp_ex.data or []
+        if not linhas_ex:
+            return None
+        cod_treino = linhas_ex[0].get('cod_treino')
+        if cod_treino is None:
+            return None
+
+        resp_todos = supabase.table('exercicio') \
+            .select('cod_exercicio, concluido') \
+            .eq('cod_treino', cod_treino).execute()
+        exercicios = resp_todos.data or []
+        if not exercicios:
+            exercicios = linhas_ex
+
+        # A API acabou de gravar este exercicio; usa o status pedido
+        # para ele, sem depender de releitura imediata do banco.
+        estados = []
+        viu_atual = False
+        for ex in exercicios:
+            if str(ex.get('cod_exercicio')) == str(cod_exercicio):
+                estados.append(bool(status))
+                viu_atual = True
+            else:
+                estados.append(status_bool(ex.get('concluido')) is True)
+        if not viu_atual:
+            estados.append(bool(status))
+
+        conclusao = bool(estados) and all(estados)
+        supabase.table('treino').update({'conclusao': conclusao}) \
+            .eq('cod_treino', cod_treino).eq('cod_aluno', cod_aluno).execute()
+        return conclusao
+    except Exception:
+        logger.exception('Erro ao sincronizar conclusao do treino do exercicio %s', cod_exercicio)
+        return None
+
+
 def atualizar_status(request, cod_exercicio, cod_aluno):
 
     if not pode_agir_como_aluno(request, cod_aluno):
@@ -840,7 +889,13 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
             response = api.put(url_api, json=dados, timeout=10)
 
             if response.status_code == 200:
-                messages.success(request, 'Status do exercício atualizado com sucesso!')
+                conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
+                if conclusao is True:
+                    messages.success(request, 'Exercício feito. Treino concluído!')
+                elif conclusao is False:
+                    messages.success(request, 'Status do exercício atualizado com sucesso!')
+                else:
+                    messages.warning(request, 'Exercício atualizado, mas não foi possível sincronizar a conclusão do treino.')
             else:
                 messages.error(request, f"Erro da API: {_erro_api(response, 'Não foi possível atualizar o exercício.')}")
         except requests.exceptions.RequestException:
