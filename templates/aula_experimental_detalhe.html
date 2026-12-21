@@ -1,0 +1,59 @@
+{% comment %}Modal de detalhes da aula experimental, compartilhado admin/instrutor.
+Dados vêm de aulas_experimentais_detalhes (json_script), montados na view
+só com campos que existem na tabela aulas_experimentais.{% endcomment %}
+{{ aulas_experimentais_detalhes|default:"[]"|json_script:"aulas-experimentais-dados" }}
+<div id="modalDetalheAula" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="detalheAulaNome">
+    <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalDetalheAula')" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Aula experimental</p>
+        <h2 class="erp-title" id="detalheAulaNome">—</h2>
+        <p class="erp-muted" id="detalheAulaResumo"></p>
+        <div class="pv-detalhe-grid" id="detalheAulaCampos"></div>
+        <div class="flex justify-end gap-4 mt-4">
+            <button type="button" onclick="closeModal('modalDetalheAula')" class="erp-btn-ghost">Fechar</button>
+        </div>
+    </div>
+</div>
+<script>
+(function(){
+  var dados=[];
+  try{ dados=JSON.parse(document.getElementById('aulas-experimentais-dados').textContent)||[]; }catch(e){ dados=[]; }
+  function campo(rotulo, valor){
+    var div=document.createElement('div'); div.className='pv-detalhe-campo';
+    var dt=document.createElement('span'); dt.textContent=rotulo;
+    var dd=document.createElement('b');
+    if(valor){ dd.textContent=valor; } else { dd.textContent='Não informado'; dd.className='pv-detalhe-vazio'; }
+    div.appendChild(dt); div.appendChild(dd); return div;
+  }
+  window.abrirDetalheAula=function(idx){
+    var aula=dados[idx]; if(!aula) return;
+    document.getElementById('detalheAulaNome').textContent=aula.nome||'Aula experimental';
+    var resumo=[aula.data_br, aula.hora_curta ? 'às '+aula.hora_curta : '', aula.status].filter(Boolean).join(' · ');
+    document.getElementById('detalheAulaResumo').textContent=resumo;
+    var box=document.getElementById('detalheAulaCampos'); box.innerHTML='';
+    [
+      ['Nome', aula.nome],
+      ['Tipo', aula.tipo_label],
+      ['Telefone', aula.telefone],
+      ['E-mail', aula.email],
+      ['Data da aula', aula.data_br],
+      ['Horário', aula.hora_curta],
+      ['Objetivo', aula.objetivo],
+      ['Instrutor responsável', aula.nome_instrutor],
+      ['Plano de interesse', aula.plano_nome],
+      ['Status', aula.status],
+      ['Observações', aula.observacoes],
+      ['Agendado em', aula.criado_em_br]
+    ].forEach(function(par){ box.appendChild(campo(par[0], par[1])); });
+    if(window.closeModal) closeModal('modalAgendaCompleta');
+    if(window.closeModal) closeModal('modalAgendaInstrutorCompleta');
+    openModal('modalDetalheAula');
+  };
+  document.querySelectorAll('[data-aula-idx]').forEach(function(el){
+    el.addEventListener('click', function(){ abrirDetalheAula(parseInt(el.getAttribute('data-aula-idx'),10)); });
+    el.addEventListener('keydown', function(ev){
+      if(ev.key==='Enter'||ev.key===' '){ ev.preventDefault(); abrirDetalheAula(parseInt(el.getAttribute('data-aula-idx'),10)); }
+    });
+  });
+})();
+</script>

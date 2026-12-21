@@ -173,6 +173,65 @@ def limpar_none(valor):
     texto = str(valor).strip()
     return '' if texto.lower() in ('none', 'null', 'undefined') else texto
 
+
+def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
+    """Enriquece aulas experimentais para card e modal de detalhes.
+
+    So usa campos que existem em public.aulas_experimentais (nome, email,
+    telefone, tipo, cod_plano_interesse, cod_instrutor, data_aula,
+    hora_aula, objetivo, observacoes, status, criado_em). Campo vazio
+    continua vazio: a tela mostra "Nao informado", sem inventar dado.
+    Retorna (aulas, detalhes) na mesma ordem; o indice liga a linha
+    clicada ao detalhe no modal.
+    """
+    mapa_instrutores = mapa_instrutores or {}
+    mapa_planos = {}
+    for plano in planos or []:
+        if isinstance(plano, dict) and plano.get('id') is not None:
+            mapa_planos[plano['id']] = limpar_none(plano.get('nome'))
+            mapa_planos[str(plano['id'])] = limpar_none(plano.get('nome'))
+    detalhes = []
+    for aula in aulas or []:
+        if not isinstance(aula, dict):
+            continue
+        cod_instrutor = aula.get('cod_instrutor')
+        nome_instrutor = (limpar_none(aula.get('nome_instrutor'))
+                          or mapa_instrutores.get(cod_instrutor)
+                          or mapa_instrutores.get(str(cod_instrutor))
+                          or 'Não atribuído')
+        aula['nome_instrutor'] = nome_instrutor
+        data_aula = _parse_data(aula.get('data_aula'))
+        data_br = data_aula.strftime('%d/%m/%Y') if data_aula else limpar_none(aula.get('data_aula'))
+        hora_curta = limpar_none(aula.get('hora_aula'))[:5]
+        aula['data_br'] = data_br
+        aula['hora_curta'] = hora_curta
+        criado = None
+        if aula.get('criado_em'):
+            try:
+                criado = parser.parse(str(aula['criado_em']))
+                if criado.tzinfo is None:
+                    criado = criado.replace(tzinfo=FUSO_SP)
+                criado = criado.astimezone(FUSO_SP).strftime('%d/%m/%Y às %H:%M')
+            except (ValueError, TypeError):
+                criado = limpar_none(aula.get('criado_em'))
+        tipo = limpar_none(aula.get('tipo')).lower()
+        detalhes.append({
+            'nome': limpar_none(aula.get('nome')),
+            'email': limpar_none(aula.get('email')),
+            'telefone': limpar_none(aula.get('telefone')),
+            'tipo_label': {'visitante': 'Visitante', 'aluno': 'Aluno novo'}.get(tipo, limpar_none(aula.get('tipo'))),
+            'data_br': data_br,
+            'hora_curta': hora_curta,
+            'objetivo': limpar_none(aula.get('objetivo')),
+            'observacoes': limpar_none(aula.get('observacoes')),
+            'status': limpar_none(aula.get('status')),
+            'nome_instrutor': nome_instrutor,
+            'plano_nome': mapa_planos.get(aula.get('cod_plano_interesse'))
+                          or mapa_planos.get(str(aula.get('cod_plano_interesse'))) or '',
+            'criado_em_br': criado or '',
+        })
+    return aulas or [], detalhes
+
 def nome_completo(nome, sobrenome=None):
     return ' '.join(x for x in (limpar_none(nome), limpar_none(sobrenome)) if x)
 
@@ -1457,13 +1516,13 @@ def dashboard(request):
         if isinstance(resp_agenda, Exception):
             raise resp_agenda
         aulas_experimentais = resp_agenda.data or []
-        for aula in aulas_experimentais:
-            aula['nome_instrutor'] = mapa_instrutores.get(aula.get('cod_instrutor'), 'Não atribuído')
     except Exception:
         agenda_disponivel = False
         aulas_experimentais = []
 
     planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
+    aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
+        aulas_experimentais, mapa_instrutores, planos)
     return render(request, 'aluno/dashboard.html', {
         'alunos': alunos,
         'total_alunos': total_alunos,
@@ -1482,6 +1541,7 @@ def dashboard(request):
         'qtd_aprovados': qtd_aprovados,
         'qtd_pendentes': qtd_pendentes,
         'aulas_experimentais': aulas_experimentais,
+        'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
     })
     
@@ -1787,6 +1847,11 @@ def dashboard_instrutor(request, cod_instrutor):
         instrutor=lambda: _linhas_supabase('instrutor', 'cod_instrutor', [cod_instrutor]),
         treinos=_treinos_instrutor,
         avaliacoes=_avaliacoes_instrutor,
+        agenda=lambda: supabase.table('aulas_experimentais').select('*')
+            .eq('cod_instrutor', cod_instrutor)
+            .order('data_aula', desc=False).order('hora_aula', desc=False)
+            .limit(20).execute(),
+        planos=consultar_planos_supabase,
     )
 
     try:
@@ -1811,6 +1876,8 @@ def dashboard_instrutor(request, cod_instrutor):
             'treinos_semana_labels': [], 'treinos_semana_valores': [],
             'treinos_semana_fonte': 'data_inicio',
             'hoje_iso': hoje.isoformat(),
+            'aulas_experimentais': [], 'aulas_experimentais_detalhes': [],
+            'agenda_disponivel': False,
             'error': 'Erro ao se comunicar com a API.',
             'exception': str(e),
         })
@@ -1879,6 +1946,21 @@ def dashboard_instrutor(request, cod_instrutor):
         1 for a in avaliacoes_todas
         if (_parse_data(a.get('data_avaliacao')) or date.min) >= inicio_mes)
 
+    # Agenda do proprio instrutor: so as aulas dele (eq cod_instrutor).
+    aulas_experimentais = []
+    agenda_disponivel = True
+    try:
+        resp_agenda = _buscas['agenda']
+        if isinstance(resp_agenda, Exception):
+            raise resp_agenda
+        aulas_experimentais = resp_agenda.data or []
+    except Exception:
+        agenda_disponivel = False
+        aulas_experimentais = []
+    planos_agenda = _buscas['planos'] if not isinstance(_buscas.get('planos'), Exception) else []
+    aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
+        aulas_experimentais, {cod_instrutor: instrutor_nome}, planos_agenda)
+
     context = {
         'cod_instrutor': cod_instrutor,
         'instrutor_nome': instrutor_nome,
@@ -1898,6 +1980,9 @@ def dashboard_instrutor(request, cod_instrutor):
         'ultimas_avaliacoes': avaliacoes_todas[:5],
         'mapa_alunos': mapa_alunos,
         'alunos_ids': list(mapa_alunos.keys()),
+        'aulas_experimentais': aulas_experimentais,
+        'aulas_experimentais_detalhes': aulas_detalhes,
+        'agenda_disponivel': agenda_disponivel,
     }
     return render(request, 'instrutor/dashboard.html', context)
 
