@@ -61,7 +61,7 @@
             <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treinos|length }}</p><p>{% if dias_restantes_treino is not None %}treino atual expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}{% else %}confira seus treinos abaixo{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Peso atual</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.peso }} <em>kg</em>{% else %}—{% endif %}</p><p>{% if peso_diferenca is not None %}{{ peso_diferenca|floatformat:1 }} kg desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">IMC</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.imc }}{% else %}—{% endif %}</p><p>{% if imc_diferenca is not None %}{{ imc_diferenca|floatformat:2 }} desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
-            <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade }}{% else %}—{% endif %}</p><p>{% if plano_nome %}plano {{ plano_nome }}{% elif status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</p><p>{% if plano_nome %}plano {{ plano_nome }}{% elif status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
         </section>
 
         <div class="pv-grid2 pv-equal">
@@ -95,7 +95,7 @@
             <div><section class="erp-panel erp-mensalidade pv-card-equal" id="pagamentos">
                 <div class="erp-panel-head"><div><h2>Faturamento</h2><p class="sub">Mensalidade do seu plano.</p></div>
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
-                <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade }}{% else %}—{% endif %}</div>
+                <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</div>
                 <p class="sub" style="margin:6px 0 16px">{% if plano_nome %}Plano {{ plano_nome }}. {% endif %}Valor direto do seu plano atual. O QR Code abre nesta mesma página.</p>
                 <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
@@ -106,7 +106,7 @@
                     <li class="flex flex-wrap justify-between items-center gap-2 py-4">
                         <span>
                             <span class="block font-semibold">{% if pagamento.criado_em %}{{ pagamento.criado_em|date:"d/m/Y H:i" }}{% else %}Sem data{% endif %}</span>
-                            <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor }}</span>
+                            <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor_fmt }}</span>
                         </span>
                         <span class="erp-chip {% if pagamento.status == 'approved' %}ativo{% elif pagamento.status == 'pending' %}{% else %}inativo{% endif %}">{{ pagamento.status|upper }}</span>
                     </li>
@@ -360,7 +360,7 @@
                 <li class="flex flex-wrap justify-between items-center gap-2 py-3">
                     <span>
                         <span class="block font-semibold">{% if pagamento.criado_em %}{{ pagamento.criado_em|date:"d/m/Y H:i" }}{% else %}Sem data{% endif %}</span>
-                        <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor }}</span>
+                        <span class="erp-muted text-sm">Valor: R$ {{ pagamento.valor_fmt }}</span>
                     </span>
                     <span class="erp-chip {% if pagamento.status == 'approved' %}ativo{% elif pagamento.status == 'pending' %}{% else %}inativo{% endif %}">{{ pagamento.status|upper }}</span>
                 </li>
@@ -417,16 +417,17 @@
         <p class="erp-eyebrow">Mensalidade</p>
         <h2 class="erp-title">Pagamento via Pix</h2>
 
-        <div id="qrConteudo" {% if not qr_code %}class="hidden"{% endif %}>
-        <p class="erp-kpi mt-5">R$ <span id="qrValor">{{ valor }}</span></p>
-        <p class="mt-2"><span id="qrStatus" class="erp-chip {% if status == 'approved' %}ativo{% elif status == 'pending' %}{% else %}inativo{% endif %}">{{ status|upper }}</span></p>
-        <div class="pv-qr"><img id="qrImagem" src="{% if qr_code_base64 %}data:image/png;base64,{{ qr_code_base64 }}{% endif %}" alt="QRCode PIX"></div>
+        <div id="qrConteudo" class="hidden">
+        <p class="erp-kpi mt-5">R$ <span id="qrValor"></span></p>
+        <p class="mt-2"><span id="qrStatus" class="erp-chip"></span></p>
+        <div class="pv-qr"><img id="qrImagem" alt="QRCode PIX"></div>
         <p class="erp-muted text-sm mb-2">Aponte a câmera do banco ou copie e cole o código:</p>
-        <textarea id="qrCopiaCola" readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola">{{ qr_code }}</textarea>
-        <p class="erp-muted text-sm mt-4">Status: <strong id="qrStatusTexto">{{ status }}</strong> · Valor: <strong>R$ <span id="qrValorTexto">{{ valor }}</span></strong></p>
+        <textarea id="qrCopiaCola" readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola"></textarea>
+        <p class="erp-muted text-sm mt-4">Status: <strong id="qrStatusTexto"></strong> · Valor: <strong>R$ <span id="qrValorTexto"></span></strong></p>
         </div>
-        <p id="qrVazio" class="erp-muted mt-6 {% if qr_code %}hidden{% endif %}">Nenhum QRCode disponível.</p>
+        <p id="qrVazio" class="erp-muted mt-6">Nenhum QRCode disponível.</p>
         <p id="qrErro" class="erp-muted mt-4 hidden"></p>
+        <button type="button" class="erp-btn w-full mt-6" onclick="document.getElementById('modalQrCode').classList.add('hidden')">Fechar</button>
     </div>
 </div>
 
@@ -617,6 +618,13 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!form.reportValidity()) return;
         btnGerarPix.disabled = true;
         btnGerarPix.textContent = 'Gerando Pix...';
+        // Limpa qualquer QR anterior: sucesso e erro nao coexistem,
+        // e Pix antigo nunca aparece como se fosse o recem-gerado.
+        document.getElementById('qrConteudo').classList.add('hidden');
+        document.getElementById('qrErro').classList.add('hidden');
+        document.getElementById('qrErro').textContent = '';
+        document.getElementById('qrCopiaCola').value = '';
+        document.getElementById('qrImagem').removeAttribute('src');
         try {
             const response = await fetch(form.action, {
                 method: 'POST',
@@ -627,8 +635,9 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!response.ok || dados.error) {
                 throw new Error(dados.error || 'Erro ao criar pagamento.');
             }
-            document.getElementById('qrValor').textContent = Number(dados.valor).toFixed(2).replace('.', ',');
-            document.getElementById('qrValorTexto').textContent = Number(dados.valor).toFixed(2).replace('.', ',');
+            const valorFmt = dados.valor_fmt || Number(dados.valor).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            document.getElementById('qrValor').textContent = valorFmt;
+            document.getElementById('qrValorTexto').textContent = valorFmt;
             document.getElementById('qrStatus').textContent = String(dados.status || '').toUpperCase();
             document.getElementById('qrStatusTexto').textContent = dados.status || '';
             document.getElementById('qrImagem').src = 'data:image/png;base64,' + dados.qr_code_base64;
@@ -639,6 +648,8 @@ document.addEventListener('DOMContentLoaded', function () {
             modalPagamento.classList.add('hidden');
             modalQrCode.classList.remove('hidden');
         } catch (erro) {
+            document.getElementById('qrConteudo').classList.add('hidden');
+            document.getElementById('qrVazio').classList.add('hidden');
             const qrErro = document.getElementById('qrErro');
             qrErro.textContent = erro.message;
             qrErro.classList.remove('hidden');

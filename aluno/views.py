@@ -792,6 +792,17 @@ def excluir_instrutor(request, cod_instrutor):
                    'instrutor', cod_instrutor)
     return redirect('dashboard')
 
+
+def formatar_brl(valor):
+    """Valor monetario pt-BR sem o simbolo: 350 -> '350,00'."""
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return ''
+    texto = f"{numero:,.2f}"  # 1,234.56
+    return texto.replace(',', 'X').replace('.', ',').replace('X', '.')
+
+
 def plano_atual_do_aluno(cod_aluno):
     """Plano vigente lido direto do Supabase (Cod_plano + planos).
 
@@ -810,7 +821,8 @@ def plano_atual_do_aluno(cod_aluno):
         if not plano:
             return {'Cod_plano': cod_plano}
         return {'Cod_plano': cod_plano, 'plano_nome': limpar_none(plano.get('nome')),
-                'valor_mensalidade': plano.get('valor_mensal')}
+                'valor_mensalidade': plano.get('valor_mensal'),
+                'valor_mensalidade_fmt': formatar_brl(plano.get('valor_mensal'))}
     except Exception:
         logger.exception('Falha ao buscar plano atual do aluno %s', cod_aluno)
         return {}
@@ -1038,6 +1050,7 @@ def perfil(request, cod_aluno):
         pagamentos = pagamentos_resp.data or []
 
         for pag in pagamentos:
+            pag['valor_fmt'] = formatar_brl(pag.get('valor'))
             if 'criado_em' in pag and pag['criado_em']:
                 pag['criado_em'] = parser.parse(pag['criado_em'])
     except Exception as e:
@@ -1145,10 +1158,13 @@ def perfil(request, cod_aluno):
 
         # 🔥 Pagamentos
         'pagamentos': pagamentos,
-        'qr_code': ultimo_pagamento.get('qr_code') if ultimo_pagamento else None,
-        'qr_code_base64': ultimo_pagamento.get('qr_code_base64') if ultimo_pagamento else None,
+        # O modal do QR nasce vazio: preencher com o ultimo pagamento
+        # fazia um Pix antigo (valor/plano anteriores) parecer o novo,
+        # inclusive junto da mensagem de erro de uma geracao que falhou.
+        'qr_code': None,
+        'qr_code_base64': None,
         'status': ultimo_pagamento.get('status') if ultimo_pagamento else None,
-        'valor': ultimo_pagamento.get('valor') if ultimo_pagamento else None,
+        'valor': None,
         # Plano vigente direto do banco, nao o valor do ultimo pagamento.
         **(_buscas['plano'] if not isinstance(_buscas['plano'], Exception) else {}),
 
@@ -2545,19 +2561,21 @@ def criar_pagamento_pix(request, cod_aluno):
         email = request.POST.get('email')
         documento_tipo = request.POST.get('identificationType')
         documento_numero = request.POST.get('identificationNumber')
-        aluno_resp = supabase.table('aluno').select('Cod_plano').eq('cod_aluno', cod_aluno).single().execute()
-        cod_plano = aluno_resp.data.get('Cod_plano') if aluno_resp.data else None
-
-        if not cod_plano:
+        # Mesma fonte do card Faturamento: plano vigente do aluno
+        # (aluno.Cod_plano -> planos.valor_mensal), lido do banco agora.
+        # Nunca pagamento anterior, valor do POST ou cache.
+        plano = plano_atual_do_aluno(cod_aluno)
+        if not plano.get('Cod_plano'):
             if quer_json:
                 return JsonResponse({'error': 'Aluno sem plano definido. Fale com a academia.'}, status=400)
             messages.error(request, 'Aluno sem plano definido. Fale com a academia.')
             return redirect('perfil', cod_aluno=cod_aluno)
-
-        plano_resp = supabase.table('planos').select('valor_mensal').eq('id', cod_plano).single().execute()
-        valor = plano_resp.data.get('valor_mensal') if plano_resp.data else None
-
-        if not valor or float(valor) <= 0:
+        valor = plano.get('valor_mensalidade')
+        try:
+            valor = float(valor)
+        except (TypeError, ValueError):
+            valor = 0
+        if valor <= 0:
             if quer_json:
                 return JsonResponse({'error': 'Valor do plano não definido. Fale com a academia.'}, status=400)
             messages.error(request, 'Valor do plano não definido. Fale com a academia.')
@@ -2585,17 +2603,26 @@ def criar_pagamento_pix(request, cod_aluno):
         # "auto_return": "approved"
         }
 
-        pagamento_response = sdk.payment().create(pagamento_data)
-        pagamento = pagamento_response["response"]
+        try:
+            pagamento_response = sdk.payment().create(pagamento_data)
+        except Exception:
+            logger.exception('Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
+            pagamento_response = {}
+        pagamento = (pagamento_response or {}).get("response") or {}
+        transacao = ((pagamento.get("point_of_interaction") or {})
+                     .get("transaction_data") or {})
 
-        if pagamento.get('id'):
-            qr_code = pagamento["point_of_interaction"]["transaction_data"]["qr_code"]
-            qr_code_base64 = pagamento["point_of_interaction"]["transaction_data"]["qr_code_base64"]
-            status = pagamento["status"]
+        if pagamento.get('id') and transacao.get('qr_code'):
+            qr_code = transacao["qr_code"]
+            qr_code_base64 = transacao.get("qr_code_base64") or ''
+            status = pagamento.get("status") or 'pending'
             mp_payment_id = str(pagamento["id"])
 
-            # Salva no Supabase
-            supabase.table('pagamentos').insert({
+            # Registra o pendente com o mesmo valor gerado. Se o
+            # registro falhar, o QR ja existe no Mercado Pago: nao
+            # mostrar erro junto de QR valido; loga para reconciliar
+            # pelo webhook/mp_payment_id.
+            registro = {
                 "aluno": cod_aluno,
                 "email": email,
                 "valor": valor,
@@ -2603,12 +2630,20 @@ def criar_pagamento_pix(request, cod_aluno):
                 "mp_payment_id": mp_payment_id,
                 "qr_code": qr_code,
                 "qr_code_base64": qr_code_base64,
-            }).execute()
+            }
+            for _tentativa in (1, 2):
+                try:
+                    supabase.table('pagamentos').insert(registro).execute()
+                    break
+                except Exception:
+                    logger.exception(
+                        'Pix gerado mas nao registrado (aluno %s, mp %s, tentativa %s)',
+                        cod_aluno, mp_payment_id, _tentativa)
             linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
             nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
             _notificar(request, [('admin', None)],
                        'pagamento_pix', 'Pix de mensalidade gerado',
-                       f"{nome_aluno} gerou um Pix de R$ {valor:.2f} (status {status}).",
+                       f"{nome_aluno} gerou um Pix de R$ {formatar_brl(valor)} (status {status}).",
                        'pagamento', None)
 
             if quer_json:
@@ -2617,6 +2652,7 @@ def criar_pagamento_pix(request, cod_aluno):
                     'qr_code_base64': qr_code_base64,
                     'status': status,
                     'valor': valor,
+                    'valor_fmt': formatar_brl(valor),
                 })
 
             return render(request, 'pagamento_qrcode.html', {
@@ -2624,10 +2660,25 @@ def criar_pagamento_pix(request, cod_aluno):
                 'qr_code_base64': qr_code_base64,
                 'status': status,
                 'valor': valor,
+                'valor_fmt': formatar_brl(valor),
                 'cod_aluno': cod_aluno
             })
 
-        return JsonResponse({'error': 'Erro ao criar pagamento.'}, status=400)
+        causa = ''
+        causas = pagamento.get('cause') or []
+        if causas and isinstance(causas, list) and isinstance(causas[0], dict):
+            causa = str(causas[0].get('description') or causas[0].get('code') or '')
+        logger.warning('Mercado Pago nao criou o Pix do aluno %s: status=%s mensagem=%s causa=%s',
+                       cod_aluno, (pagamento_response or {}).get('status'),
+                       pagamento.get('message'), causa)
+        detalhe = causa or str(pagamento.get('message') or '')
+        mensagem = 'Erro ao criar pagamento.'
+        if detalhe:
+            mensagem = f'Erro ao criar pagamento: {detalhe}'
+        if quer_json:
+            return JsonResponse({'error': mensagem}, status=400)
+        messages.error(request, mensagem)
+        return redirect('perfil', cod_aluno=cod_aluno)
 
     return redirect('perfil', cod_aluno=cod_aluno)
 

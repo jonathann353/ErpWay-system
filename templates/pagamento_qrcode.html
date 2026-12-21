@@ -12,7 +12,7 @@
     <h2 class="erp-title">Pagamento via Pix</h2>
 
     {% if qr_code %}
-    <p class="erp-kpi mt-5">R$ {{ valor }}</p>
+    <p class="erp-kpi mt-5">R$ {{ valor_fmt }}</p>
     <p class="mt-2">
       <span class="erp-chip {% if status == 'approved' %}ativo{% elif status == 'pending' %}{% else %}inativo{% endif %}">{{ status|upper }}</span>
     </p>
@@ -27,7 +27,7 @@
     <button onclick="copiarCodigoPix()" class="erp-btn w-full mt-4" type="button">Copiar código Pix</button>
 
     <p class="erp-muted text-sm mt-5">
-      Status do pagamento: <strong>{{ status }}</strong> · Valor: <strong>R$ {{ valor }}</strong>
+      Status do pagamento: <strong>{{ status }}</strong> · Valor: <strong>R$ {{ valor_fmt }}</strong>
     </p>
     {% else %}
     <p class="erp-muted mt-6">Nenhum QRCode disponível.</p>
