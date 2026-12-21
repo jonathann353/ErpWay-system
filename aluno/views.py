@@ -50,39 +50,75 @@ def _hoje_sp():
     Sao Paulo o date.today() ja virou o dia, deslocando o grafico."""
     return datetime.now(FUSO_SP).date()
 
+def _parse_data(valor):
+    """Data de uma coluna date/datetime, sem deslocar o dia pelo fuso."""
+    if isinstance(valor, datetime):
+        momento = valor if valor.tzinfo else valor.replace(tzinfo=FUSO_SP)
+        return momento.astimezone(FUSO_SP).date()
+    if isinstance(valor, date):
+        return valor
+    texto = str(valor or '').strip()
+    if not texto:
+        return None
+    # Coluna date do PostgREST vem como YYYY-MM-DD. Nao passar por
+    # parser com fuso aqui: a data gravada e o dia que deve contar.
+    if len(texto) == 10:
+        for formato in ('%Y-%m-%d', '%d/%m/%Y'):
+            try:
+                return datetime.strptime(texto, formato).date()
+            except ValueError:
+                pass
+    try:
+        momento = parser.parse(texto)
+    except (ValueError, TypeError):
+        return None
+    if momento.tzinfo is None:
+        momento = momento.replace(tzinfo=FUSO_SP)
+    return momento.astimezone(FUSO_SP).date()
+
+
 def _dia_criacao_treino(treino):
-    """Dia em que o treino foi criado, no fuso de Sao Paulo.
+    """Dia do treino no grafico, no fuso de Sao Paulo.
 
     Prefere criado_em/created_at quando a tabela tem; sem carimbo de
-    criacao, usa data_inicio (unica data gravada pela API Flask).
+    criacao, usa data_inicio. No schema atual de public.treino nao ha
+    criado_em, portanto data_inicio e a unica data disponivel e um
+    treino criado hoje com inicio em outro dia nao aparece em hoje.
     """
     for campo in ('criado_em', 'created_at'):
-        valor = treino.get(campo)
-        if valor:
-            try:
-                momento = parser.parse(str(valor))
-                if momento.tzinfo is None:
-                    momento = momento.replace(tzinfo=FUSO_SP)
-                return momento.astimezone(FUSO_SP).date()
-            except (ValueError, TypeError):
-                pass
-    inicio = str(treino.get('data_inicio') or '')[:10]
-    try:
-        return datetime.strptime(inicio, '%Y-%m-%d').date()
-    except ValueError:
-        return None
+        dia = _parse_data(treino.get(campo))
+        if dia:
+            return dia
+    return _parse_data(treino.get('data_inicio'))
+
 
 def _treinos_semana(cod_instrutor, hoje):
-    """Contagem de treinos criados por dia nos ultimos 7 dias."""
+    """Treinos do instrutor por dia nos ultimos 7 dias.
+
+    Retorna tambem a fonte usada, para a tela rotular o grafico com
+    honestidade: 'criado_em' quando a coluna existe, 'data_inicio'
+    enquanto o schema nao tem carimbo de criacao. Nao filtra por
+    data_final nem conclusao: todo treino do instrutor conta.
+    """
     inicio = hoje - timedelta(days=6)
+    try:
+        cod_instrutor = int(cod_instrutor)
+    except (TypeError, ValueError):
+        pass
     linhas = None
+    fonte = 'data_inicio'
     # criado_em pode nao existir na tabela treino; nesse caso o select
     # falha e caimos para data_inicio, sem quebrar o grafico.
-    for colunas in ('data_inicio, criado_em', 'data_inicio'):
+    for colunas, fonte_tentativa in (
+            ('cod_treino, data_inicio, criado_em', 'criado_em'),
+            ('cod_treino, data_inicio', 'data_inicio')):
         try:
             resp = supabase.table('treino').select(colunas) \
                 .eq('cod_instrutor', cod_instrutor).execute()
+            if getattr(resp, 'error', None):
+                raise RuntimeError(str(resp.error))
             linhas = resp.data or []
+            fonte = fonte_tentativa
             break
         except Exception:
             linhas = None
@@ -96,7 +132,7 @@ def _treinos_semana(cod_instrutor, hoje):
         dia_ref = hoje - timedelta(days=i)
         labels.append(dia_ref.strftime('%d/%m'))
         valores.append(por_dia.get(dia_ref, 0))
-    return labels, valores
+    return labels, valores, fonte
 
 
 def limpar_none(valor):
@@ -1363,6 +1399,8 @@ def dashboard_instrutor(request, cod_instrutor):
             'alunos_inativos': 0,
             'treinos_semana_labels': [],
             'treinos_semana_valores': [],
+            'treinos_semana_fonte': 'data_inicio',
+            'hoje_iso': _hoje_sp().isoformat(),
             'error': 'Erro ao se comunicar com a API.',
             'exception': str(e)
         })
@@ -1433,7 +1471,7 @@ def dashboard_instrutor(request, cod_instrutor):
     alunos_ativos = sum(1 for a in alunos if a.get('status') == 'Ativo')
     alunos_inativos = sum(1 for a in alunos if a.get('status') == 'Inativo')
     hoje = _hoje_sp()
-    treinos_semana_labels, treinos_semana_valores = _treinos_semana(cod_instrutor, hoje)
+    treinos_semana_labels, treinos_semana_valores, treinos_semana_fonte = _treinos_semana(cod_instrutor, hoje)
     avaliacoes_mes = 0
     try:
         inicio_mes = hoje.replace(day=1).isoformat()
@@ -1455,6 +1493,8 @@ def dashboard_instrutor(request, cod_instrutor):
         'alunos_inativos': alunos_inativos,
         'treinos_semana_labels': treinos_semana_labels,
         'treinos_semana_valores': treinos_semana_valores,
+        'treinos_semana_fonte': treinos_semana_fonte,
+        'hoje_iso': hoje.isoformat(),
         'ultimos_treinos': ultimos_treinos,
         'ultimas_avaliacoes': ultimas_avaliacoes,
         'mapa_alunos': mapa_alunos,
@@ -1594,10 +1634,16 @@ def adicionar_treino(request):
         cod_aluno = data.get('cod_aluno')
         cod_instrutor = request.session.get('cod_instrutor')
         tipo_treino = data.get('tipo_treino')
-        data_inicio = data.get('data_inicio')
+        # Sem data no formulario, o treino comeca hoje em Sao Paulo.
+        # Ano absurdo (ex.: 0026, erro comum no input date) tambem cai
+        # para hoje, senao o treino some do grafico e das listas.
+        data_inicio_parseada = _parse_data(data.get('data_inicio'))
+        if data_inicio_parseada is None or data_inicio_parseada.year < 2000:
+            data_inicio_parseada = _hoje_sp()
+        data_inicio = data_inicio_parseada.isoformat()
         dia_semana = data.get('dia_semana')
 
-        if not all([cod_aluno, cod_instrutor, tipo_treino, data_inicio, dia_semana]):
+        if not all([cod_aluno, cod_instrutor, tipo_treino, dia_semana]):
             return JsonResponse({"message": "Todos os campos obrigatórios devem ser preenchidos."}, status=400)
 
         if not aluno_do_instrutor(request, int(cod_aluno)):
@@ -1637,7 +1683,8 @@ def adicionar_treino(request):
 
         return JsonResponse({"status": "success", "cod_treino": cod_treino,
                              "cod_aluno": int(cod_aluno),
-                             "tipo_treino": tipo_treino})
+                             "tipo_treino": tipo_treino,
+                             "data_inicio": data_inicio})
 
     except json.JSONDecodeError:
         return JsonResponse({"message": "Dados inválidos no corpo da requisição."}, status=400)

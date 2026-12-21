@@ -69,9 +69,9 @@
 
     <div class="pv-charts" id="progresso">
       <section class="erp-panel">
-        <div class="erp-panel-head"><div><h2>Treinos criados na semana</h2><p class="sub">Treinos que você criou, por dia, nos últimos 7 dias.</p></div></div>
+        <div class="erp-panel-head"><div>{% if treinos_semana_fonte == 'criado_em' %}<h2>Treinos criados na semana</h2><p class="sub">Treinos que você criou, por dia, nos últimos 7 dias.</p>{% else %}<h2>Treinos iniciados na semana</h2><p class="sub">Por data de início, nos últimos 7 dias. A tabela ainda não guarda a data de criação.</p>{% endif %}</div></div>
         <div class="pv-bars" id="weekBars"></div>
-        <div class="pv-legend"><span><i style="background:var(--y)"></i>Dia com treino criado</span><span><i style="background:var(--card2);border:1px solid var(--line)"></i>Sem treino criado</span></div>
+        <div class="pv-legend"><span><i style="background:var(--y)"></i>{% if treinos_semana_fonte == 'criado_em' %}Dia com treino criado{% else %}Dia com treino iniciado{% endif %}</span><span><i style="background:var(--card2);border:1px solid var(--line)"></i>{% if treinos_semana_fonte == 'criado_em' %}Sem treino criado{% else %}Sem treino iniciado{% endif %}</span></div>
       </section>
       <section class="erp-panel">
         <div class="erp-panel-head"><div><h2>Meus alunos por status</h2><p class="sub">Distribuição da sua carteira.</p></div></div>
@@ -396,7 +396,7 @@
       <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
       <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required class="erp-input">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div><label class="text-sm font-semibold">Data de início</label><input name="data_inicio" type="date" required class="erp-input"></div>
+        <div><label class="text-sm font-semibold">Data de início</label><input name="data_inicio" type="date" value="{{ hoje_iso }}" class="erp-input"></div>
         <div><label class="text-sm font-semibold">Data final</label><input name="data_final" type="date" class="erp-input"></div>
       </div>
       <select name="dia_semana" required class="erp-select">
