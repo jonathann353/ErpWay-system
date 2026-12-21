@@ -30,6 +30,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
+from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -2602,6 +2603,8 @@ def criar_pagamento_pix(request, cod_aluno):
             erro_dados = 'Confira o e-mail para gerar o Pix.'
         elif len(documento) not in (11, 14):
             erro_dados = 'Confira o CPF/CNPJ para gerar o Pix (só números, 11 ou 14 dígitos).'
+        elif len(documento) == 11 and not cpf_valido(documento):
+            erro_dados = 'Confira o CPF para gerar o Pix (dígitos verificadores inválidos).'
         elif not nome:
             erro_dados = 'Confira o nome para gerar o Pix.'
         if erro_dados:
@@ -2698,13 +2701,19 @@ def criar_pagamento_pix(request, cod_aluno):
                 'cod_aluno': cod_aluno
             })
 
-        causa = ''
-        causas = pagamento.get('cause') or []
-        if causas and isinstance(causas, list) and isinstance(causas[0], dict):
-            causa = str(causas[0].get('description') or causas[0].get('code') or '')
-        logger.warning('Mercado Pago nao criou o Pix do aluno %s: status=%s mensagem=%s causa=%s',
-                       cod_aluno, (pagamento_response or {}).get('status'),
-                       pagamento.get('message'), causa)
+        # Log estruturado e seguro para colar: status/error/message/
+        # causes completos, tipo da credencial e formato do payload,
+        # sem token, sem documento e sem codigo Pix.
+        resumo_erro = resumir_erro_mp(pagamento_response)
+        causa = ' '.join(str(c.get('description') or c.get('code') or '')
+                         for c in resumo_erro['causes'])
+        logger.warning(
+            'Mercado Pago nao criou o Pix do aluno %s: %s credencial=%s '
+            'valor=%s documento=%s/%s digitos notification_url=%s',
+            cod_aluno, json.dumps(resumo_erro, ensure_ascii=False),
+            tipo_credencial(settings.MERCADO_PAGO_ACCESS_TOKEN), valor,
+            documento_tipo, len(documento),
+            'sim' if 'notification_url' in pagamento_data else 'nao')
         # Tela recebe mensagem amigavel, sem codigo cru do Mercado
         # Pago; o detalhe tecnico fica so no log acima, sem segredo.
         detalhe = (causa or str(pagamento.get('message') or '')).lower()
