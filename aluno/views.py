@@ -24,6 +24,7 @@ from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.http import HttpResponseForbidden
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -31,6 +32,7 @@ from supabase import create_client, Client
 from .decorators import login_required_custom
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.cache import never_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
@@ -40,6 +42,35 @@ sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
 api = requests.Session()
 api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
+
+# Timeout de leitura generoso para o cold start do Render, mas com
+# teto: pagina nao pode ficar pendurada esperando a API acordar.
+API_TIMEOUT = (3.05, 12)
+
+def _api_get(url):
+    """GET na API Flask com sessao propria (seguro em threads)."""
+    return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
+                        timeout=API_TIMEOUT)
+
+def _paralelo(**tarefas):
+    """Executa buscas independentes ao mesmo tempo.
+
+    Antes cada tela somava os tempos: API alunos + API instrutores +
+    Supabase pagamentos + ... em fila. Em paralelo o tempo da pagina
+    vira o da chamada mais lenta, nao a soma de todas. Excecao de uma
+    tarefa nao derruba as outras: volta como valor para o chamador
+    tratar com a degradacao que ja existia.
+    """
+    if not tarefas:
+        return {}
+    def rodar(fn):
+        try:
+            return fn()
+        except Exception as e:
+            return e
+    with ThreadPoolExecutor(max_workers=min(8, len(tarefas))) as ex:
+        futuros = {nome: ex.submit(rodar, fn) for nome, fn in tarefas.items()}
+        return {nome: f.result() for nome, f in futuros.items()}
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +249,8 @@ def _erro_api(response, padrao):
     return padrao
 
 CATALOGO_GIF_BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/'
-_catalogo_gif_cache = {'quando': 0, 'itens': []}
+_catalogo_gif_cache = {'quando': 0, 'itens': [], 'tentativa': 0}
+_gif_memo = {}
 
 def _norm_exercicio(texto):
     texto = unicodedata.normalize('NFD', str(texto or '').lower())
@@ -239,8 +271,13 @@ def _catalogo_gifs():
     agora = time.time()
     if _catalogo_gif_cache['itens'] and agora - _catalogo_gif_cache['quando'] < 600:
         return _catalogo_gif_cache['itens']
+    # Cache negativo: se a busca falhou ha pouco, nao repetir a cada
+    # exercicio da pagina (era um timeout por exercicio).
+    if agora - _catalogo_gif_cache['tentativa'] < 60:
+        return _catalogo_gif_cache['itens']
+    _catalogo_gif_cache['tentativa'] = agora
     try:
-        resp = requests.get(CATALOGO_GIF_BASE + 'catalogo.json', timeout=5)
+        resp = requests.get(CATALOGO_GIF_BASE + 'catalogo.json', timeout=(3.05, 5))
         resp.raise_for_status()
         dados = resp.json()
         itens = dados if isinstance(dados, list) else dados.get('exercicios', [])
@@ -254,6 +291,15 @@ def _catalogo_gifs():
 
 def gif_do_exercicio(nome):
     """Resolve GIF/instrucao do catalogo Way no servidor, pelo nome."""
+    chave = _norm_exercicio(nome)
+    if chave in _gif_memo:
+        return _gif_memo[chave]
+    resultado = _gif_do_exercicio_sem_memo(nome)
+    if len(_gif_memo) < 500:
+        _gif_memo[chave] = resultado
+    return resultado
+
+def _gif_do_exercicio_sem_memo(nome):
     alvo = _tokens_exercicio(nome)
     if not alvo:
         return '', ''
@@ -491,6 +537,7 @@ def plano_atual_do_aluno(cod_aluno):
         return {}
 
 
+@never_cache
 def perfil(request, cod_aluno):
     aluno = {}
     treinos = []
@@ -504,10 +551,23 @@ def perfil(request, cod_aluno):
     if not pode_ver_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
+    # Buscas independentes em paralelo (antes: 4 API Render + 2
+    # Supabase em fila, somando todos os tempos na abertura).
+    _buscas = _paralelo(
+        aluno=lambda: _api_get(f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}'),
+        instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
+        treinos=lambda: _api_get(f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'),
+        avaliacoes=lambda: _api_get(f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'),
+        pagamentos=lambda: supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).order("criado_em", desc=True).execute(),
+        plano=lambda: plano_atual_do_aluno(cod_aluno),
+        catalogo=_catalogo_gifs,
+    )
+
     # 🔍 Buscar dados do aluno
     try:
-        url_aluno = f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}'
-        response = api.get(url_aluno, timeout=10)
+        response = _buscas['aluno']
+        if isinstance(response, Exception):
+            raise response
 
         if response.status_code == 200:
             dados = response.json()
@@ -520,8 +580,9 @@ def perfil(request, cod_aluno):
 
     # 🔍 Buscar dados dos instrutores
     try:
-        url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        response = api.get(url_instrutor, timeout=10)
+        response = _buscas['instrutores']
+        if isinstance(response, Exception):
+            raise response
 
         if response.status_code == 200:
             dados_instrutores_raw = response.json()
@@ -580,8 +641,9 @@ def perfil(request, cod_aluno):
 
     # 🔍 Buscar treinos e exercícios
         try:
-            url_treinos = f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'
-            response = api.get(url_treinos, timeout=10)
+            response = _buscas['treinos']
+            if isinstance(response, Exception):
+                raise response
 
             if response.status_code == 200:
                 dados_treinos = response.json()
@@ -650,8 +712,9 @@ def perfil(request, cod_aluno):
 
     # 🔍 Buscar avaliações
     try:
-        url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = api.get(url, timeout=10)
+        response = _buscas['avaliacoes']
+        if isinstance(response, Exception):
+            raise response
 
         if response.status_code == 200:
             dados = response.json()
@@ -677,7 +740,9 @@ def perfil(request, cod_aluno):
 
     # 🔥 Buscar pagamentos no Supabase
     try:
-        pagamentos_resp = supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).order("criado_em", desc=True).execute()
+        pagamentos_resp = _buscas['pagamentos']
+        if isinstance(pagamentos_resp, Exception):
+            raise pagamentos_resp
         pagamentos = pagamentos_resp.data or []
 
         for pag in pagamentos:
@@ -793,7 +858,7 @@ def perfil(request, cod_aluno):
         'status': ultimo_pagamento.get('status') if ultimo_pagamento else None,
         'valor': ultimo_pagamento.get('valor') if ultimo_pagamento else None,
         # Plano vigente direto do banco, nao o valor do ultimo pagamento.
-        **plano_atual_do_aluno(cod_aluno),
+        **(_buscas['plano'] if not isinstance(_buscas['plano'], Exception) else {}),
 
         # 🔥 Dias restantes do treino
         'dias_restantes_treino': dias_restantes_treino,
@@ -966,6 +1031,7 @@ def graficos(request):
     })  
 
 @login_required_custom
+@never_cache
 def dashboard(request):
     alunos = []
     dados_api = []
@@ -974,9 +1040,22 @@ def dashboard(request):
     if not so_admin(request):
         return render(request, '403.html', status=403)
 
+    # Buscas independentes em paralelo: antes eram 6 chamadas em fila
+    # (2 API Render + 4 Supabase), somando todos os tempos.
+    _buscas = _paralelo(
+        alunos=lambda: _api_get('https://api-flask-academia.onrender.com/listar/aluno'),
+        instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
+        pagamentos=lambda: supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(50).execute(),
+        avaliacoes=lambda: supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute(),
+        agenda=lambda: supabase.table("aulas_experimentais").select("*").order("data_aula", desc=False).limit(20).execute(),
+        planos=consultar_planos_supabase,
+    )
+
     # --- Consulta de alunos ---
     try:
-        response = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=10)
+        response = _buscas['alunos']
+        if isinstance(response, Exception):
+            raise response
 
         if response.status_code == 200:
             dados_api = response.json().get('dados', [])
@@ -992,7 +1071,9 @@ def dashboard(request):
     # --- Consulta de instrutores ---
     instrutores = []
     try:
-        response_instrutor = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=10)
+        response_instrutor = _buscas['instrutores']
+        if isinstance(response_instrutor, Exception):
+            raise response_instrutor
 
         if response_instrutor.status_code == 200:
             dados_instrutor = response_instrutor.json().get('dados', [])
@@ -1061,7 +1142,9 @@ def dashboard(request):
     qtd_aprovados = 0
     qtd_pendentes = 0
     try:
-        resp_pag = supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(50).execute()
+        resp_pag = _buscas['pagamentos']
+        if isinstance(resp_pag, Exception):
+            raise resp_pag
         pagamentos_recentes = resp_pag.data or []
         for pag in pagamentos_recentes:
             valor_pag = float(pag.get('valor') or 0)
@@ -1091,7 +1174,9 @@ def dashboard(request):
     # --- Avaliações por instrutor (relatório) ---
     avaliacoes_por_instrutor = {}
     try:
-        resp_aval = supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute()
+        resp_aval = _buscas['avaliacoes']
+        if isinstance(resp_aval, Exception):
+            raise resp_aval
         for aval in (resp_aval.data or []):
             cod = aval.get('cod_instrutor')
             if cod is not None:
@@ -1105,7 +1190,9 @@ def dashboard(request):
     aulas_experimentais = []
     agenda_disponivel = True
     try:
-        resp_agenda = supabase.table("aulas_experimentais").select("*").order("data_aula", desc=False).limit(20).execute()
+        resp_agenda = _buscas['agenda']
+        if isinstance(resp_agenda, Exception):
+            raise resp_agenda
         aulas_experimentais = resp_agenda.data or []
         for aula in aulas_experimentais:
             aula['nome_instrutor'] = mapa_instrutores.get(aula.get('cod_instrutor'), 'Não atribuído')
@@ -1113,7 +1200,7 @@ def dashboard(request):
         agenda_disponivel = False
         aulas_experimentais = []
 
-    planos = consultar_planos_supabase()
+    planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
     return render(request, 'aluno/dashboard.html', {
         'alunos': alunos,
         'total_alunos': total_alunos,
@@ -1378,162 +1465,137 @@ def obter_nome_instrutor(data):
         return 'Nome não disponível'
 
 
+@never_cache
 def dashboard_instrutor(request, cod_instrutor):
     dia = _hoje_sp().strftime('%d/%m/%Y')
+    hoje = _hoje_sp()
 
     if not pode_ver_instrutor(request, cod_instrutor):
         return render(request, '403.html', status=403)
 
-    # Primeiro busca os dados dos alunos do instrutor
+    def _treinos_instrutor():
+        # Uma consulta so para ultimos treinos, contador e grafico da
+        # semana (antes eram 3 consultas + 1 do grafico).
+        for colunas, fonte in (
+                ('cod_treino, tipo_treino, data_inicio, cod_aluno, criado_em', 'criado_em'),
+                ('cod_treino, tipo_treino, data_inicio, cod_aluno', 'data_inicio')):
+            try:
+                resp = supabase.table('treino').select(colunas) \
+                    .eq('cod_instrutor', cod_instrutor) \
+                    .order('data_inicio', desc=True).execute()
+                if getattr(resp, 'error', None):
+                    raise RuntimeError(str(resp.error))
+                return resp.data or [], fonte
+            except Exception:
+                continue
+        return [], 'data_inicio'
+
+    def _avaliacoes_instrutor():
+        # Uma consulta so para ultimas, contador total e do mes.
+        resp = supabase.table('avaliacao_fisica') \
+            .select('id, data_avaliacao, cod_aluno') \
+            .eq('cod_instrutor', cod_instrutor) \
+            .order('data_avaliacao', desc=True).execute()
+        return resp.data or []
+
+    # Buscas independentes em paralelo. O nome do instrutor vem da
+    # tabela (1 linha), nao mais da lista inteira da API no Render.
+    _buscas = _paralelo(
+        alunos=lambda: _api_get(f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'),
+        instrutor=lambda: _linhas_supabase('instrutor', 'cod_instrutor', [cod_instrutor]),
+        treinos=_treinos_instrutor,
+        avaliacoes=_avaliacoes_instrutor,
+    )
+
     try:
-        url = f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'
-        response = api.get(url, timeout=10)
+        response = _buscas['alunos']
+        if isinstance(response, Exception):
+            raise response
         if response.status_code == 404:
-            data = {'alunos': []}  # instrutor sem alunos: estado vazio
+            data = {'alunos': []}
         else:
             response.raise_for_status()
             data = response.json()
-
         alunos = data.get('alunos', []) if isinstance(data, dict) else []
-
-        # A rota /alunos/do/instrutor da API Flask nao devolve o campo
-        # status, entao todos caiam em 'Sem status' no card e no modal
-        # Ver. Busca o status real direto da tabela aluno, como o
-        # admin e o perfil ja recebem da API, e normaliza igual.
-        # A rota nao devolve status, foto nem documento: completar da
-        # tabela aluno e derivar o ultimo treino da tabela treino.
-        ids_alunos = [a.get('cod_aluno') for a in alunos if a.get('cod_aluno') is not None]
-        linhas_aluno = _linhas_supabase('aluno', 'cod_aluno', ids_alunos)
-        ultimo_treino_por_aluno = {}
-        if ids_alunos:
-            try:
-                resp_treinos = supabase.table('treino') \
-                    .select('cod_aluno, data_inicio, tipo_treino') \
-                    .in_('cod_aluno', ids_alunos) \
-                    .order('data_inicio', desc=True).execute()
-                for treino_linha in (resp_treinos.data or []):
-                    cod = treino_linha.get('cod_aluno')
-                    if cod not in ultimo_treino_por_aluno:
-                        quando = str(treino_linha.get('data_inicio') or '')[:10]
-                        try:
-                            quando = datetime.strptime(quando, '%Y-%m-%d').strftime('%d/%m/%Y')
-                        except ValueError:
-                            pass
-                        tipo = limpar_none(treino_linha.get('tipo_treino'))
-                        ultimo_treino_por_aluno[cod] = f"{tipo} · {quando}".strip(' ·')
-            except Exception:
-                logger.exception('Erro ao buscar ultimo treino dos alunos')
-        for aluno in alunos:
-            _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
-                       ('status', 'foto', 'foto_url', 'documento', 'email', 'telefone'))
-            aluno['status'] = status_texto(aluno.get('status'))
-            aluno['cpf'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
-            aluno['foto_url'] = _foto_url(aluno)
-            aluno['ultimo_treino'] = ultimo_treino_por_aluno.get(aluno.get('cod_aluno'), '')
-
-
-        instrutor_id = data.get('instrutor_id') or cod_instrutor
-        mapa_alunos = {aluno['cod_aluno']: aluno['nome'] for aluno in alunos}
-        alunos_ids = list(mapa_alunos.keys())
-
     except requests.exceptions.RequestException as e:
         return render(request, 'instrutor/dashboard.html', {
             'cod_instrutor': cod_instrutor,
             'instrutor_nome': 'Nome não disponível',
-            'alunos': [],
-            'dia': dia,
-            'year': datetime.now().year,
-            'treino_count': 0,
-            'avaliacao_count': 0,
-            'ultimos_treinos': [],
-            'ultimas_avaliacoes': [],
-            'mapa_alunos': {},
-            'alunos_ids': [],
-            'avaliacoes_mes': 0,
-            'alunos_ativos': 0,
-            'alunos_inativos': 0,
-            'treinos_semana_labels': [],
-            'treinos_semana_valores': [],
+            'alunos': [], 'dia': dia, 'year': datetime.now().year,
+            'treino_count': 0, 'avaliacao_count': 0,
+            'ultimos_treinos': [], 'ultimas_avaliacoes': [],
+            'mapa_alunos': {}, 'alunos_ids': [], 'avaliacoes_mes': 0,
+            'alunos_ativos': 0, 'alunos_inativos': 0,
+            'treinos_semana_labels': [], 'treinos_semana_valores': [],
             'treinos_semana_fonte': 'data_inicio',
-            'hoje_iso': _hoje_sp().isoformat(),
+            'hoje_iso': hoje.isoformat(),
             'error': 'Erro ao se comunicar com a API.',
-            'exception': str(e)
+            'exception': str(e),
         })
 
-    # Busca a lista de instrutores para obter o nome
-    try:
-        url_instrutor = 'https://api-flask-academia.onrender.com/listar/instrutor'
-        resp_instrutor = api.get(url_instrutor, timeout=10)
-        resp_instrutor.raise_for_status()
+    # Completar status/foto/documento e ultimo treino em paralelo.
+    ids_alunos = [a.get('cod_aluno') for a in alunos if a.get('cod_aluno') is not None]
+    def _ultimos_por_aluno():
+        if not ids_alunos:
+            return {}
+        resp = supabase.table('treino') \
+            .select('cod_aluno, data_inicio, tipo_treino') \
+            .in_('cod_aluno', ids_alunos) \
+            .order('data_inicio', desc=True).execute()
+        mapa = {}
+        for linha in (resp.data or []):
+            cod = linha.get('cod_aluno')
+            if cod not in mapa:
+                quando = str(linha.get('data_inicio') or '')[:10]
+                try:
+                    quando = datetime.strptime(quando, '%Y-%m-%d').strftime('%d/%m/%Y')
+                except ValueError:
+                    pass
+                tipo = limpar_none(linha.get('tipo_treino'))
+                mapa[cod] = f"{tipo} · {quando}".strip(' ·')
+        return mapa
+    _extras = _paralelo(
+        linhas=lambda: _linhas_supabase('aluno', 'cod_aluno', ids_alunos),
+        ultimos=_ultimos_por_aluno,
+    )
+    linhas_aluno = _extras['linhas'] if not isinstance(_extras['linhas'], Exception) else {}
+    ultimo_treino_por_aluno = _extras['ultimos'] if not isinstance(_extras['ultimos'], Exception) else {}
+    for aluno in alunos:
+        _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
+                   ('status', 'foto', 'foto_url', 'documento', 'email', 'telefone'))
+        aluno['status'] = status_texto(aluno.get('status'))
+        aluno['cpf'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
+        aluno['foto_url'] = _foto_url(aluno)
+        aluno['ultimo_treino'] = ultimo_treino_por_aluno.get(aluno.get('cod_aluno'), '')
 
-        dados_instrutor = resp_instrutor.json().get('dados', [])
-        mapa_instrutores = {
-            instrutor.get('cod_instrutor'): instrutor.get('nome')
-            for instrutor in dados_instrutor
-        }
+    mapa_alunos = {a['cod_aluno']: a['nome'] for a in alunos if a.get('cod_aluno') is not None}
+    linha_instrutor = {}
+    if not isinstance(_buscas['instrutor'], Exception):
+        linha_instrutor = (_buscas['instrutor'] or {}).get(cod_instrutor) or \
+            (_buscas['instrutor'] or {}).get(str(cod_instrutor)) or {}
+    instrutor_nome = limpar_none(linha_instrutor.get('nome')) or 'Nome não disponível'
 
-        instrutor_nome = mapa_instrutores.get(instrutor_id, 'Nome não disponível')
+    treinos_todos, fonte_semana = (_buscas['treinos']
+        if not isinstance(_buscas['treinos'], Exception) else ([], 'data_inicio'))
+    avaliacoes_todas = (_buscas['avaliacoes']
+        if not isinstance(_buscas['avaliacoes'], Exception) else [])
 
-    except requests.exceptions.RequestException as e:
-        instrutor_nome = 'Nome não disponível'
-        print(f"Erro ao buscar instrutor: {e}")
-    
-    # Últimos 5 treinos do instrutor
-    try:
-        treinos_resp = supabase \
-            .table('treino') \
-            .select('cod_treino, tipo_treino, data_inicio, cod_aluno') \
-            .eq('cod_instrutor', cod_instrutor) \
-            .order('data_inicio', desc=True) \
-            .limit(5) \
-            .execute()
-        ultimos_treinos = treinos_resp.data or []
-    except Exception as e:
-        print(f"Erro ao buscar treinos: {e}")
-        ultimos_treinos = []
+    inicio_semana = hoje - timedelta(days=6)
+    por_dia = {}
+    for treino in treinos_todos:
+        dia_treino = _dia_criacao_treino(treino)
+        if dia_treino and inicio_semana <= dia_treino <= hoje:
+            por_dia[dia_treino] = por_dia.get(dia_treino, 0) + 1
+    labels, valores = [], []
+    for i in range(6, -1, -1):
+        dia_ref = hoje - timedelta(days=i)
+        labels.append(dia_ref.strftime('%d/%m'))
+        valores.append(por_dia.get(dia_ref, 0))
 
-    # Últimas 5 avaliações físicas do instrutor
-    try:
-        aval_resp = supabase \
-            .table('avaliacao_fisica') \
-            .select('id, data_avaliacao, cod_aluno') \
-            .eq('cod_instrutor', cod_instrutor) \
-            .order('data_avaliacao', desc=True) \
-            .limit(5) \
-            .execute()
-        ultimas_avaliacoes = aval_resp.data or []
-    except Exception as e:
-        print(f"Erro ao buscar avaliações: {e}")
-        ultimas_avaliacoes = []
-
-    # ➕ Contador de treinos do instrutor
-    try:
-        treino_resp = supabase.table('treino').select('cod_treino', count='exact').eq('cod_instrutor', cod_instrutor).execute()
-        treino_count = treino_resp.count or 0
-    except Exception as e:
-        print(f"Erro ao contar treinos: {e}")
-        treino_count = 0
-
-    # ➕ Contador de avaliações físicas feitas pelo instrutor
-    try:
-        aval_resp = supabase.table('avaliacao_fisica').select('id', count='exact').eq('cod_instrutor', cod_instrutor).execute()
-        avaliacao_count = aval_resp.count or 0
-    except Exception as e:
-        print(f"Erro ao contar avaliações: {e}")
-        avaliacao_count = 0
-
-    # --- Dados reais para os gráficos ---
-    alunos_ativos = sum(1 for a in alunos if a.get('status') == 'Ativo')
-    alunos_inativos = sum(1 for a in alunos if a.get('status') == 'Inativo')
-    hoje = _hoje_sp()
-    treinos_semana_labels, treinos_semana_valores, treinos_semana_fonte = _treinos_semana(cod_instrutor, hoje)
-    avaliacoes_mes = 0
-    try:
-        inicio_mes = hoje.replace(day=1).isoformat()
-        resp_mes = supabase.table('avaliacao_fisica').select('id', count='exact').eq('cod_instrutor', cod_instrutor).gte('data_avaliacao', inicio_mes).execute()
-        avaliacoes_mes = resp_mes.count or 0
-    except Exception:
-        avaliacoes_mes = 0
+    inicio_mes = hoje.replace(day=1)
+    avaliacoes_mes = sum(
+        1 for a in avaliacoes_todas
+        if (_parse_data(a.get('data_avaliacao')) or date.min) >= inicio_mes)
 
     context = {
         'cod_instrutor': cod_instrutor,
@@ -1541,25 +1603,21 @@ def dashboard_instrutor(request, cod_instrutor):
         'alunos': alunos,
         'dia': dia,
         'year': datetime.now().year,
-        'treino_count': treino_count,
-        'avaliacao_count': avaliacao_count,
+        'treino_count': len(treinos_todos),
+        'avaliacao_count': len(avaliacoes_todas),
         'avaliacoes_mes': avaliacoes_mes,
-        'alunos_ativos': alunos_ativos,
-        'alunos_inativos': alunos_inativos,
-        'treinos_semana_labels': treinos_semana_labels,
-        'treinos_semana_valores': treinos_semana_valores,
-        'treinos_semana_fonte': treinos_semana_fonte,
+        'alunos_ativos': sum(1 for a in alunos if a.get('status') == 'Ativo'),
+        'alunos_inativos': sum(1 for a in alunos if a.get('status') == 'Inativo'),
+        'treinos_semana_labels': labels,
+        'treinos_semana_valores': valores,
+        'treinos_semana_fonte': fonte_semana,
         'hoje_iso': hoje.isoformat(),
-        'ultimos_treinos': ultimos_treinos,
-        'ultimas_avaliacoes': ultimas_avaliacoes,
+        'ultimos_treinos': treinos_todos[:5],
+        'ultimas_avaliacoes': avaliacoes_todas[:5],
         'mapa_alunos': mapa_alunos,
-        'alunos_ids': alunos_ids,
+        'alunos_ids': list(mapa_alunos.keys()),
     }
-
     return render(request, 'instrutor/dashboard.html', context)
-
-
-
 
 def salvar_avaliacao(request, cod_instrutor):
 
@@ -2255,26 +2313,10 @@ def atualizar_status_pagamento(request, payment_id):
         return JsonResponse({"error": str(e)}, status=400)
    
 def consultar_planos_supabase():
-    url = "https://pgdldfqzqgxowqedrldh.supabase.co/rest/v1/planos"
-    headers = {
-        "apikey": settings.SUPABASE_SECRET_KEY,
-        "Authorization": f"Bearer {settings.SUPABASE_SECRET_KEY}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-
+    """Planos direto do Supabase, sem HTTP manual nem print por plano."""
     try:
-        response = requests.get(url, headers=headers, timeout=10)
-        if response.status_code == 200:
-            planos = response.json()
-            print("✔ Planos retornados do Supabase:")
-            for plano in planos:
-                print(f"- ID: {plano.get('id')} | Nome: {plano.get('nome')} | Valor: R$ {plano.get('valor_mensal')}")
-            return planos
-        else:
-            print(f"❌ Erro ao buscar planos: {response.status_code}")
-            return []
-    except Exception as e:
-        print(f"❌ Erro de conexão com Supabase: {str(e)}")
+        resp = supabase.table('planos').select('*').order('id').execute()
+        return resp.data or []
+    except Exception:
+        logger.exception('Falha ao buscar planos')
         return []
-

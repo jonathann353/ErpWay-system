@@ -5,10 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meu Perfil | ERP Way</title>
+    <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220j">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220k">
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         /* Os modais são abertos/fechados alternando a classe .hidden (JS existente):
@@ -502,6 +503,8 @@
 </script>
 
 <script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof Chart === 'undefined') return;
     const labels = JSON.parse(document.getElementById('grafico-labels').textContent);
     const pesos = JSON.parse(document.getElementById('grafico-pesos').textContent);
     const imcs = JSON.parse(document.getElementById('grafico-imcs').textContent);
@@ -578,6 +581,8 @@
             grafico.update();
         });
     });
+});
+
 </script>
 
 <script>
