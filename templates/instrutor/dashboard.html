@@ -28,7 +28,7 @@
 
 <aside class="pv-side" aria-label="Menu lateral">
       <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
-      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Meus alunos</a><button type="button" class="pv-side-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button><a class="pv-side-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a><button type="button" class="pv-side-item" onclick="openModal('exercicioModal')"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button></nav>
+      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Meus alunos</a><button type="button" class="pv-side-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button><a class="pv-side-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a><button type="button" class="pv-side-item" onclick="abrirCatalogoExercicio()"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button></nav>
       <div class="pv-side-user"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
@@ -429,9 +429,22 @@
     <form id="formExercicio" class="grid gap-4">
       {% csrf_token %}
       <input type="hidden" name="cod_aluno" id="codAlunoExercicio">
-      <select name="cod_treino" id="treinosDropdown" required class="erp-select">
-        <option value="">Selecione um treino</option>
-      </select>
+      <input type="hidden" name="cod_treino" id="codTreinoExercicio">
+      <div id="resumoTreinoExercicio" class="erp-panel hidden">
+        <p class="erp-muted text-sm">Aluno</p>
+        <p class="font-semibold" id="resumoAlunoNome"></p>
+        <p class="erp-muted text-sm mt-2">Treino</p>
+        <p class="font-semibold" id="resumoTreinoNome"></p>
+      </div>
+      <div id="selecaoManualExercicio" class="grid gap-4">
+        <select id="alunoExercicioSelect" class="erp-select" aria-label="Aluno">
+          <option value="">Selecione um aluno</option>
+          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+        </select>
+        <select id="treinosDropdown" class="erp-select" aria-label="Treino">
+          <option value="">Selecione um treino</option>
+        </select>
+      </div>
       <input name="tipo_treino" type="text" placeholder="Tipo de treino" required class="erp-input">
       <div>
         <label class="text-sm font-semibold" for="buscaCatalogo">Catálogo Way de exercícios</label>
@@ -885,6 +898,7 @@
     <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
     <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
     <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
+    <input name="carga[]" type="number" step="0.5" placeholder="Carga (kg)" class="erp-input">
   `;
       container.appendChild(div);
     }
@@ -899,6 +913,7 @@
       }
 
       codAlunoInput.value = codAluno;
+      document.getElementById('codTreinoExercicio').value = selecionado || '';
 
       dropdown.innerHTML = '<option value="">Carregando...</option>';
 
@@ -931,6 +946,7 @@
 
 
     document.getElementById("treinosDropdown").addEventListener("change", function () {
+      document.getElementById('codTreinoExercicio').value = this.value;
       const treinos = JSON.parse(sessionStorage.getItem("lista_treinos") || "[]");
       const codSelecionado = parseInt(this.value);
       const treinoSelecionado = treinos.find(t => t.treino.cod_treino === codSelecionado);
@@ -939,16 +955,43 @@
       }
     });
 
+    function mostrarResumoExercicio(nomeAluno, nomeTreino) {
+      document.getElementById('resumoAlunoNome').textContent = nomeAluno || '';
+      document.getElementById('resumoTreinoNome').textContent = nomeTreino || '';
+      document.getElementById('resumoTreinoExercicio').classList.remove('hidden');
+      document.getElementById('selecaoManualExercicio').classList.add('hidden');
+    }
+    function abrirModalExercicio(codAluno, codTreino, tipoTreino, nomeAluno) {
+      // Vindo do cadastro de treino: aluno e treino ja selecionados,
+      // sem escolher em lista nem buscar treinos de novo.
+      document.getElementById('codAlunoExercicio').value = codAluno || '';
+      document.getElementById('codTreinoExercicio').value = codTreino || '';
+      document.querySelector('#formExercicio input[name="tipo_treino"]').value = tipoTreino || '';
+      mostrarResumoExercicio(nomeAluno, tipoTreino);
+      closeModal('treinoModal');
+      openModal('exercicioModal');
+    }
+    function abrirCatalogoExercicio() {
+      document.getElementById('resumoTreinoExercicio').classList.add('hidden');
+      document.getElementById('selecaoManualExercicio').classList.remove('hidden');
+      openModal('exercicioModal');
+    }
     function abrirModalExercicioManualmente() {
       const codAluno = document.querySelector('#formTreino select[name="cod_aluno"]').value;
       if (!codAluno) {
         alert("Selecione um aluno antes de adicionar exercícios.");
         return;
       }
+      document.getElementById('resumoTreinoExercicio').classList.add('hidden');
+      document.getElementById('selecaoManualExercicio').classList.remove('hidden');
+      document.getElementById('alunoExercicioSelect').value = codAluno;
       closeModal('treinoModal');
       carregarTreinosDropdown(codAluno);
       openModal('exercicioModal');
     }
+    document.getElementById('alunoExercicioSelect').addEventListener('change', function () {
+      carregarTreinosDropdown(this.value);
+    });
     // SUBMIT DO FORM DE TREINO
     document.getElementById("formTreino").addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -979,9 +1022,12 @@
         const result = await response.json();
 
         if (response.ok) {
+          const selectAluno = form.querySelector('select[name="cod_aluno"]');
+          const nomeAluno = selectAluno.options[selectAluno.selectedIndex].text;
           alert("Treino salvo com sucesso!");
           form.reset();
-          abrirModalExercicio(payload.cod_aluno, result.cod_treino, payload.tipo_treino);
+          abrirModalExercicio(result.cod_aluno || payload.cod_aluno,
+            result.cod_treino, result.tipo_treino || payload.tipo_treino, nomeAluno);
         } else {
           alert("Erro: " + (result.erro || result.message || "Erro ao salvar treino"));
         }
@@ -1046,71 +1092,6 @@
 
   </script>
 <script>
-    function closeModal(id) {
-      document.getElementById(id).classList.add("hidden");
-    }
-    function openModal(id) {
-      document.getElementById(id).classList.remove("hidden");
-    }
-
-    function addExercicio() {
-      const container = document.getElementById("exerciciosContainer");
-      const div = document.createElement("div");
-      div.className = "grid grid-cols-2 sm:grid-cols-4 gap-2";
-      div.innerHTML = `
-    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
-    <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
-    <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
-    <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
-  `;
-      container.appendChild(div);
-    }
-
-    async function carregarTreinosDropdown(codAluno, selecionado = null) {
-      const dropdown = document.getElementById('treinosDropdown');
-
-      if (!codAluno) {
-        dropdown.innerHTML = '<option value="">Selecione um aluno primeiro</option>';
-        return;
-      }
-
-      dropdown.innerHTML = '<option value="">Carregando...</option>';
-
-      try {
-        const response = await fetch(`/api/treinos/aluno/${codAluno}/`);
-        const treinos = await response.json();
-        sessionStorage.setItem("lista_treinos", JSON.stringify(treinos));
-
-        dropdown.innerHTML = '<option value="">Selecione um treino</option>';
-        treinos.forEach(t => {
-          const opt = document.createElement("option");
-          opt.value = t.treino.cod_treino;
-          opt.text = `${t.treino.cod_treino} - ${t.treino.tipo_treino}`;
-          dropdown.appendChild(opt);
-        });
-
-        if (selecionado) {
-          dropdown.value = selecionado;
-          // Preenche tipo_treino automaticamente
-          const treinoSelecionado = treinos.find(t => t.treino.cod_treino == selecionado);
-          if (treinoSelecionado) {
-            document.querySelector('#formExercicio input[name="tipo_treino"]').value = treinoSelecionado.treino.tipo_treino;
-          }
-        }
-
-      } catch (error) {
-        console.error("Erro ao carregar treinos:", error);
-        dropdown.innerHTML = '<option value="">Erro ao carregar treinos</option>';
-      }
-    }
-
-    function abrirModalExercicio() {
-      closeModal('treinoModal');
-      carregarTreinosDropdown();
-      openModal('exercicioModal');
-    }
-  </script>
-<script>
     function calcularIMC() {
       const peso = parseFloat(document.getElementById('peso').value);
       const altura = parseFloat(document.getElementById('altura').value);
@@ -1139,20 +1120,6 @@
 
     function closeModal(id) {
       document.getElementById(id).classList.add('hidden');
-    }
-
-    // Add exercise function
-    function addExercicio() {
-      const container = document.getElementById('exerciciosContainer');
-      const div = document.createElement('div');
-      div.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2';
-      div.innerHTML = `
-        <input type="text" class="erp-input" placeholder="Exercício">
-        <input type="number" class="erp-input" placeholder="Séries">
-        <input type="number" class="erp-input" placeholder="Repetições">
-        <input type="text" class="erp-input" placeholder="Intervalo">
-      `;
-      container.appendChild(div);
     }
 
     // Barras da semana (dados reais do instrutor)

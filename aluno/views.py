@@ -32,6 +32,7 @@ from .decorators import login_required_custom
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
 
 
@@ -41,6 +42,62 @@ api = requests.Session()
 api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
 
 logger = logging.getLogger(__name__)
+
+FUSO_SP = ZoneInfo('America/Sao_Paulo')
+
+def _hoje_sp():
+    """Hoje no fuso do usuario; o servidor roda em UTC e a noite em
+    Sao Paulo o date.today() ja virou o dia, deslocando o grafico."""
+    return datetime.now(FUSO_SP).date()
+
+def _dia_criacao_treino(treino):
+    """Dia em que o treino foi criado, no fuso de Sao Paulo.
+
+    Prefere criado_em/created_at quando a tabela tem; sem carimbo de
+    criacao, usa data_inicio (unica data gravada pela API Flask).
+    """
+    for campo in ('criado_em', 'created_at'):
+        valor = treino.get(campo)
+        if valor:
+            try:
+                momento = parser.parse(str(valor))
+                if momento.tzinfo is None:
+                    momento = momento.replace(tzinfo=FUSO_SP)
+                return momento.astimezone(FUSO_SP).date()
+            except (ValueError, TypeError):
+                pass
+    inicio = str(treino.get('data_inicio') or '')[:10]
+    try:
+        return datetime.strptime(inicio, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+def _treinos_semana(cod_instrutor, hoje):
+    """Contagem de treinos criados por dia nos ultimos 7 dias."""
+    inicio = hoje - timedelta(days=6)
+    linhas = None
+    # criado_em pode nao existir na tabela treino; nesse caso o select
+    # falha e caimos para data_inicio, sem quebrar o grafico.
+    for colunas in ('data_inicio, criado_em', 'data_inicio'):
+        try:
+            resp = supabase.table('treino').select(colunas) \
+                .eq('cod_instrutor', cod_instrutor).execute()
+            linhas = resp.data or []
+            break
+        except Exception:
+            linhas = None
+    por_dia = {}
+    for treino in linhas or []:
+        dia = _dia_criacao_treino(treino)
+        if dia and inicio <= dia <= hoje:
+            por_dia[dia] = por_dia.get(dia, 0) + 1
+    labels, valores = [], []
+    for i in range(6, -1, -1):
+        dia_ref = hoje - timedelta(days=i)
+        labels.append(dia_ref.strftime('%d/%m'))
+        valores.append(por_dia.get(dia_ref, 0))
+    return labels, valores
+
 
 def limpar_none(valor):
     # A API/banco pode devolver o texto 'None'; nunca exibir isso como nome.
@@ -1231,7 +1288,7 @@ def obter_nome_instrutor(data):
 
 
 def dashboard_instrutor(request, cod_instrutor):
-    dia = datetime.today().strftime('%d/%m/%Y')
+    dia = _hoje_sp().strftime('%d/%m/%Y')
 
     if not pode_ver_instrutor(request, cod_instrutor):
         return render(request, '403.html', status=403)
@@ -1375,22 +1432,8 @@ def dashboard_instrutor(request, cod_instrutor):
     # --- Dados reais para os gráficos ---
     alunos_ativos = sum(1 for a in alunos if a.get('status') == 'Ativo')
     alunos_inativos = sum(1 for a in alunos if a.get('status') == 'Inativo')
-    hoje = date.today()
-    treinos_semana_labels = []
-    treinos_semana_valores = []
-    treinos_por_dia = {}
-    try:
-        inicio_semana = (hoje - timedelta(days=6)).isoformat()
-        resp_semana = supabase.table('treino').select('data_inicio').eq('cod_instrutor', cod_instrutor).gte('data_inicio', inicio_semana).execute()
-        for treino in (resp_semana.data or []):
-            dia_treino = str(treino.get('data_inicio') or '')[:10]
-            treinos_por_dia[dia_treino] = treinos_por_dia.get(dia_treino, 0) + 1
-    except Exception:
-        treinos_por_dia = {}
-    for i in range(6, -1, -1):
-        dia_ref = hoje - timedelta(days=i)
-        treinos_semana_labels.append(dia_ref.strftime('%d/%m'))
-        treinos_semana_valores.append(treinos_por_dia.get(dia_ref.isoformat(), 0))
+    hoje = _hoje_sp()
+    treinos_semana_labels, treinos_semana_valores = _treinos_semana(cod_instrutor, hoje)
     avaliacoes_mes = 0
     try:
         inicio_mes = hoje.replace(day=1).isoformat()
@@ -1583,7 +1626,18 @@ def adicionar_treino(request):
                 "erro": _erro_api(response, 'Não foi possível criar o treino. Confira os dados e tente novamente.'),
             }, status=400)
 
-        return JsonResponse({"status": "success", "cod_treino": cod_treino})
+        # Carimbo de criacao para o grafico da semana, se a tabela
+        # tiver a coluna; sem ela, o grafico usa data_inicio.
+        try:
+            supabase.table('treino').update(
+                {'criado_em': datetime.now(FUSO_SP).isoformat()}
+            ).eq('cod_treino', cod_treino).execute()
+        except Exception:
+            pass
+
+        return JsonResponse({"status": "success", "cod_treino": cod_treino,
+                             "cod_aluno": int(cod_aluno),
+                             "tipo_treino": tipo_treino})
 
     except json.JSONDecodeError:
         return JsonResponse({"message": "Dados inválidos no corpo da requisição."}, status=400)
