@@ -581,3 +581,48 @@ body.way-preview .pv-notif-card{width:min(620px,100%)}
 .pv-detalhe-campo span{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:5px}
 .pv-detalhe-campo b{display:block;word-break:break-word}
 .pv-detalhe-vazio{color:var(--mut);font-weight:600}
+
+/* ===== Menu lateral enxuto e consistente (admin/instrutor/aluno/pagamentos) ===== */
+body.way-preview .pv-layout{grid-template-columns:216px minmax(0,1fr);max-width:none;margin:0}
+body.way-preview .pv-layout .erp-page{max-width:1400px!important;margin:0!important;padding:28px 32px 64px}
+.pv-side{width:216px;padding:22px 14px 16px;gap:6px;overflow-y:auto;scrollbar-width:thin}
+.pv-side-logo{gap:10px;padding:2px 6px 16px;min-width:0}
+.pv-side-mark{width:38px;height:38px;border-radius:12px;font-size:17px}
+.pv-side-logo strong{font-size:15px;white-space:nowrap}
+.pv-side-logo small{font-size:11px;white-space:nowrap}
+.pv-side-nav{gap:3px}
+body.way-preview .pv-side-item{gap:10px;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.25;min-height:44px}
+.pv-side-item i{width:18px;font-size:15px}
+.pv-side-item:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+.pv-side-item.ativo::before{left:-14px;top:9px;bottom:9px}
+.pv-side-badge{flex:none}
+.pv-side-user{gap:9px;border-radius:14px;padding:10px;flex-wrap:wrap}
+.pv-side-user .grow{flex:1 1 calc(100% - 47px)}
+.pv-side-user span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-side-user .pv-avatar{width:38px;height:38px;border-radius:12px;font-size:14px}
+.pv-side-user b{font-size:13px;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.pv-side-user .pv-logout{flex:1 1 100%}
+.pv-side-user .pv-logout button{width:100%;padding:6px 9px;font-size:12.5px;min-height:34px;border-radius:9px}
+/* Pagina de pagamentos usa o shell antigo: mesma largura e metricas */
+.erp-shell{grid-template-columns:216px minmax(0,1fr)}
+.erp-sidebar{padding:22px 14px 16px;gap:6px;overflow-y:auto;scrollbar-width:thin}
+.erp-sidebar .erp-logo{margin-bottom:16px;padding:2px 6px}
+.erp-logo-mark{width:38px;height:38px;border-radius:12px;font-size:1.1rem}
+.erp-nav-item{gap:10px;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.25;min-height:44px}
+.erp-nav-item i{width:18px;font-size:15px}
+.erp-nav-item:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.erp-nav-item.ativo::before{left:-14px;top:9px;bottom:9px;height:auto}
+.erp-shell .erp-page{max-width:1400px;margin:0;padding:28px 32px 64px}
+@media(max-width:1200px){
+  body.way-preview .pv-layout{grid-template-columns:200px minmax(0,1fr)}
+  .pv-side{width:200px}
+  .erp-shell{grid-template-columns:200px minmax(0,1fr)}
+  body.way-preview .pv-layout .erp-page,.erp-shell .erp-page{padding:24px 22px 56px}
+}
+@media(max-width:1023px){
+  body.way-preview .pv-layout .erp-page,.erp-shell .erp-page{padding:22px 16px 64px}
+  .erp-shell{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:680px){
+  body.way-preview .pv-layout .erp-page,.erp-shell .erp-page{padding:18px 14px 56px}
+}
