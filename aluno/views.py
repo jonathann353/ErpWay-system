@@ -697,11 +697,24 @@ def perfil(request, cod_aluno):
                                 'carga': ex.get('carga'),
                                 'intervalo': ex.get('intervalo'),
                                 'observacao': limpar_none(ex.get('observacao') or ex.get('observacoes')),
-                                'concluido': ex.get('concluido', False),
+                                'concluido': status_bool(ex.get('concluido')) is True,
                                 'gif_url': gif_url,
                                 'gif_instrucao': gif_instrucao
                             })
 
+                        # conclusao real vem dos exercicios: true so com
+                        # todos feitos; NULL/divergente sincroniza na tabela.
+                        if treino['exercicios']:
+                            conclusao_real = all(e['concluido'] for e in treino['exercicios'])
+                            gravada = status_bool(treino_data.get('conclusao', treino_data.get('treino_concluido')))
+                            treino['conclusao'] = conclusao_real
+                            if gravada is not conclusao_real and treino['cod_treino'] is not None:
+                                try:
+                                    supabase.table('treino').update({'conclusao': conclusao_real}) \
+                                        .eq('cod_treino', treino['cod_treino']) \
+                                        .eq('cod_aluno', cod_aluno).execute()
+                                except Exception:
+                                    logger.exception('Erro ao sincronizar conclusao do treino %s', treino['cod_treino'])
                         treinos.append(treino)
             elif response.status_code == 404:
                 treinos = []  # aluno sem treino: estado vazio, nao erro
@@ -943,6 +956,20 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
 
     if request.method == 'POST':
         status = request.POST.get('status') == 'on'  # Checkbox retorna 'on' se estiver marcado
+
+        # Exercicio concluido pelo aluno e definitivo: nao desmarca.
+        if not status:
+            try:
+                resp_atual = supabase.table('exercicio').select('concluido') \
+                    .eq('cod_exercicio', cod_exercicio).execute()
+                linhas_atual = resp_atual.data or []
+                if linhas_atual and status_bool(linhas_atual[0].get('concluido')) is True:
+                    messages.info(request, 'Exercício já concluído. Conclusão não pode ser desmarcada.')
+                    return redirect('perfil', cod_aluno=cod_aluno)
+            except Exception:
+                logger.exception('Erro ao conferir conclusao do exercicio %s', cod_exercicio)
+            messages.info(request, 'Marque o exercício como feito para concluir.')
+            return redirect('perfil', cod_aluno=cod_aluno)
 
         dados = {
             'concluido': status
