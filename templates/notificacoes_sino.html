@@ -1,0 +1,137 @@
+{% comment %}Sino de notificacoes + polling de reflexo imediato.
+Incluir dentro do .pv-who das tres telas e o painel antes de </body>
+via include com painel=1.{% endcomment %}
+{% if painel %}
+<div id="modalNotificacoes" class="erp-modal hidden" role="dialog" aria-label="Notificações">
+  <div class="erp-modal-card pv-notif-card">
+    <button type="button" class="pv-x" style="float:right" onclick="fecharNotificacoes()" aria-label="Fechar">✕</button>
+    <p class="erp-eyebrow">Atualizações</p>
+    <h2 class="erp-title">Notificações</h2>
+    <p class="erp-muted" id="notifResumo">O que foi alterado, quando e por quem.</p>
+    <div id="notifLista" class="pv-notif-lista"></div>
+    <div class="pv-notif-acoes">
+      <button type="button" class="erp-btn-ghost" onclick="marcarNotificacoesLidas()">Marcar todas como lidas</button>
+      <button type="button" class="erp-btn" onclick="fecharNotificacoes()">Fechar</button>
+    </div>
+  </div>
+</div>
+<div id="notifToast" class="pv-notif-toast hidden" role="status"></div>
+<div id="notifAtualizar" class="pv-notif-atualizar hidden">
+  <span>Há dados novos nesta página.</span>
+  <button type="button" onclick="location.reload()">Atualizar agora</button>
+</div>
+<script>
+(function () {
+  var ultimoId = 0, primeira = true, disponivel = true;
+  function csrf() {
+    var m = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function modalAberto() {
+    return Array.prototype.some.call(
+      document.querySelectorAll('.erp-modal:not(.hidden)'),
+      function (m) { return m.id !== 'modalNotificacoes' && m.offsetParent !== null; });
+  }
+  function digitando() {
+    var a = document.activeElement;
+    return a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && modalAberto();
+  }
+  function render(dados) {
+    disponivel = dados.disponivel !== false;
+    document.querySelectorAll('[data-notif-badge]').forEach(function (b) {
+      b.textContent = dados.nao_lidas > 99 ? '99+' : dados.nao_lidas;
+      b.classList.toggle('hidden', !dados.nao_lidas);
+    });
+    document.querySelectorAll('[data-notif-sino]').forEach(function (s) {
+      s.classList.toggle('sem-tabela', !disponivel);
+      s.title = disponivel ? 'Notificações' :
+        'Notificações aguardando a tabela no Supabase (SQL docs/sql/notificacoes.sql)';
+    });
+    var lista = document.getElementById('notifLista');
+    if (!disponivel) {
+      lista.innerHTML = '<p class="erp-muted">Notificações ainda não ativadas: falta rodar uma vez o SQL da tabela <b>notificacoes</b> no Supabase.</p>';
+      return;
+    }
+    if (!dados.itens.length) {
+      lista.innerHTML = '<p class="erp-muted">Nenhuma notificação por aqui. Quando algo mudar, aparece neste painel.</p>';
+      return;
+    }
+    lista.innerHTML = dados.itens.map(function (n) {
+      return '<article class="pv-notif-item' + (n.lida ? '' : ' nao-lida') + '" data-notif-id="' + n.id + '">' +
+        '<div class="pv-notif-topo"><b>' + esc(n.titulo) + '</b>' +
+        (n.lida ? '' : '<span class="pv-notif-ponto" aria-label="Não lida"></span>') + '</div>' +
+        '<p>' + esc(n.mensagem) + '</p>' +
+        '<small>' + esc(n.quando) + ' · por ' + esc(n.ator_nome) +
+        (n.ator_papel ? ' (' + esc(n.ator_papel) + ')' : '') + '</small></article>';
+    }).join('');
+    lista.querySelectorAll('[data-notif-id]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        marcarNotificacoesLidas([el.getAttribute('data-notif-id')]);
+      });
+    });
+  }
+  function toast(n) {
+    var t = document.getElementById('notifToast');
+    t.innerHTML = '<b>' + esc(n.titulo) + '</b><span>' + esc(n.mensagem) + '</span>' +
+      '<small>' + esc(n.quando) + ' · por ' + esc(n.ator_nome) + '</small>';
+    t.classList.remove('hidden');
+    setTimeout(function () { t.classList.add('hidden'); }, 6000);
+  }
+  function buscar() {
+    fetch('{% url "notificacoes" %}?desde=' + ultimoId,
+          {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (dados) {
+        render(dados);
+        var novos = dados.novos || [];
+        if (!primeira && novos.length) {
+          toast(novos[0]);
+          // Reflexo imediato: recarrega os dados da tela, mas nunca
+          // atropela modal aberto/formulario em edicao.
+          if (modalAberto() || digitando()) {
+            document.getElementById('notifAtualizar').classList.remove('hidden');
+          } else {
+            setTimeout(function () { location.reload(); }, 1400);
+          }
+        }
+        primeira = false;
+        if (dados.ultimo_id) ultimoId = Math.max(ultimoId, dados.ultimo_id);
+      })
+      .catch(function () { /* rede instavel: tenta no proximo ciclo */ });
+  }
+  window.abrirNotificacoes = function () {
+    document.getElementById('modalNotificacoes').classList.remove('hidden');
+    buscar();
+  };
+  window.fecharNotificacoes = function () {
+    document.getElementById('modalNotificacoes').classList.add('hidden');
+  };
+  window.marcarNotificacoesLidas = function (ids) {
+    fetch('{% url "notificacoes_lidas" %}', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+      body: JSON.stringify(ids ? {ids: ids} : {})
+    }).then(buscar).catch(function () {});
+  };
+  document.getElementById('modalNotificacoes').addEventListener('click', function (e) {
+    if (e.target === this) fecharNotificacoes();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') fecharNotificacoes();
+  });
+  buscar();
+  setInterval(buscar, 8000);
+})();
+</script>
+{% else %}
+<button type="button" class="pv-sino" data-notif-sino onclick="abrirNotificacoes()"
+        aria-label="Abrir notificações" title="Notificações">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+  <span class="pv-sino-badge hidden" data-notif-badge>0</span>
+</button>
+{% endif %}

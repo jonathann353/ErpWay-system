@@ -354,6 +354,181 @@ def treino_do_instrutor(request, cod_treino):
     resp = supabase.table("treino").select("cod_instrutor").eq("cod_treino", cod_treino).execute()
     return bool(resp.data) and resp.data[0].get('cod_instrutor') == request.session.get('cod_instrutor')
 
+# --- Notificacoes e reflexo imediato entre paginas -------------------
+# Arquitetura: polling curto (8s) de /notificacoes/ por papel/vinculo.
+# SSE exigiria infra de longa duracao; polling funciona no Django
+# local e no Render sem servico novo. Cada escrita relevante grava
+# linhas em public.notificacoes para os destinatarios certos; a tela
+# aberta detecta id novo, avisa no sino/toast e recarrega os dados
+# (sem atropelar modal aberto: nesse caso mostra botao Atualizar).
+# Sem a tabela, tudo degrada: escrita principal nunca quebra e o
+# sino avisa que falta rodar o SQL (docs/sql/notificacoes.sql).
+
+def _ator(request):
+    papel = request.session.get('papel') or 'sistema'
+    codigo = (request.session.get('cod_aluno') if papel == 'aluno'
+              else request.session.get('cod_instrutor') if papel == 'instrutor' else None)
+    nome = limpar_none(request.session.get('username')) or {
+        'admin': 'Administrador', 'instrutor': 'Instrutor',
+        'aluno': 'Aluno'}.get(papel, 'Sistema')
+    return papel, codigo, nome
+
+def _linha(tabela, coluna, codigo):
+    if codigo is None:
+        return {}
+    try:
+        resp = supabase.table(tabela).select('*').eq(coluna, codigo).limit(1).execute()
+        return (resp.data or [{}])[0] or {}
+    except Exception:
+        return {}
+
+def _nome_pessoa(tabela, coluna, codigo, padrao=''):
+    linha = _linha(tabela, coluna, codigo)
+    return nome_completo(linha.get('nome'), linha.get('sobrenome')) or padrao
+
+def _notificar(request, destinatarios, tipo, titulo, mensagem,
+               entidade=None, entidade_codigo=None, ator=None):
+    """Grava notificacao para cada (papel, codigo) distinto.
+
+    Admin e destinatario unico (codigo None): todos os admins veem.
+    Nunca notifica o proprio ator no mesmo papel/codigo, para nao
+    gerar reload na tela de quem acabou de agir. Falha (tabela
+    ausente) e registrada e ignorada: a escrita principal ja ocorreu.
+    """
+    papel_ator, codigo_ator, nome_ator = ator or _ator(request)
+    vistos, linhas = set(), []
+    for papel, codigo in destinatarios or []:
+        if papel not in ('admin', 'instrutor', 'aluno'):
+            continue
+        codigo = None if papel == 'admin' else codigo
+        if papel != 'admin' and codigo is None:
+            continue
+        try:
+            codigo = int(codigo) if codigo is not None else None
+        except (TypeError, ValueError):
+            continue
+        if papel == papel_ator and codigo == codigo_ator:
+            continue
+        if (papel, codigo) in vistos:
+            continue
+        vistos.add((papel, codigo))
+        linhas.append({
+            'destinatario_papel': papel,
+            'destinatario_codigo': codigo,
+            'tipo': tipo, 'titulo': titulo, 'mensagem': mensagem,
+            'ator_papel': papel_ator, 'ator_codigo': codigo_ator,
+            'ator_nome': nome_ator,
+            'entidade': entidade, 'entidade_codigo': entidade_codigo,
+        })
+    if not linhas:
+        return 0
+    try:
+        supabase.table('notificacoes').insert(linhas).execute()
+        return len(linhas)
+    except Exception:
+        logger.exception('Falha ao gravar notificacao %s (tabela existe?)', tipo)
+        return 0
+
+def _destinatario_atual(request):
+    papel = request.session.get('papel')
+    if papel == 'admin':
+        return papel, None
+    if papel == 'instrutor':
+        return papel, request.session.get('cod_instrutor')
+    if papel == 'aluno':
+        return papel, request.session.get('cod_aluno')
+    return None, None
+
+def _query_notificacoes(request, operacao='select'):
+    papel, codigo = _destinatario_atual(request)
+    if papel is None or (papel != 'admin' and codigo is None):
+        return None
+    tabela = supabase.table('notificacoes')
+    if operacao == 'update':
+        query = tabela.update(
+            {'lida': True, 'lida_em': datetime.now(FUSO_SP).isoformat()})
+    else:
+        query = tabela.select('*')
+    query = query.eq('destinatario_papel', papel)
+    if papel == 'admin':
+        query = query.is_('destinatario_codigo', 'null')
+    else:
+        query = query.eq('destinatario_codigo', codigo)
+    return query
+
+def _formatar_notificacao(linha):
+    criado = linha.get('criado_em')
+    quando = ''
+    try:
+        momento = parser.parse(str(criado)) if criado else None
+        if momento:
+            if momento.tzinfo is None:
+                momento = momento.replace(tzinfo=ZoneInfo('UTC'))
+            quando = momento.astimezone(FUSO_SP).strftime('%d/%m/%Y às %H:%M')
+    except Exception:
+        quando = str(criado or '')
+    return {
+        'id': linha.get('id'), 'tipo': linha.get('tipo') or '',
+        'titulo': linha.get('titulo') or 'Atualização',
+        'mensagem': linha.get('mensagem') or '',
+        'ator_nome': linha.get('ator_nome') or 'Sistema',
+        'ator_papel': linha.get('ator_papel') or '',
+        'quando': quando, 'lida': bool(linha.get('lida')),
+    }
+
+def notificacoes(request):
+    """Polling do sino: lista, nao lidas e novidades desde um id."""
+    if _destinatario_atual(request)[0] is None:
+        return JsonResponse({'erro': 'Não autorizado.'}, status=403)
+    try:
+        desde = int(request.GET.get('desde') or 0)
+    except ValueError:
+        desde = 0
+    try:
+        resp = _query_notificacoes(request) \
+            .order('id', desc=True).limit(30).execute()
+        linhas = resp.data or []
+        nao_lidas = sum(1 for l in linhas if not l.get('lida'))
+        # Contagem real pode passar de 30; busca so as nao lidas.
+        try:
+            resp_nl = _query_notificacoes(request) \
+                .eq('lida', False).limit(200).execute()
+            nao_lidas = len(resp_nl.data or [])
+        except Exception:
+            pass
+        itens = [_formatar_notificacao(l) for l in linhas]
+        novos = [i for i in itens if desde and (i['id'] or 0) > desde]
+        return JsonResponse({
+            'disponivel': True, 'nao_lidas': nao_lidas,
+            'itens': itens, 'novos': novos,
+            'ultimo_id': itens[0]['id'] if itens else desde,
+        })
+    except Exception:
+        logger.exception('Notificacoes indisponiveis (tabela existe?)')
+        return JsonResponse({'disponivel': False, 'nao_lidas': 0,
+                             'itens': [], 'novos': [], 'ultimo_id': desde})
+
+def notificacoes_lidas(request):
+    """Marca como lidas (todas ou ids), so as do proprio destinatario."""
+    if request.method != 'POST':
+        return JsonResponse({'erro': 'Método não permitido.'}, status=405)
+    if _destinatario_atual(request)[0] is None:
+        return JsonResponse({'erro': 'Não autorizado.'}, status=403)
+    try:
+        dados = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        dados = {}
+    try:
+        query = _query_notificacoes(request, 'update')
+        ids = [i for i in (dados.get('ids') or []) if str(i).isdigit()]
+        if ids:
+            query = query.in_('id', [int(i) for i in ids])
+        query.eq('lida', False).execute()
+        return JsonResponse({'ok': True})
+    except Exception:
+        logger.exception('Falha ao marcar notificacoes como lidas')
+        return JsonResponse({'ok': False, 'disponivel': False}, status=200)
+
 def assinatura_webhook_valida(request, payment_id):
     segredo = settings.MERCADO_PAGO_WEBHOOK_SECRET
     if not segredo:
@@ -441,9 +616,29 @@ def editar_aluno(request, cod_aluno):
         # Aluno edita só os dados de contato dele.
         for campo in ("documento", "status"):
             dados.pop(campo, None)
+    antes = _linha('aluno', 'cod_aluno', cod_aluno)
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
         messages.success(request, 'Aluno atualizado com sucesso!')
+        mudancas = []
+        if antes.get('Cod_instrutor') != dados.get('Cod_instrutor', antes.get('Cod_instrutor')):
+            mudancas.append('instrutor alterado para ' + (
+                _nome_pessoa('instrutor', 'cod_instrutor', dados.get('Cod_instrutor'), 'novo instrutor')))
+        if antes.get('Cod_plano') != dados.get('Cod_plano', antes.get('Cod_plano')):
+            plano = _linha('planos', 'id', dados.get('Cod_plano'))
+            mudancas.append('plano alterado para ' + (limpar_none(plano.get('nome')) or 'novo plano'))
+        if 'status' in dados and status_bool(antes.get('status')) != dados['status']:
+            mudancas.append('status agora é ' + ('Ativo' if dados['status'] else 'Inativo'))
+        if not mudancas:
+            mudancas.append('dados do cadastro atualizados')
+        nome_aluno = nome_completo(dados.get('nome'), dados.get('sobrenome') or antes.get('sobrenome'))
+        destinatarios = [('aluno', cod_aluno), ('admin', None),
+                         ('instrutor', antes.get('Cod_instrutor')),
+                         ('instrutor', dados.get('Cod_instrutor', antes.get('Cod_instrutor')))]
+        _notificar(request, destinatarios, 'aluno_editado',
+                   'Cadastro do aluno atualizado',
+                   f"{nome_aluno}: " + '; '.join(mudancas) + '.',
+                   'aluno', cod_aluno)
     except Exception as e:
         messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
     return redirect(destino, **destino_kwargs)
@@ -471,6 +666,10 @@ def editar_instrutor(request, cod_instrutor):
     try:
         supabase.table("instrutor").update(dados).eq("cod_instrutor", cod_instrutor).execute()
         messages.success(request, 'Instrutor atualizado com sucesso!')
+        _notificar(request, [('instrutor', cod_instrutor)], 'instrutor_editado',
+                   'Seu cadastro foi atualizado',
+                   'A administração atualizou seus dados de instrutor.',
+                   'instrutor', cod_instrutor)
     except Exception as e:
         messages.error(request, f'Erro ao atualizar instrutor: {str(e)}')
     return redirect('dashboard')
@@ -499,8 +698,16 @@ def excluir_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
     if request.method != "POST":
         return redirect('dashboard')
+    antes = _linha('aluno', 'cod_aluno', cod_aluno)
     ok, msg = _excluir_com_fallback("aluno", "cod_aluno", cod_aluno, 'Aluno')
     (messages.success if ok else messages.error)(request, msg)
+    if ok:
+        nome_aluno = nome_completo(antes.get('nome'), antes.get('sobrenome')) or 'Aluno'
+        _notificar(request, [('instrutor', antes.get('Cod_instrutor')),
+                             ('aluno', cod_aluno)], 'aluno_excluido',
+                   'Aluno removido da sua lista',
+                   f"{nome_aluno} foi excluído ou inativado pela administração.",
+                   'aluno', cod_aluno)
     return redirect('dashboard')
 
 
@@ -511,6 +718,11 @@ def excluir_instrutor(request, cod_instrutor):
         return redirect('dashboard')
     ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
     (messages.success if ok else messages.error)(request, msg)
+    if ok:
+        _notificar(request, [('instrutor', cod_instrutor)], 'instrutor_excluido',
+                   'Cadastro de instrutor encerrado',
+                   'A administração excluiu ou inativou seu cadastro de instrutor.',
+                   'instrutor', cod_instrutor)
     return redirect('dashboard')
 
 def plano_atual_do_aluno(cod_aluno):
@@ -982,6 +1194,18 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
 
             if response.status_code == 200:
                 conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
+                linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
+                nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
+                if conclusao is True:
+                    _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                               'treino_concluido', 'Treino concluído',
+                               f"{nome_aluno} concluiu todos os exercícios de um treino.",
+                               'aluno', cod_aluno)
+                else:
+                    _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                               'exercicio_concluido', 'Exercício concluído',
+                               f"{nome_aluno} marcou um exercício como concluído.",
+                               'aluno', cod_aluno)
                 if conclusao is True:
                     messages.success(request, 'Exercício feito. Treino concluído!')
                 elif conclusao is False:
@@ -1023,6 +1247,10 @@ def cadastrar_aluno(request):
             response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno, timeout=10)
             if response.status_code == 201:
                 messages.success(request, 'Aluno cadastrado com sucesso!')
+                _notificar(request, [('instrutor', aluno.get('Cod_instrutor'))],
+                           'aluno_novo', 'Novo aluno vinculado a você',
+                           f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
+                           'aluno', None)
             else:
                 messages.error(request, f'Erro ao cadastrar aluno: {response.json().get("erro", "Erro desconhecido")}')
         except requests.exceptions.RequestException as e:
@@ -1259,7 +1487,7 @@ def cadastrar_instrutor(request):
         messages.error(request, 'Informe o nome do instrutor.')
         return redirect('dashboard')
     try:
-        supabase.table("instrutor").insert({
+        resp_novo = supabase.table("instrutor").insert({
             "nome": nome,
             "num_confef": request.POST.get('num_confef') or None,
             "telefone": request.POST.get('telefone') or None,
@@ -1268,6 +1496,11 @@ def cadastrar_instrutor(request):
             "status": True,
         }).execute()
         messages.success(request, 'Instrutor cadastrado com sucesso!')
+        novo_cod = ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
+        _notificar(request, [('instrutor', novo_cod)], 'instrutor_novo',
+                   'Bem-vindo à equipe',
+                   'Seu cadastro de instrutor foi criado pela administração.',
+                   'instrutor', novo_cod)
     except Exception as e:
         messages.error(request, f'Erro ao cadastrar instrutor: {str(e)}')
     return redirect('dashboard')
@@ -1293,6 +1526,16 @@ def gerenciar_plano(request):
         if plano_id:
             supabase.table("planos").update(dados).eq("id", int(plano_id)).execute()
             messages.success(request, 'Plano atualizado com sucesso!')
+            try:
+                resp_alunos = supabase.table('aluno').select('cod_aluno') \
+                    .eq('Cod_plano', int(plano_id)).limit(500).execute()
+                _notificar(request,
+                           [('aluno', a.get('cod_aluno')) for a in (resp_alunos.data or [])],
+                           'plano_editado', 'Seu plano foi atualizado',
+                           f"O plano {nome} agora custa R$ {valor_mensal:.2f} por mês.",
+                           'plano', int(plano_id))
+            except Exception:
+                logger.exception('Falha ao notificar alunos do plano %s', plano_id)
         else:
             supabase.table("planos").insert(dados).execute()
             messages.success(request, 'Plano criado com sucesso!')
@@ -1327,6 +1570,10 @@ def agendar_aula_experimental(request):
             "status": "agendada",
         }).execute()
         messages.success(request, 'Aula experimental agendada com sucesso!')
+        _notificar(request, [('instrutor', int(cod_instrutor))],
+                   'aula_experimental', 'Aula experimental agendada para você',
+                   f"{nome} tem aula experimental em {data_aula} às {hora_aula} com você.",
+                   'aula_experimental', None)
     except Exception:
         messages.error(request, 'Não foi possível agendar: a tabela aulas_experimentais ainda não existe no Supabase. Rode o SQL de criação uma vez e tente de novo.')
     return redirect('dashboard')
@@ -1689,6 +1936,10 @@ def salvar_avaliacao(request, cod_instrutor):
 
             if response.status_code == 201:
                 messages.success(request, 'Avaliação salva com sucesso!')
+                _notificar(request, [('aluno', int(cod_aluno)), ('admin', None)],
+                           'avaliacao_nova', 'Nova avaliação física registrada',
+                           'Sua avaliação física foi registrada. Confira sua evolução no perfil.',
+                           'aluno', int(cod_aluno))
             else:
                 messages.error(request, f"Erro ao salvar avaliação: {_erro_api(response, 'Não foi possível salvar a avaliação.')}")
         except Exception:
@@ -1821,6 +2072,10 @@ def adicionar_treino(request):
         except Exception:
             pass
 
+        _notificar(request, [('aluno', int(cod_aluno)), ('admin', None)],
+                   'treino_novo', 'Novo treino para você',
+                   f"Seu instrutor criou o treino {tipo_treino}. Abra seu perfil para ver os exercícios.",
+                   'treino', cod_treino)
         return JsonResponse({"status": "success", "cod_treino": cod_treino,
                              "cod_aluno": int(cod_aluno),
                              "tipo_treino": tipo_treino,
@@ -1876,6 +2131,11 @@ def adicionar_exercicios_ao_treino(request):
                     "erro": _erro_api(response, 'Não foi possível criar o exercício. Confira os dados e tente novamente.')
                 }, status=400)
 
+        linha_treino = _linha('treino', 'cod_treino', exercicios[0].get('cod_treino'))
+        _notificar(request, [('aluno', linha_treino.get('cod_aluno')), ('admin', None)],
+                   'exercicios_novos', 'Exercícios atualizados no seu treino',
+                   f"{len(exercicios)} exercício(s) foram adicionados ao seu treino.",
+                   'treino', exercicios[0].get('cod_treino'))
         return JsonResponse({"status": "success", "message": "Exercícios cadastrados com sucesso."})
 
     except json.JSONDecodeError as e:
@@ -2251,6 +2511,12 @@ def criar_pagamento_pix(request, cod_aluno):
                 "qr_code": qr_code,
                 "qr_code_base64": qr_code_base64,
             }).execute()
+            linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
+            nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
+            _notificar(request, [('admin', None), ('instrutor', linha_aluno.get('Cod_instrutor'))],
+                       'pagamento_pix', 'Pix de mensalidade gerado',
+                       f"{nome_aluno} gerou um Pix de R$ {valor:.2f} (status {status}).",
+                       'pagamento', None)
 
             if quer_json:
                 return JsonResponse({
@@ -2290,7 +2556,23 @@ def webhook_mercadopago(request):
             status = pagamento["response"].get("status")
 
             if status:
+                resp_pag = supabase.table('pagamentos').select('*') \
+                    .eq('mp_payment_id', payment_id).limit(1).execute()
+                pag = (resp_pag.data or [{}])[0] or {}
                 supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
+                if pag and str(pag.get('status') or '') != str(status):
+                    cod_aluno_pag = pag.get('aluno')
+                    linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno_pag)
+                    nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
+                    aprovado = str(status).lower() in ('approved', 'aprovado')
+                    _notificar(request,
+                               [('aluno', cod_aluno_pag), ('admin', None),
+                                ('instrutor', linha_aluno.get('Cod_instrutor'))],
+                               'pagamento_aprovado' if aprovado else 'pagamento_status',
+                               'Pagamento aprovado' if aprovado else 'Status do pagamento atualizado',
+                               f"Mensalidade de {nome_aluno}: status {status}.",
+                               'pagamento', None,
+                               ator=('sistema', None, 'Mercado Pago'))
                 return JsonResponse({"status": "updated"})
             else:
                 return JsonResponse({"error": "Status não encontrado"}, status=400)
@@ -2331,7 +2613,14 @@ def atualizar_status_pagamento(request, payment_id):
         pagamento = sdk.payment().get(payment_id)
         status = pagamento["response"]["status"]
 
+        resp_pag = supabase.table('pagamentos').select('*').eq('mp_payment_id', payment_id).limit(1).execute()
+        pag = (resp_pag.data or [{}])[0] or {}
         supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
+        if pag.get('aluno'):
+            _notificar(request, [('aluno', pag.get('aluno'))],
+                       'pagamento_status', 'Status do pagamento atualizado',
+                       f"Sua mensalidade agora está com status {status}.",
+                       'pagamento', None)
 
         # ✅ Redireciona para o perfil do aluno depois de atualizar
         cod_aluno = request.GET.get('cod_aluno')
