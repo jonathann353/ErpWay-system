@@ -2582,29 +2582,63 @@ def criar_pagamento_pix(request, cod_aluno):
             return redirect('perfil', cod_aluno=cod_aluno)
 
         valor = round(float(valor), 2)
+
+        # Payload minimo valido do Pix (POST /v1/payments). O 400
+        # "not_found" vinha de campo invalido/vazio no pagador:
+        # last_name vazio, documento com espacos/formatacao e tipo
+        # divergente do tamanho, e-mail sem validar. Normaliza tudo
+        # antes e falha com mensagem clara sem chamar o Mercado Pago.
+        linha_aluno_pix = _linha('aluno', 'cod_aluno', cod_aluno)
+        email = (email or linha_aluno_pix.get('email') or '').strip().lower()
+        nome = (nome or nome_completo(linha_aluno_pix.get('nome'),
+                                      linha_aluno_pix.get('sobrenome')) or '').strip()
+        documento = re.sub(r'\D', '', documento_numero or '')
+        if len(documento) == 11:
+            documento_tipo = 'CPF'
+        elif len(documento) == 14:
+            documento_tipo = 'CNPJ'
+        erro_dados = None
+        if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+            erro_dados = 'Confira o e-mail para gerar o Pix.'
+        elif len(documento) not in (11, 14):
+            erro_dados = 'Confira o CPF/CNPJ para gerar o Pix (só números, 11 ou 14 dígitos).'
+        elif not nome:
+            erro_dados = 'Confira o nome para gerar o Pix.'
+        if erro_dados:
+            if quer_json:
+                return JsonResponse({'error': erro_dados}, status=400)
+            messages.error(request, erro_dados)
+            return redirect('perfil', cod_aluno=cod_aluno)
+
+        partes_nome = nome.split()
+        payer = {
+            "email": email,
+            "first_name": partes_nome[0],
+            "identification": {"type": documento_tipo, "number": documento},
+        }
+        if len(partes_nome) > 1:
+            payer["last_name"] = ' '.join(partes_nome[1:])
         pagamento_data = {
-    "transaction_amount": valor,
-    "description": "Mensalidade Academia",
-    "payment_method_id": "pix",
-    "payer": {
-        "email": email,
-        "first_name": nome,
-        "last_name": "",
-        "identification": {
-            "type": documento_tipo,
-            "number": (documento_numero or '').replace('.', '').replace('-', '').replace('/', '')
+            "transaction_amount": valor,
+            "description": "Mensalidade Academia",
+            "payment_method_id": "pix",
+            "external_reference": f"mensalidade-{cod_aluno}-{uuid.uuid4().hex[:16]}",
+            "payer": payer,
         }
-    },
-        #     "back_urls": {
-        #     "success": request.build_absolute_uri(reverse('pagamento_sucesso')),
-        #     "pending": request.build_absolute_uri(reverse('pagamento_pendente')),
-        #     "failure": request.build_absolute_uri(reverse('pagamento_falha')),
-        # },
-        # "auto_return": "approved"
-        }
+        # notification_url so com URL publica HTTPS configurada;
+        # localhost/tunel invalido faz o Mercado Pago recusar.
+        url_notificacao = getattr(settings, 'MERCADO_PAGO_NOTIFICATION_URL', '') or ''
+        if url_notificacao.startswith('https://'):
+            pagamento_data["notification_url"] = url_notificacao
 
         try:
-            pagamento_response = sdk.payment().create(pagamento_data)
+            try:
+                from mercadopago.config import RequestOptions
+                opcoes = RequestOptions()
+                opcoes.custom_headers = {'x-idempotency-key': str(uuid.uuid4())}
+                pagamento_response = sdk.payment().create(pagamento_data, opcoes)
+            except ImportError:
+                pagamento_response = sdk.payment().create(pagamento_data)
         except Exception:
             logger.exception('Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
             pagamento_response = {}
@@ -2671,10 +2705,17 @@ def criar_pagamento_pix(request, cod_aluno):
         logger.warning('Mercado Pago nao criou o Pix do aluno %s: status=%s mensagem=%s causa=%s',
                        cod_aluno, (pagamento_response or {}).get('status'),
                        pagamento.get('message'), causa)
-        detalhe = causa or str(pagamento.get('message') or '')
-        mensagem = 'Erro ao criar pagamento.'
-        if detalhe:
-            mensagem = f'Erro ao criar pagamento: {detalhe}'
+        # Tela recebe mensagem amigavel, sem codigo cru do Mercado
+        # Pago; o detalhe tecnico fica so no log acima, sem segredo.
+        detalhe = (causa or str(pagamento.get('message') or '')).lower()
+        if 'not_found' in detalhe:
+            mensagem = ('O Mercado Pago não conseguiu gerar o Pix. '
+                        'Confira se a conta recebedora tem chave Pix cadastrada '
+                        'e tente de novo em alguns minutos.')
+        elif 'payer' in detalhe or 'email' in detalhe or 'identification' in detalhe:
+            mensagem = 'Confira nome, e-mail e CPF/CNPJ e tente gerar o Pix de novo.'
+        else:
+            mensagem = 'Não foi possível gerar o Pix agora. Tente de novo em alguns minutos.'
         if quer_json:
             return JsonResponse({'error': mensagem}, status=400)
         messages.error(request, mensagem)
