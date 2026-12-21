@@ -98,6 +98,7 @@
                 <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</div>
                 <p class="sub" style="margin:6px 0 16px">{% if plano_nome %}Plano {{ plano_nome }}. {% endif %}Valor direto do seu plano atual. O QR Code abre nesta mesma página.</p>
                 <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
+                {% if pix_pendente %}<button type="button" class="erp-btn erp-btn-ghost btn-cancelar-pix" data-mp-id="{{ pix_pendente.mp_payment_id }}" style="width:100%;margin-top:10px">Cancelar Pix pendente (R$ {{ pix_pendente.valor_fmt }})</button>{% endif %}
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
                 <div class="erp-panel-head" style="margin-top:20px"><div><h2>Pagamentos anteriores</h2></div>
                     {% if pagamentos|length > 1 %}<button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>{% endif %}</div>
@@ -427,6 +428,7 @@
         </div>
         <p id="qrVazio" class="erp-muted mt-6">Nenhum QRCode disponível.</p>
         <p id="qrErro" class="erp-muted mt-4 hidden"></p>
+        <button type="button" id="btnCancelarPix" class="erp-btn erp-btn-ghost w-full mt-6 hidden">Cancelar este Pix</button>
         <button type="button" class="erp-btn w-full mt-6" onclick="document.getElementById('modalQrCode').classList.add('hidden')">Fechar</button>
     </div>
 </div>
@@ -642,6 +644,11 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('qrStatusTexto').textContent = dados.status || '';
             document.getElementById('qrImagem').src = 'data:image/png;base64,' + dados.qr_code_base64;
             document.getElementById('qrCopiaCola').value = dados.qr_code;
+            const btnCancelar = document.getElementById('btnCancelarPix');
+            if (dados.mp_payment_id && String(dados.status || '').toLowerCase() === 'pending') {
+                btnCancelar.dataset.mpId = dados.mp_payment_id;
+                btnCancelar.classList.remove('hidden');
+            } else { btnCancelar.classList.add('hidden'); }
             document.getElementById('qrConteudo').classList.remove('hidden');
             document.getElementById('qrVazio').classList.add('hidden');
             document.getElementById('qrErro').classList.add('hidden');
@@ -660,6 +667,31 @@ document.addEventListener('DOMContentLoaded', function () {
             btnGerarPix.textContent = 'Gerar Pix';
         }
     });
+
+
+    async function cancelarPix(mpId, botao) {
+        if (!mpId || !confirm('Cancelar este Pix pendente? O QR Code deixa de valer e você pode gerar um novo depois.')) return;
+        const csrf = document.querySelector('#formPagamento input[name=csrfmiddlewaretoken]').value;
+        botao.disabled = true;
+        const textoOriginal = botao.textContent;
+        botao.textContent = 'Cancelando...';
+        try {
+            const response = await fetch('/pagamento/{{ cod_aluno }}/cancelar/' + encodeURIComponent(mpId) + '/', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'fetch' }
+            });
+            const dados = await response.json();
+            if (!response.ok || dados.error) throw new Error(dados.error || 'Não foi possível cancelar o Pix.');
+            alert(dados.mensagem || 'Pix cancelado.');
+            window.location.reload();
+        } catch (erro) {
+            alert(erro.message);
+            botao.disabled = false;
+            botao.textContent = textoOriginal;
+        }
+    }
+    document.getElementById('btnCancelarPix').addEventListener('click', (e) => cancelarPix(e.currentTarget.dataset.mpId, e.currentTarget));
+    document.querySelectorAll('.btn-cancelar-pix').forEach((b) => b.addEventListener('click', () => cancelarPix(b.dataset.mpId, b)));
 
     fecharModalQrCode.addEventListener('click', () => {
         modalQrCode.classList.add('hidden');

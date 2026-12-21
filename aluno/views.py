@@ -1060,6 +1060,7 @@ def perfil(request, cod_aluno):
 
     # 🔍 Pega o último pagamento (se tiver)
     ultimo_pagamento = pagamentos[0] if pagamentos else None
+    pix_pendente = next((pg for pg in pagamentos if str(pg.get('status') or '').lower() in ('pending','in_process') and pg.get('mp_payment_id')), None)
 
     # 🔥 Calcular progresso (peso e IMC)
     peso_diferenca = None
@@ -1159,6 +1160,7 @@ def perfil(request, cod_aluno):
 
         # 🔥 Pagamentos
         'pagamentos': pagamentos,
+        'pix_pendente': pix_pendente,
         # O modal do QR nasce vazio: preencher com o ultimo pagamento
         # fazia um Pix antigo (valor/plano anteriores) parecer o novo,
         # inclusive junto da mensagem de erro de uma geracao que falhou.
@@ -2550,6 +2552,115 @@ def listar_instrutores(request):
         return render(request, '403.html', status=403)
     return redirect('dashboard')
 
+
+# --- Cancelamento de Pix pendente -----------------------------------
+# Regra: aluno so cancela o proprio Pix ainda pendente; aprovado nao
+# cancela. Ao gerar um Pix novo, os pendentes antigos do aluno sao
+# cancelados antes, para nao acumular QR pagavel da mesma mensalidade.
+STATUS_PIX_PENDENTE = ('pending', 'in_process')
+STATUS_PIX_CANCELADO = ('cancelled', 'canceled', 'cancelado')
+
+def _cancelar_pix_no_mercado_pago(mp_payment_id):
+    """Cancela no Mercado Pago. Retorna (ok, status_final)."""
+    if not mp_payment_id:
+        return True, 'cancelled'
+    try:
+        resp = sdk.payment().update(str(mp_payment_id), {"status": "cancelled"})
+    except Exception:
+        logger.exception('Falha ao cancelar Pix %s no Mercado Pago', mp_payment_id)
+        return False, None
+    corpo = (resp or {}).get('response') or {}
+    status = str(corpo.get('status') or '').lower()
+    if status in STATUS_PIX_CANCELADO:
+        return True, 'cancelled'
+    # Recusa pode ser porque ja foi pago/cancelado: confere o estado
+    # real antes de decidir, para nao divergir do Mercado Pago.
+    try:
+        atual = (sdk.payment().get(str(mp_payment_id)) or {}).get('response') or {}
+    except Exception:
+        atual = {}
+    status_atual = str(atual.get('status') or '').lower()
+    if status_atual in STATUS_PIX_CANCELADO:
+        return True, 'cancelled'
+    if status_atual:
+        return False, status_atual
+    logger.warning('Mercado Pago nao cancelou o Pix %s: %s', mp_payment_id,
+                   json.dumps(resumir_erro_mp(resp), ensure_ascii=False))
+    return False, status or None
+
+def _cancelar_pix_local(pagamento):
+    """Cancela MP + registro local. Retorna (ok, status_final)."""
+    ok, status_final = _cancelar_pix_no_mercado_pago(pagamento.get('mp_payment_id'))
+    if not ok:
+        # Sincroniza o estado real (ex.: aprovado) sem fingir cancelado.
+        if status_final:
+            try:
+                supabase.table('pagamentos').update({"status": status_final}) \
+                    .eq('mp_payment_id', str(pagamento.get('mp_payment_id'))).execute()
+            except Exception:
+                logger.exception('Falha ao sincronizar status do Pix %s', pagamento.get('mp_payment_id'))
+        return False, status_final
+    try:
+        supabase.table('pagamentos').update({"status": "cancelled"}) \
+            .eq('mp_payment_id', str(pagamento.get('mp_payment_id'))).execute()
+    except Exception:
+        logger.exception('Pix cancelado no MP mas nao no registro local %s', pagamento.get('mp_payment_id'))
+        return False, 'cancelled'
+    return True, 'cancelled'
+
+def _cancelar_pix_pendentes_do_aluno(cod_aluno):
+    """Cancela pendentes antigos antes de gerar novo.
+
+    Retorna (ok, motivo). Se algum ja estiver aprovado no Mercado
+    Pago, nao gera outro: a mensalidade ja foi paga.
+    """
+    try:
+        resp = supabase.table('pagamentos').select('*').eq('aluno', cod_aluno).execute()
+        pendentes = [pg for pg in (resp.data or [])
+                     if str(pg.get('status') or '').lower() in STATUS_PIX_PENDENTE]
+    except Exception:
+        logger.exception('Falha ao buscar Pix pendentes do aluno %s', cod_aluno)
+        return True, None  # nao trava a geracao por falha de leitura
+    for pagamento in pendentes:
+        ok, status_final = _cancelar_pix_local(pagamento)
+        if not ok and status_final in ('approved', 'aprovado'):
+            return False, 'aprovado'
+        if not ok:
+            return False, 'erro'
+    return True, None
+
+def cancelar_pagamento_pix(request, cod_aluno, mp_payment_id):
+    if not pode_agir_como_aluno(request, cod_aluno):
+        return JsonResponse({'error': 'Não autorizado.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método não permitido.'}, status=405)
+    try:
+        resp = supabase.table('pagamentos').select('*') \
+            .eq('mp_payment_id', str(mp_payment_id)).limit(1).execute()
+        pagamento = (resp.data or [None])[0]
+    except Exception:
+        pagamento = None
+    if not pagamento or pagamento.get('aluno') != cod_aluno:
+        return JsonResponse({'error': 'Pix não encontrado.'}, status=404)
+    status_atual = str(pagamento.get('status') or '').lower()
+    if status_atual in STATUS_PIX_CANCELADO:
+        return JsonResponse({'status': 'cancelled', 'mensagem': 'Este Pix já estava cancelado.'})
+    if status_atual not in STATUS_PIX_PENDENTE:
+        return JsonResponse({'error': 'Só é possível cancelar um Pix pendente. Pagamento aprovado não é cancelado.'}, status=400)
+    ok, status_final = _cancelar_pix_local(pagamento)
+    if not ok:
+        if status_final in ('approved', 'aprovado'):
+            return JsonResponse({'error': 'Este Pix já foi aprovado e não pode ser cancelado.', 'status': status_final}, status=400)
+        return JsonResponse({'error': 'Não foi possível cancelar o Pix agora. Tente de novo em alguns minutos.'}, status=502)
+    linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
+    nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
+    _notificar(request, [('admin', None)],
+               'pagamento_pix_cancelado', 'Pix de mensalidade cancelado',
+               f"{nome_aluno} cancelou o Pix pendente de R$ {formatar_brl(pagamento.get('valor'))}.",
+               'pagamento', None)
+    return JsonResponse({'status': 'cancelled', 'mensagem': 'Pix cancelado. Você pode gerar um novo quando quiser.'})
+
+
 def criar_pagamento_pix(request, cod_aluno):
 
     if not pode_agir_como_aluno(request, cod_aluno):
@@ -2611,6 +2722,19 @@ def criar_pagamento_pix(request, cod_aluno):
             if quer_json:
                 return JsonResponse({'error': erro_dados}, status=400)
             messages.error(request, erro_dados)
+            return redirect('perfil', cod_aluno=cod_aluno)
+
+        # Nao acumula Pix pendente: cancela os antigos do aluno
+        # antes de gerar o novo da mesma mensalidade.
+        ok_cancelamento, motivo_cancelamento = _cancelar_pix_pendentes_do_aluno(cod_aluno)
+        if not ok_cancelamento:
+            if motivo_cancelamento == 'aprovado':
+                mensagem = 'Sua mensalidade já consta como paga. Se precisar de ajuda, fale com a academia.'
+            else:
+                mensagem = 'Não foi possível cancelar o Pix pendente anterior. Tente de novo em alguns minutos.'
+            if quer_json:
+                return JsonResponse({'error': mensagem}, status=400)
+            messages.error(request, mensagem)
             return redirect('perfil', cod_aluno=cod_aluno)
 
         partes_nome = nome.split()
@@ -2690,6 +2814,7 @@ def criar_pagamento_pix(request, cod_aluno):
                     'status': status,
                     'valor': valor,
                     'valor_fmt': formatar_brl(valor),
+                    'mp_payment_id': mp_payment_id,
                 })
 
             return render(request, 'pagamento_qrcode.html', {
@@ -2698,7 +2823,8 @@ def criar_pagamento_pix(request, cod_aluno):
                 'status': status,
                 'valor': valor,
                 'valor_fmt': formatar_brl(valor),
-                'cod_aluno': cod_aluno
+                'cod_aluno': cod_aluno,
+                'mp_payment_id': mp_payment_id
             })
 
         # Log estruturado e seguro para colar: status/error/message/

@@ -32,6 +32,7 @@ urlpatterns = [
     path('avaliacoes/<int:cod_aluno>/', views.listar_avaliacoes, name='listar_avaliacoes'),
     path('atualizar/exercicio/<int:cod_aluno>/<int:cod_exercicio>/', views.atualizar_status, name='atualizar_status'),
     path('pagamento/<int:cod_aluno>/', views.criar_pagamento_pix, name='criar_pagamento_pix'),
+    path('pagamento/<int:cod_aluno>/cancelar/<str:mp_payment_id>/', views.cancelar_pagamento_pix, name='cancelar_pagamento_pix'),
     path('webhook/', views.webhook_mercadopago, name='webhook_mercadopago'),
     path('dashboard/pagamentos/<int:cod_aluno>/', views.listar_pagamentos, name='listar_pagamentos'),
     path('pagamento/atualizar/<str:payment_id>/', views.atualizar_status_pagamento, name='atualizar_status_pagamento'),
