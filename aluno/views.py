@@ -497,7 +497,9 @@ def notificacoes(request):
         except Exception:
             pass
         itens = [_formatar_notificacao(l) for l in linhas]
-        novos = [i for i in itens if desde and (i['id'] or 0) > desde]
+        # desde=0 tambem conta: sem isso, quem abriu a tela sem
+        # nenhuma notificacao nunca recebia a primeira (ultimoId=0).
+        novos = [i for i in itens if (i['id'] or 0) > desde]
         return JsonResponse({
             'disponivel': True, 'nao_lidas': nao_lidas,
             'itens': itens, 'novos': novos,
@@ -584,13 +586,13 @@ def editar_aluno(request, cod_aluno):
         except (TypeError, ValueError):
             return None
 
-    nome_completo = (request.POST.get("nome") or '').strip()
+    nome_digitado = (request.POST.get("nome") or '').strip()
     sobrenome = (request.POST.get("sobrenome") or '').strip()
-    if "sobrenome" not in request.POST and ' ' in nome_completo:
-        nome_completo, sobrenome = nome_completo.split(' ', 1)
+    if "sobrenome" not in request.POST and ' ' in nome_digitado:
+        nome_digitado, sobrenome = nome_digitado.split(' ', 1)
     # Nunca apagar dado: campo ausente/vazio no formulario preserva o
     # valor atual (o modal pode nao ter recebido o campo da API).
-    dados = {"nome": nome_completo}
+    dados = {"nome": nome_digitado}
     for campo_post, campo_banco in (("sobrenome", "sobrenome"), ("cpf", "documento"),
                                     ("email", "email"), ("telefone", "telefone")):
         valor = (request.POST.get(campo_post) or '').strip()
@@ -619,7 +621,13 @@ def editar_aluno(request, cod_aluno):
     antes = _linha('aluno', 'cod_aluno', cod_aluno)
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
-        messages.success(request, 'Aluno atualizado com sucesso!')
+    except Exception as e:
+        messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
+        return redirect(destino, **destino_kwargs)
+    messages.success(request, 'Aluno atualizado com sucesso!')
+    # Notificacao e efeito colateral: falha aqui nao pode virar
+    # "Erro ao atualizar aluno" depois de o aluno ja ter sido salvo.
+    try:
         mudancas = []
         if antes.get('Cod_instrutor') != dados.get('Cod_instrutor', antes.get('Cod_instrutor')):
             mudancas.append('instrutor alterado para ' + (
@@ -639,8 +647,8 @@ def editar_aluno(request, cod_aluno):
                    'Cadastro do aluno atualizado',
                    f"{nome_aluno}: " + '; '.join(mudancas) + '.',
                    'aluno', cod_aluno)
-    except Exception as e:
-        messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
+    except Exception:
+        logger.exception('Aluno %s atualizado, mas falhou ao notificar', cod_aluno)
     return redirect(destino, **destino_kwargs)
 
 
@@ -2513,7 +2521,7 @@ def criar_pagamento_pix(request, cod_aluno):
             }).execute()
             linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
             nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
-            _notificar(request, [('admin', None), ('instrutor', linha_aluno.get('Cod_instrutor'))],
+            _notificar(request, [('admin', None)],
                        'pagamento_pix', 'Pix de mensalidade gerado',
                        f"{nome_aluno} gerou um Pix de R$ {valor:.2f} (status {status}).",
                        'pagamento', None)
@@ -2566,8 +2574,7 @@ def webhook_mercadopago(request):
                     nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
                     aprovado = str(status).lower() in ('approved', 'aprovado')
                     _notificar(request,
-                               [('aluno', cod_aluno_pag), ('admin', None),
-                                ('instrutor', linha_aluno.get('Cod_instrutor'))],
+                               [('admin', None)],
                                'pagamento_aprovado' if aprovado else 'pagamento_status',
                                'Pagamento aprovado' if aprovado else 'Status do pagamento atualizado',
                                f"Mensalidade de {nome_aluno}: status {status}.",
@@ -2617,9 +2624,9 @@ def atualizar_status_pagamento(request, payment_id):
         pag = (resp_pag.data or [{}])[0] or {}
         supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
         if pag.get('aluno'):
-            _notificar(request, [('aluno', pag.get('aluno'))],
+            _notificar(request, [('admin', None)],
                        'pagamento_status', 'Status do pagamento atualizado',
-                       f"Sua mensalidade agora está com status {status}.",
+                       f"Mensalidade do aluno {pag.get('aluno')}: status {status}.",
                        'pagamento', None)
 
         # ✅ Redireciona para o perfil do aluno depois de atualizar
