@@ -97,7 +97,7 @@ DATABASES = {
 # Fase 1: PostgreSQL do ERP no alias separado ``erp``. Ele so entra
 # quando ERP_DB_HOST/NAME/USER/PASSWORD estao preenchidos no ambiente.
 # Sem isso, nada muda: telas, sessoes e testes seguem no caminho atual.
-# Nenhuma leitura/escrita usa o alias ainda; a troca e por etapas.
+# Leituras ERP-only usam o alias via aluno/leituras_orm.py.
 _configuracao_banco_erp = montar_configuracao_banco_erp(os.environ)
 ERP_ORM_CONFIGURADO = _configuracao_banco_erp is not None
 if ERP_ORM_CONFIGURADO:

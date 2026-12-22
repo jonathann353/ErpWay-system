@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from aluno import plataforma, views
+from aluno import leituras_orm, plataforma, views
 
 
 class FakeQuery:
@@ -119,7 +119,7 @@ class RotasPublicasEPapeisTests(SimpleTestCase):
             "instrutores": resposta_api,
             "pagamentos": [],
             "avaliacoes": SimpleNamespace(data=[]),
-            "agenda": SimpleNamespace(data=[]),
+            "agenda": [],
             "planos": [],
         }
         with patch.object(views, "_paralelo", return_value=buscas), \
@@ -298,7 +298,7 @@ class FaturamentoTests(SimpleTestCase):
         buscas = {"alunos": resposta_api, "instrutores": resposta_api,
                   "pagamentos": pagamentos,
                   "avaliacoes": SimpleNamespace(data=[]),
-                  "agenda": SimpleNamespace(data=[]), "planos": []}
+                  "agenda": [], "planos": []}
         with patch.object(views, "_paralelo", return_value=buscas), \
                 patch.object(views, "_linhas_supabase", return_value={}):
             resposta = self.client.get("/dashboard/")
@@ -420,7 +420,7 @@ class ColdStartApiTests(SimpleTestCase):
             "instrutores": timeout,
             "pagamentos": [],
             "avaliacoes": SimpleNamespace(data=[]),
-            "agenda": SimpleNamespace(data=[]),
+            "agenda": [],
             "planos": [],
         }
         with patch.object(views, "_paralelo", return_value=buscas), \
@@ -518,3 +518,93 @@ class ConexaoOrmEModelsEspelhoTests(SimpleTestCase):
         with self.assertRaises(CommandError) as ctx:
             call_command("validar_conexao_orm", stdout=StringIO())
         self.assertIn("ERP_DB_HOST", str(ctx.exception))
+
+
+class LeiturasOrmTests(SimpleTestCase):
+    """Fase 1: leituras ERP-only pelo ORM, com fallback Supabase."""
+
+    def test_sem_orm_configurado_usa_fallback_supabase(self):
+        self.assertFalse(leituras_orm.orm_configurado())
+        esperado = [{"id": 1, "nome": "Premium", "valor_mensal": 350}]
+        self.assertEqual(
+            leituras_orm.planos(lambda: esperado), esperado)
+
+    def test_orm_normaliza_decimal_data_e_fk_para_formato_da_tela(self):
+        from datetime import datetime, timezone
+        from decimal import Decimal
+
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.order_by.return_value.values.return_value = [
+            {"id": 7, "aluno_id": 5, "valor": Decimal("350.00"),
+             "status": "approved",
+             "criado_em": datetime(2026, 12, 22, 12, 0,
+                                    tzinfo=timezone.utc)},
+        ]
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.PagamentoEspelho, "objects", manager):
+            linhas = leituras_orm.pagamentos_do_aluno(
+                5, lambda: self.fail("fallback nao deveria rodar"))
+        self.assertEqual(linhas[0]["aluno"], 5)
+        self.assertNotIn("aluno_id", linhas[0])
+        self.assertEqual(linhas[0]["valor"], 350.0)
+        self.assertEqual(linhas[0]["criado_em"], "2026-12-22T12:00:00+00:00")
+        manager.using.assert_called_once_with("erp")
+        manager.using.return_value.filter.assert_called_once_with(aluno_id=5)
+
+    def test_erro_no_orm_cai_para_supabase_sem_dado_velho(self):
+        manager = MagicMock()
+        manager.using.return_value.order_by.return_value.values.side_effect = (
+            RuntimeError("banco fora"))
+        esperado = [{"id": 1, "nome": "Premium"}]
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.PlanoEspelho, "objects", manager), \
+                self.assertLogs("aluno.leituras_orm", level="WARNING") as logs:
+            self.assertEqual(leituras_orm.planos(lambda: esperado), esperado)
+        self.assertIn("fallback Supabase", logs.output[0])
+
+    def test_notificacoes_orm_respeita_destinatario_e_conta_nao_lidas(self):
+        query = MagicMock()
+        query.filter.return_value = query
+        query.order_by.return_value.values.return_value = [
+            {"id": 3, "lida": False, "titulo": "Novo aluno"}]
+        # filter(lida=False) e a segunda chamada de filter na query.
+        query.filter.side_effect = [query, MagicMock(count=lambda: 4)]
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value = query
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.NotificacaoEspelho, "objects", manager):
+            linhas, nao_lidas = leituras_orm.notificacoes_do_destinatario(
+                "instrutor", 2, lambda: self.fail("sem fallback"))
+        self.assertEqual([linha["id"] for linha in linhas], [3])
+        self.assertEqual(nao_lidas, 4)
+        manager.using.return_value.filter.assert_called_once_with(
+            destinatario_papel="instrutor")
+
+    def test_aulas_do_instrutor_filtra_pelo_proprio_codigo(self):
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.order_by.return_value.values.return_value = [
+            {"id": 1, "cod_instrutor": 2, "nome": "Visitante"}]
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(
+                    leituras_orm.AulaExperimentalEspelho, "objects", manager):
+            linhas = leituras_orm.aulas_experimentais(
+                lambda: self.fail("sem fallback"), cod_instrutor=2)
+        self.assertEqual(linhas[0]["cod_instrutor"], 2)
+        manager.using.return_value.filter.assert_called_once_with(
+            cod_instrutor=2)
+
+    def test_usuario_orm_le_auth_user_sem_coluna_extra(self):
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.values.return_value = [
+            {"id": 1, "username": "maria", "password": "hash",
+             "is_active": True, "is_superuser": False}]
+        modelo = MagicMock()
+        modelo.objects = manager
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm, "get_user_model",
+                             return_value=modelo):
+            usuario = leituras_orm.usuario_por_username(
+                "maria", lambda: self.fail("sem fallback"))
+        self.assertEqual(usuario["username"], "maria")
+        campos = manager.using.return_value.filter.return_value.values.call_args.args
+        self.assertNotIn("possui_pagamento", campos)

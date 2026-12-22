@@ -31,6 +31,7 @@ from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
+from . import leituras_orm
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -149,11 +150,17 @@ def _conta_ativa(user):
 
 
 def _todos_pagamentos_dashboard(tamanho_pagina=1000):
-    """Todos os pagamentos para os KPIs, paginando o PostgREST.
+    """Todos os pagamentos para os KPIs, sem teto silencioso.
 
-    A tabela de recentes continua mostrando so os 50 primeiros na
-    view; os totais nao podem parar numa janela silenciosa.
+    Com ORM configurado le direto do PostgreSQL; sem ORM, pagina o
+    PostgREST como antes. A tabela de recentes continua mostrando
+    so os 50 primeiros na view.
     """
+    return leituras_orm.pagamentos_dashboard(
+        lambda: _todos_pagamentos_dashboard_supabase(tamanho_pagina))
+
+
+def _todos_pagamentos_dashboard_supabase(tamanho_pagina=1000):
     linhas = []
     inicio = 0
     while True:
@@ -634,7 +641,7 @@ def notificacoes(request):
         desde = int(request.GET.get('desde') or 0)
     except ValueError:
         desde = 0
-    try:
+    def _notificacoes_supabase():
         resp = _query_notificacoes(request) \
             .order('id', desc=True).limit(30).execute()
         linhas = resp.data or []
@@ -646,6 +653,12 @@ def notificacoes(request):
             nao_lidas = len(resp_nl.data or [])
         except Exception:
             pass
+        return linhas, nao_lidas
+
+    try:
+        papel, codigo = _destinatario_atual(request)
+        linhas, nao_lidas = leituras_orm.notificacoes_do_destinatario(
+            papel, codigo, _notificacoes_supabase)
         itens = [_formatar_notificacao(l) for l in linhas]
         # desde=0 tambem conta: sem isso, quem abriu a tela sem
         # nenhuma notificacao nunca recebia a primeira (ultimoId=0).
@@ -898,7 +911,7 @@ def formatar_brl(valor):
 
 
 def plano_atual_do_aluno(cod_aluno):
-    """Plano vigente lido direto do Supabase (Cod_plano + planos).
+    """Plano vigente lido do banco (Cod_plano + planos via ORM).
 
     A mensalidade exibida nao pode vir do ultimo pagamento: se o admin
     troca o plano, o banco muda na hora e a tela do aluno tem que
@@ -910,8 +923,10 @@ def plano_atual_do_aluno(cod_aluno):
         cod_plano = linha.get('Cod_plano')
         if not cod_plano:
             return {}
-        resp = supabase.table('planos').select('*').eq('id', cod_plano).execute()
-        plano = (resp.data or [{}])[0]
+        plano = leituras_orm.plano_por_id(
+            cod_plano,
+            lambda: (supabase.table('planos').select('*')
+                     .eq('id', cod_plano).execute().data or [{}])[0] or {})
         if not plano:
             return {'Cod_plano': cod_plano}
         return {'Cod_plano': cod_plano, 'plano_nome': limpar_none(plano.get('nome')),
@@ -943,7 +958,11 @@ def perfil(request, cod_aluno):
         instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
         treinos=lambda: _api_get(f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'),
         avaliacoes=lambda: _api_get(f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'),
-        pagamentos=lambda: supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).order("criado_em", desc=True).execute(),
+        pagamentos=lambda: leituras_orm.pagamentos_do_aluno(
+            cod_aluno,
+            lambda: supabase.table('pagamentos').select("*")
+            .eq("aluno", cod_aluno).order("criado_em", desc=True)
+            .execute().data or []),
         plano=lambda: plano_atual_do_aluno(cod_aluno),
         catalogo=_catalogo_gifs,
     )
@@ -1145,7 +1164,7 @@ def perfil(request, cod_aluno):
         pagamentos_resp = _buscas['pagamentos']
         if isinstance(pagamentos_resp, Exception):
             raise pagamentos_resp
-        pagamentos = pagamentos_resp.data or []
+        pagamentos = pagamentos_resp or []
 
         for pag in pagamentos:
             pag['valor_fmt'] = formatar_brl(pag.get('valor'))
@@ -1487,7 +1506,9 @@ def dashboard(request):
         instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
         pagamentos=_todos_pagamentos_dashboard,
         avaliacoes=lambda: supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute(),
-        agenda=lambda: supabase.table("aulas_experimentais").select("*").order("data_aula", desc=False).limit(20).execute(),
+        agenda=lambda: leituras_orm.aulas_experimentais(
+            lambda: supabase.table("aulas_experimentais").select("*")
+            .order("data_aula", desc=False).limit(20).execute().data or []),
         planos=consultar_planos_supabase,
     )
 
@@ -1636,7 +1657,7 @@ def dashboard(request):
         resp_agenda = _buscas['agenda']
         if isinstance(resp_agenda, Exception):
             raise resp_agenda
-        aulas_experimentais = resp_agenda.data or []
+        aulas_experimentais = resp_agenda or []
     except Exception:
         agenda_disponivel = False
         aulas_experimentais = []
@@ -1794,7 +1815,10 @@ def relatorio_csv(request):
             carga[cod] = carga.get(cod, 0) + 1
     pagamentos = []
     try:
-        pagamentos = supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(500).execute().data or []
+        pagamentos = leituras_orm.pagamentos_recentes(
+            500,
+            lambda: supabase.table("pagamentos").select("*")
+            .order("criado_em", desc=True).limit(500).execute().data or [])
     except Exception:
         pagamentos = []
     response = HttpResponse(content_type='text/csv; charset=utf-8')
@@ -1845,12 +1869,13 @@ def login_view(request):
             return render(request, 'accounts/login.html', {'error': LOGIN_BLOQUEIO}, status=429)
 
         try:
-            # Buscar usuário no Supabase
-            response = supabase.table("auth_user").select("*").eq("username", username).execute()
-            user_data = response.data
+            # Buscar usuario: ORM quando configurado, senao Supabase.
+            user = leituras_orm.usuario_por_username(
+                username,
+                lambda: (supabase.table("auth_user").select("*")
+                         .eq("username", username).execute().data or [{}])[0] or {})
 
-            if user_data:
-                user = user_data[0]
+            if user:
                 if not _conta_ativa(user):
                     _login_registrar_falha(request, username)
                     request.session.flush()
@@ -1987,10 +2012,12 @@ def dashboard_instrutor(request, cod_instrutor=None):
         instrutor=lambda: _linhas_supabase('instrutor', 'cod_instrutor', [cod_instrutor]),
         treinos=_treinos_instrutor,
         avaliacoes=_avaliacoes_instrutor,
-        agenda=lambda: supabase.table('aulas_experimentais').select('*')
+        agenda=lambda: leituras_orm.aulas_experimentais(
+            lambda: supabase.table('aulas_experimentais').select('*')
             .eq('cod_instrutor', cod_instrutor)
             .order('data_aula', desc=False).order('hora_aula', desc=False)
-            .limit(20).execute(),
+            .limit(20).execute().data or [],
+            cod_instrutor=cod_instrutor),
         planos=consultar_planos_supabase,
     )
 
@@ -2093,7 +2120,7 @@ def dashboard_instrutor(request, cod_instrutor=None):
         resp_agenda = _buscas['agenda']
         if isinstance(resp_agenda, Exception):
             raise resp_agenda
-        aulas_experimentais = resp_agenda.data or []
+        aulas_experimentais = resp_agenda or []
     except Exception:
         agenda_disponivel = False
         aulas_experimentais = []
@@ -2654,8 +2681,11 @@ def register_view(request):
             return render(request, "accounts/register.html")
 
         try:
-            existente = supabase.table("auth_user").select("id").eq("username", username).execute()
-            if existente.data:
+            existente = leituras_orm.usuario_por_username(
+                username,
+                lambda: (supabase.table("auth_user").select("id")
+                         .eq("username", username).execute().data or [{}])[0] or {})
+            if existente:
                 messages.error(request, "Usuário já existe.")
                 return render(request, "accounts/register.html")
 
@@ -2747,8 +2777,11 @@ def _cancelar_pix_pendentes_do_aluno(cod_aluno):
     Pago, nao gera outro: a mensalidade ja foi paga.
     """
     try:
-        resp = supabase.table('pagamentos').select('*').eq('aluno', cod_aluno).execute()
-        pendentes = [pg for pg in (resp.data or [])
+        todos = leituras_orm.pagamentos_do_aluno(
+            cod_aluno,
+            lambda: supabase.table('pagamentos').select('*')
+            .eq('aluno', cod_aluno).execute().data or [])
+        pendentes = [pg for pg in todos
                      if str(pg.get('status') or '').lower() in STATUS_PIX_PENDENTE]
     except Exception:
         logger.exception('Falha ao buscar Pix pendentes do aluno %s', cod_aluno)
@@ -2767,9 +2800,11 @@ def cancelar_pagamento_pix(request, cod_aluno, mp_payment_id):
     if request.method != 'POST':
         return JsonResponse({'error': 'Método não permitido.'}, status=405)
     try:
-        resp = supabase.table('pagamentos').select('*') \
-            .eq('mp_payment_id', str(mp_payment_id)).limit(1).execute()
-        pagamento = (resp.data or [None])[0]
+        pagamento = leituras_orm.pagamento_por_mp_payment_id(
+            mp_payment_id,
+            lambda: (supabase.table('pagamentos').select('*')
+                     .eq('mp_payment_id', str(mp_payment_id)).limit(1)
+                     .execute().data or [{}])[0] or {}) or None
     except Exception:
         pagamento = None
     if not pagamento or pagamento.get('aluno') != cod_aluno:
@@ -3008,9 +3043,11 @@ def webhook_mercadopago(request):
             status = pagamento["response"].get("status")
 
             if status:
-                resp_pag = supabase.table('pagamentos').select('*') \
-                    .eq('mp_payment_id', payment_id).limit(1).execute()
-                pag = (resp_pag.data or [{}])[0] or {}
+                pag = leituras_orm.pagamento_por_mp_payment_id(
+                    payment_id,
+                    lambda: (supabase.table('pagamentos').select('*')
+                             .eq('mp_payment_id', payment_id).limit(1)
+                             .execute().data or [{}])[0] or {})
                 supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
                 if pag and str(pag.get('status') or '') != str(status):
                     cod_aluno_pag = pag.get('aluno')
@@ -3039,8 +3076,10 @@ def listar_pagamentos(request, cod_aluno):
     if not pode_agir_como_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
-    pagamentos_resp = supabase.table('pagamentos').select("*").eq("aluno", cod_aluno).execute()
-    pagamentos = pagamentos_resp.data or []
+    pagamentos = leituras_orm.pagamentos_do_aluno(
+        cod_aluno,
+        lambda: supabase.table('pagamentos').select("*")
+        .eq("aluno", cod_aluno).execute().data or [])
 
     # Converter strings de criado_em para datetime
     for pag in pagamentos:
@@ -3065,8 +3104,11 @@ def atualizar_status_pagamento(request, payment_id):
         pagamento = sdk.payment().get(payment_id)
         status = pagamento["response"]["status"]
 
-        resp_pag = supabase.table('pagamentos').select('*').eq('mp_payment_id', payment_id).limit(1).execute()
-        pag = (resp_pag.data or [{}])[0] or {}
+        pag = leituras_orm.pagamento_por_mp_payment_id(
+            payment_id,
+            lambda: (supabase.table('pagamentos').select('*')
+                     .eq('mp_payment_id', payment_id).limit(1)
+                     .execute().data or [{}])[0] or {})
         supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
         if pag.get('aluno'):
             _notificar(request, [('admin', None)],
@@ -3082,10 +3124,14 @@ def atualizar_status_pagamento(request, payment_id):
         return JsonResponse({"error": "Nao foi possivel atualizar o status do pagamento agora."}, status=400)
    
 def consultar_planos_supabase():
-    """Planos direto do Supabase, sem HTTP manual nem print por plano."""
+    """Planos pelo ORM quando configurado; senao, direto do Supabase.
+
+    O nome historico fica para nao mexer nos chamadores nesta etapa.
+    """
     try:
-        resp = supabase.table('planos').select('*').order('id').execute()
-        return resp.data or []
+        return leituras_orm.planos(
+            lambda: supabase.table('planos').select('*').order('id')
+            .execute().data or [])
     except Exception:
         logger.exception('Falha ao buscar planos')
         return []

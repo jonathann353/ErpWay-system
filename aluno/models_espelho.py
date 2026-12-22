@@ -2,9 +2,9 @@
 
 Fonte: DDL real exportado em 2026-12-22 (24 tabelas, somente schema).
 Todos os models usam ``managed = False``: o Django nao cria, altera nem
-apaga estas tabelas. Nenhuma tela le ou escreve por eles ainda; a troca
-das leituras/escritas acontece em etapas seguintes da Fase 1, usando o
-alias de banco ``erp``.
+apaga estas tabelas. As leituras ERP-only ja passam por eles via
+``aluno/leituras_orm.py`` no alias ``erp``; escritas e tabelas
+compartilhadas com a API Flask migram em etapas seguintes.
 
 ``auth_user`` nao ganha model espelho para nao conflitar com
 ``django.contrib.auth``. A coluna extra ``possui_pagamento`` dessa
