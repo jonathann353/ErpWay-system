@@ -25,3 +25,17 @@ class ProdutoAdmin(models.Model):
 
     def __str__(self):
         return self.nome
+
+# Models espelho da Fase 1 (managed=False, tabelas reais de dominio).
+# Importados aqui para o Django registra-los; nenhuma tela os usa ainda.
+from .models_espelho import (  # noqa: E402,F401
+    AlunoEspelho,
+    AulaExperimentalEspelho,
+    AvaliacaoFisicaEspelho,
+    ExercicioEspelho,
+    InstrutorEspelho,
+    NotificacaoEspelho,
+    PagamentoEspelho,
+    PlanoEspelho,
+    TreinoEspelho,
+)

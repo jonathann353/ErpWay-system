@@ -23,3 +23,8 @@ DEBUG = False
 ALLOWED_HOSTS = ["testserver", "127.0.0.1", "localhost"]
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
+
+# Testes nunca usam o PostgreSQL real, mesmo se o .env local tiver as
+# variaveis ERP_DB_* preenchidas.
+DATABASES.pop("erp", None)
+ERP_ORM_CONFIGURADO = False

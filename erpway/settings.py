@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from .database import montar_configuracao_banco_erp
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -91,6 +93,15 @@ DATABASES = {
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+# Fase 1: PostgreSQL do ERP no alias separado ``erp``. Ele so entra
+# quando ERP_DB_HOST/NAME/USER/PASSWORD estao preenchidos no ambiente.
+# Sem isso, nada muda: telas, sessoes e testes seguem no caminho atual.
+# Nenhuma leitura/escrita usa o alias ainda; a troca e por etapas.
+_configuracao_banco_erp = montar_configuracao_banco_erp(os.environ)
+ERP_ORM_CONFIGURADO = _configuracao_banco_erp is not None
+if ERP_ORM_CONFIGURADO:
+    DATABASES['erp'] = _configuracao_banco_erp
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators

@@ -442,3 +442,79 @@ class ColdStartApiTests(SimpleTestCase):
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(post_mock.call_count, 1)
         get_mock.assert_not_called()
+
+
+class ConexaoOrmEModelsEspelhoTests(SimpleTestCase):
+    """Fase 1: alias erp opcional e models espelho sem migration."""
+
+    def test_sem_variaveis_nao_configura_alias_erp(self):
+        from erpway.database import montar_configuracao_banco_erp
+
+        self.assertIsNone(montar_configuracao_banco_erp({}))
+        self.assertIsNone(montar_configuracao_banco_erp({
+            "ERP_DB_HOST": "host.exemplo",
+            "ERP_DB_NAME": "postgres",
+            "ERP_DB_USER": "usuario",
+        }))
+
+    def test_com_variaveis_monta_postgresql_com_ssl(self):
+        from erpway.database import montar_configuracao_banco_erp
+
+        config = montar_configuracao_banco_erp({
+            "ERP_DB_HOST": "host.exemplo",
+            "ERP_DB_NAME": "postgres",
+            "ERP_DB_USER": "usuario",
+            "ERP_DB_PASSWORD": "segredo-de-teste",
+        })
+        self.assertEqual(config["ENGINE"], "django.db.backends.postgresql")
+        self.assertEqual(config["PORT"], 5432)
+        self.assertEqual(config["OPTIONS"]["sslmode"], "require")
+
+    def test_porta_e_sslmode_invalidos_falham_claro(self):
+        from erpway.database import montar_configuracao_banco_erp
+
+        base = {
+            "ERP_DB_HOST": "host.exemplo",
+            "ERP_DB_NAME": "postgres",
+            "ERP_DB_USER": "usuario",
+            "ERP_DB_PASSWORD": "segredo-de-teste",
+        }
+        with self.assertRaises(ValueError):
+            montar_configuracao_banco_erp({**base, "ERP_DB_PORT": "abc"})
+        with self.assertRaises(ValueError):
+            montar_configuracao_banco_erp({**base, "ERP_DB_SSLMODE": "talvez"})
+
+    def test_models_espelho_sao_managed_false_nas_tabelas_vivas(self):
+        from aluno.models_espelho import MODELS_ESPELHO
+
+        tabelas = {model._meta.db_table for model in MODELS_ESPELHO}
+        self.assertEqual(tabelas, {
+            "aluno", "instrutor", "treino", "exercicio",
+            "avaliacao_fisica", "planos", "pagamentos",
+            "aulas_experimentais", "notificacoes",
+        })
+        for model in MODELS_ESPELHO:
+            self.assertFalse(model._meta.managed, model.__name__)
+
+    def test_colunas_de_caixa_mista_e_sem_fk(self):
+        from aluno.models_espelho import AlunoEspelho, InstrutorEspelho
+
+        self.assertEqual(
+            AlunoEspelho._meta.get_field("cod_instrutor").column,
+            "Cod_instrutor",
+        )
+        self.assertEqual(
+            AlunoEspelho._meta.get_field("cod_plano").column, "Cod_plano")
+        # aluno.ID_auth nao tem FK no DDL; instrutor.ID_auth tem.
+        self.assertFalse(AlunoEspelho._meta.get_field("id_auth").is_relation)
+        self.assertTrue(InstrutorEspelho._meta.get_field("id_auth").is_relation)
+
+    def test_validar_conexao_sem_configuracao_falha_sem_segredo(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError) as ctx:
+            call_command("validar_conexao_orm", stdout=StringIO())
+        self.assertIn("ERP_DB_HOST", str(ctx.exception))
