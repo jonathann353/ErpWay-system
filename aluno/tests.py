@@ -1227,3 +1227,67 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
                 ]}), content_type="application/json")
         self.assertEqual(resposta.status_code, 400)
         criar.assert_not_called()
+
+
+class MigrationsBaselineTests(SimpleTestCase):
+    """Fase 1: baseline de migrations sem DDL no banco existente."""
+
+    # sqlmigrate/makemigrations consultam o recorder de migrations;
+    # o banco de teste e o SQLite em memoria dos test_settings,
+    # nunca o PostgreSQL real (alias erp removido nos testes).
+    databases = {"default"}
+
+    def _migration(self):
+        import importlib
+
+        return importlib.import_module(
+            "aluno.migrations.0001_baseline_fase1").Migration
+
+    def test_baseline_e_initial_so_com_models_managed_false(self):
+        migration = self._migration()
+        self.assertTrue(migration.initial)
+        nomes = set()
+        for operacao in migration.operations:
+            self.assertEqual(operacao.__class__.__name__, "CreateModel")
+            self.assertFalse(operacao.options.get("managed", True),
+                             operacao.name)
+            nomes.add(operacao.name)
+        self.assertEqual(nomes, {
+            "AlunoEspelho", "Aula", "AulaExperimentalEspelho",
+            "AvaliacaoFisicaEspelho", "ExercicioEspelho",
+            "InstrutorEspelho", "NotificacaoEspelho",
+            "PagamentoEspelho", "PlanoEspelho", "ProdutoAdmin",
+            "TreinoEspelho",
+        })
+
+    def test_sqlmigrate_da_baseline_nao_emite_ddl(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        saida = StringIO()
+        call_command("sqlmigrate", "aluno", "0001", stdout=saida)
+        sql = saida.getvalue().upper()
+        for proibido in ("CREATE TABLE", "ALTER TABLE", "DROP TABLE",
+                         "CREATE INDEX", "ADD COLUMN"):
+            self.assertNotIn(proibido, sql)
+        self.assertIn("(NO-OP)", sql)
+
+    def test_makemigrations_check_sem_mudancas_pendentes(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        saida = StringIO()
+        call_command("makemigrations", check=True, dry_run=True,
+                     stdout=saida)
+        self.assertIn("No changes detected", saida.getvalue())
+
+    def test_models_legados_sem_tabela_sao_managed_false(self):
+        from aluno.models import Aula, ProdutoAdmin
+
+        self.assertFalse(Aula._meta.managed)
+        self.assertEqual(Aula._meta.db_table, "aluno_aula")
+        self.assertFalse(ProdutoAdmin._meta.managed)
+        self.assertEqual(ProdutoAdmin._meta.db_table,
+                         "aluno_produtoadmin")
