@@ -71,11 +71,11 @@ em etapa própria e com validação do Jonathan:
    registradas como aplicadas, sem recriar nada. A baseline do
    `aluno` é no-op em DDL de qualquer forma; o único efeito é o
    registro em `django_migrations`.
-4. Pré-requisito a decidir nessa etapa: **database router**. Hoje
-   não há router; `migrate` sem `--database` aplicaria no SQLite
-   local. Antes da `0002`, definir como as tabelas novas são
-   roteadas para o alias `erp` (ou unificar o `default`), para
-   nenhuma tabela de produto nascer no banco errado.
+4. Pré-requisito **feito**: o database router
+   (`erpway/database_router.py`) roteia as tabelas da plataforma
+   para o alias `erp` e recusa criá-las no SQLite local. A
+   migration `0002` e o roteiro de aplicação estão em
+   `plataforma-router-models.md`.
 
 Rollback desta etapa é só reverter o commit: como nada foi aplicado
 em banco nenhum, não há schema para desfazer.

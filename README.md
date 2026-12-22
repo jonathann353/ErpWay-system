@@ -72,7 +72,10 @@ documentadas em [`.env.example`](.env.example); nenhum segredo vai
 para o repositório. Os SQLs manuais que o banco atual espera estão
 em [`docs/sql/`](docs/sql/); a baseline de migrations da Fase 1
 esta em `aluno/migrations/0001_baseline_fase1.py` (sem DDL, ver
-[`docs/fase1/migrations-baseline.md`](docs/fase1/migrations-baseline.md)).
+[`docs/fase1/migrations-baseline.md`](docs/fase1/migrations-baseline.md));
+o router e os models da plataforma (academia, configuracao, flags,
+convite, auditoria) estao na migration `0002`, gerada e nao aplicada
+(ver [`docs/fase1/plataforma-router-models.md`](docs/fase1/plataforma-router-models.md)).
 
 ## Testes
 
