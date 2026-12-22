@@ -1,0 +1,25 @@
+"""Settings somente para testes automatizados.
+
+Nao usa credenciais nem servicos reais: os testes substituem Supabase,
+Mercado Pago e a API Flask por mocks. Rode com:
+    python manage.py test --settings=erpway.test_settings
+"""
+
+import os
+
+os.environ.setdefault("DJANGO_SECRET_KEY", "test-only-secret")
+os.environ.setdefault("DJANGO_DEBUG", "False")
+os.environ.setdefault("DJANGO_ALLOWED_HOSTS", "testserver,127.0.0.1,localhost")
+os.environ.setdefault("MERCADO_PAGO_ACCESS_TOKEN", "TEST-test-only")
+os.environ.setdefault("MERCADO_PAGO_PUBLIC_KEY", "TEST-test-only")
+os.environ.setdefault("MERCADO_PAGO_WEBHOOK_SECRET", "test-webhook-secret")
+os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
+os.environ.setdefault("SUPABASE_SECRET_KEY", "test-only")
+os.environ.setdefault("API_FLASK_KEY", "test-only")
+
+from .settings import *  # noqa: F401,F403,E402
+
+DEBUG = False
+ALLOWED_HOSTS = ["testserver", "127.0.0.1", "localhost"]
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"

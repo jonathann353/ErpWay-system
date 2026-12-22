@@ -682,7 +682,8 @@ def editar_aluno(request, cod_aluno):
     try:
         supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
     except Exception as e:
-        messages.error(request, f'Erro ao atualizar aluno: {str(e)}')
+        logger.exception('Erro ao atualizar aluno %s', cod_aluno)
+        messages.error(request, 'Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
         return redirect(destino, **destino_kwargs)
     messages.success(request, 'Aluno atualizado com sucesso!')
     # Notificacao e efeito colateral: falha aqui nao pode virar
@@ -739,7 +740,8 @@ def editar_instrutor(request, cod_instrutor):
                    'A administração atualizou seus dados de instrutor.',
                    'instrutor', cod_instrutor)
     except Exception as e:
-        messages.error(request, f'Erro ao atualizar instrutor: {str(e)}')
+        logger.exception('Erro ao atualizar instrutor %s', cod_instrutor)
+        messages.error(request, 'Nao foi possivel atualizar o instrutor agora. Tente de novo em alguns minutos.')
     return redirect('dashboard')
 
 
@@ -758,7 +760,8 @@ def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
             return True, (f'{rotulo} tem registros vinculados (treinos, pagamentos ou '
                           'avaliações), então não foi apagado: foi inativado.')
         except Exception as e:
-            return False, f'Erro ao excluir {rotulo.lower()}: {str(e)}'
+            logger.exception('Erro ao excluir/inativar %s %s', tabela, codigo)
+            return False, f'Nao foi possivel excluir {rotulo.lower()} agora. Tente de novo em alguns minutos.'
 
 
 def excluir_aluno(request, cod_aluno):
@@ -868,7 +871,8 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar dados do aluno.")
     except Exception as e:
-        messages.error(request, f"Erro na API de aluno: {str(e)}")
+        logger.exception('Erro ao buscar aluno %s na API', cod_aluno)
+        messages.error(request, 'Nao foi possivel carregar os dados do aluno agora.')
 
     # 🔍 Buscar dados dos instrutores
     try:
@@ -889,7 +893,8 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar dados dos instrutores.")
     except Exception as e:
-        messages.error(request, f"Erro na API de instrutores: {str(e)}")
+        logger.exception('Erro ao buscar instrutores na API')
+        messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
 
@@ -1013,7 +1018,8 @@ def perfil(request, cod_aluno):
             else:
                 messages.error(request, "Erro ao buscar dados dos treinos.")
         except Exception as e:
-            messages.error(request, f"Erro na API de treinos: {str(e)}")
+            logger.exception('Erro ao buscar treinos do aluno %s', cod_aluno)
+            messages.error(request, 'Nao foi possivel carregar os treinos agora.')
 
     # 🔍 Buscar avaliações
     try:
@@ -1041,7 +1047,8 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar avaliações.")
     except Exception as e:
-        messages.error(request, f"Erro na API de avaliações: {str(e)}")
+        logger.exception('Erro ao buscar avaliacoes do aluno %s', cod_aluno)
+        messages.error(request, 'Nao foi possivel carregar as avaliacoes agora.')
 
     # 🔥 Buscar pagamentos no Supabase
     try:
@@ -1055,7 +1062,8 @@ def perfil(request, cod_aluno):
             if 'criado_em' in pag and pag['criado_em']:
                 pag['criado_em'] = parser.parse(pag['criado_em'])
     except Exception as e:
-        messages.error(request, f"Erro ao buscar pagamentos: {str(e)}")
+        logger.exception('Erro ao buscar pagamentos do aluno %s', cod_aluno)
+        messages.error(request, 'Nao foi possivel carregar os pagamentos agora.')
         pagamentos = []
 
     # 🔍 Pega o último pagamento (se tiver)
@@ -1188,7 +1196,7 @@ def listar_treinos_do_aluno(request, cod_aluno):
 
     try:
         url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
-        response = api.get(url, timeout=10)
+        response = api.get(url, timeout=API_TIMEOUT)
         if response.status_code == 404:
             return JsonResponse([], safe=False)  # sem treino: lista vazia
         response.raise_for_status()
@@ -1276,7 +1284,7 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
         url_api = f"https://api-flask-academia.onrender.com/atualizar/exercicio/{cod_exercicio}"
 
         try:
-            response = api.put(url_api, json=dados, timeout=10)
+            response = api.put(url_api, json=dados, timeout=API_TIMEOUT)
 
             if response.status_code == 200:
                 conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
@@ -1330,7 +1338,7 @@ def cadastrar_aluno(request):
         }
 
         try:
-            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno, timeout=10)
+            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno, timeout=API_TIMEOUT)
             if response.status_code == 201:
                 messages.success(request, 'Aluno cadastrado com sucesso!')
                 _notificar(request, [('instrutor', aluno.get('Cod_instrutor'))],
@@ -1340,7 +1348,8 @@ def cadastrar_aluno(request):
             else:
                 messages.error(request, f'Erro ao cadastrar aluno: {response.json().get("erro", "Erro desconhecido")}')
         except requests.exceptions.RequestException as e:
-            messages.error(request, f'Erro ao conectar com a API: {str(e)}')
+            logger.exception('Erro ao cadastrar aluno na API')
+            messages.error(request, 'Nao foi possivel cadastrar o aluno agora. Tente de novo em alguns minutos.')
 
     return redirect('dashboard')
 
@@ -1350,7 +1359,7 @@ def graficos(request):
     url = 'https://api-flask-academia.onrender.com/listar/aluno'
 
     try:
-        response = api.get(url, timeout=10)
+        response = api.get(url, timeout=API_TIMEOUT)
         response.raise_for_status()
         dados_grafico = response.json()
         alunos = dados_grafico.get('dados', []) if isinstance(dados_grafico, dict) else dados_grafico
@@ -1362,7 +1371,7 @@ def graficos(request):
         data = [ativos, inativos]
 
     except Exception as e:
-        print(f"Erro na API: {e}")
+        logger.exception('Erro ao buscar dados do grafico')
         labels = ['Ativos', 'Inativos']
         data = [0, 0]
 
@@ -1407,7 +1416,8 @@ def dashboard(request):
 
     except requests.exceptions.RequestException as e:
         dados_api = []
-        messages.error(request, f"Erro de conexão com a API: {str(e)}")
+        logger.exception('Erro de conexao com a API ao listar alunos')
+        messages.error(request, 'Nao foi possivel carregar os alunos agora.')
 
     # --- Consulta de instrutores ---
     instrutores = []
@@ -1442,7 +1452,8 @@ def dashboard(request):
             messages.error(request, f"Erro ao buscar instrutores: {error_message}")
 
     except requests.exceptions.RequestException as e:
-        messages.error(request, f"Erro de conexão com a API (instrutores): {str(e)}")
+        logger.exception('Erro de conexao com a API ao listar instrutores')
+        messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     # --- Processa os alunos ---
     total_inativos = 0
@@ -1589,7 +1600,8 @@ def cadastrar_instrutor(request):
                    'Seu cadastro de instrutor foi criado pela administração.',
                    'instrutor', novo_cod)
     except Exception as e:
-        messages.error(request, f'Erro ao cadastrar instrutor: {str(e)}')
+        logger.exception('Erro ao cadastrar instrutor')
+        messages.error(request, 'Nao foi possivel cadastrar o instrutor agora. Tente de novo em alguns minutos.')
     return redirect('dashboard')
 
 def gerenciar_plano(request):
@@ -1627,7 +1639,8 @@ def gerenciar_plano(request):
             supabase.table("planos").insert(dados).execute()
             messages.success(request, 'Plano criado com sucesso!')
     except Exception as e:
-        messages.error(request, f'Erro ao salvar plano: {str(e)}')
+        logger.exception('Erro ao salvar plano')
+        messages.error(request, 'Nao foi possivel salvar o plano agora. Tente de novo em alguns minutos.')
     return redirect('dashboard')
 
 def agendar_aula_experimental(request):
@@ -1671,13 +1684,13 @@ def relatorio_csv(request):
     alunos = []
     instrutores = []
     try:
-        resp = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=10)
+        resp = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=API_TIMEOUT)
         if resp.status_code == 200:
             alunos = resp.json().get('dados', [])
     except requests.exceptions.RequestException:
         alunos = []
     try:
-        resp = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=10)
+        resp = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=API_TIMEOUT)
         if resp.status_code == 200:
             instrutores = resp.json().get('dados', [])
     except requests.exceptions.RequestException:
@@ -1800,7 +1813,8 @@ def login_view(request):
                 return render(request, 'accounts/login.html', {'error': 'Usuário não encontrado.'})
 
         except Exception as e:
-            return render(request, 'accounts/login.html', {'error': f'Erro no login: {str(e)}'})
+            logger.exception('Erro inesperado no login')
+            return render(request, 'accounts/login.html', {'error': 'Nao foi possivel entrar agora. Tente de novo em alguns minutos.'})
 
     return render(request, 'accounts/login.html')
 
@@ -1818,16 +1832,21 @@ def obter_nome_instrutor(data):
             data.get('nome_instrutor')
         )
         if not nome:
-            logger.warning(f'Nome do instrutor não encontrado nos dados: {data}')
+            logger.warning('Nome do instrutor nao encontrado na resposta da API')
             return 'Nome não disponível'
         return nome
     except Exception as e:
-        logger.error(f'Erro ao obter nome do instrutor: {e}')
+        logger.exception('Erro ao obter nome do instrutor')
         return 'Nome não disponível'
 
 
 @never_cache
-def dashboard_instrutor(request, cod_instrutor):
+def dashboard_instrutor(request, cod_instrutor=None):
+    if cod_instrutor is None:
+        cod_instrutor = request.session.get('cod_instrutor')
+        if cod_instrutor is None:
+            return render(request, '403.html', status=403)
+        return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
     dia = _hoje_sp().strftime('%d/%m/%Y')
     hoje = _hoje_sp()
 
@@ -1883,7 +1902,8 @@ def dashboard_instrutor(request, cod_instrutor):
             response.raise_for_status()
             data = response.json()
         alunos = data.get('alunos', []) if isinstance(data, dict) else []
-    except requests.exceptions.RequestException as e:
+    except requests.exceptions.RequestException:
+        logger.exception('Erro ao buscar alunos do instrutor %s na API', cod_instrutor)
         return render(request, 'instrutor/dashboard.html', {
             'cod_instrutor': cod_instrutor,
             'instrutor_nome': 'Nome não disponível',
@@ -1898,7 +1918,6 @@ def dashboard_instrutor(request, cod_instrutor):
             'aulas_experimentais': [], 'aulas_experimentais_detalhes': [],
             'agenda_disponivel': False,
             'error': 'Erro ao se comunicar com a API.',
-            'exception': str(e),
         })
 
     # Completar status/foto/documento e ultimo treino em paralelo.
@@ -2044,7 +2063,7 @@ def salvar_avaliacao(request, cod_instrutor):
                 return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
             url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
-            response = api.post(url, json=avaliacao, timeout=10)
+            response = api.post(url, json=avaliacao, timeout=API_TIMEOUT)
 
             if response.status_code == 201:
                 messages.success(request, 'Avaliação salva com sucesso!')
@@ -2069,7 +2088,7 @@ def listar_avaliacoes(request, cod_aluno):
         return render(request, '403.html', status=403)
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = api.get(url, timeout=10)
+        response = api.get(url, timeout=API_TIMEOUT)
 
         if response.status_code == 200:
             dados = response.json()
@@ -2166,7 +2185,7 @@ def adicionar_treino(request):
             "dia_semana": dia_semana
         }
 
-        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload, timeout=10)
+        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload, timeout=API_TIMEOUT)
 
         if response.status_code not in [200, 201]:
             logger.warning('API recusou criar treino: status %s', response.status_code)
@@ -2234,7 +2253,7 @@ def adicionar_exercicios_ao_treino(request):
                 "carga": float(ex.get("carga") or 0),
             }
 
-            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload, timeout=10)
+            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload, timeout=API_TIMEOUT)
 
             if response.status_code not in [200, 201]:
                 logger.warning('API recusou criar exercicio: status %s', response.status_code)
@@ -2251,7 +2270,8 @@ def adicionar_exercicios_ao_treino(request):
         return JsonResponse({"status": "success", "message": "Exercícios cadastrados com sucesso."})
 
     except json.JSONDecodeError as e:
-        return JsonResponse({"message": "Erro ao processar JSON.", "erro": str(e)}, status=400)
+        logger.exception("Erro ao processar JSON de exercicios")
+        return JsonResponse({"message": "Erro ao processar JSON."}, status=400)
     except Exception:
         logger.exception('Erro inesperado ao criar exercicios')
         return JsonResponse({"message": "Erro inesperado. Tente novamente."}, status=500)
@@ -2897,7 +2917,8 @@ def webhook_mercadopago(request):
                 return JsonResponse({"error": "Status não encontrado"}, status=400)
 
         except Exception as e:
-            return JsonResponse({"error": str(e)}, status=500)
+            logger.exception("Erro inesperado no webhook do Mercado Pago")
+            return JsonResponse({"error": "Erro interno ao processar o webhook."}, status=500)
 
     return JsonResponse({"message": "Only POST allowed"}, status=400)
 
@@ -2945,7 +2966,8 @@ def atualizar_status_pagamento(request, payment_id):
         cod_aluno = request.GET.get('cod_aluno')
         return redirect('perfil', cod_aluno=cod_aluno)
     except Exception as e:
-        return JsonResponse({"error": str(e)}, status=400)
+        logger.exception("Erro ao atualizar status do pagamento %s", payment_id)
+        return JsonResponse({"error": "Nao foi possivel atualizar o status do pagamento agora."}, status=400)
    
 def consultar_planos_supabase():
     """Planos direto do Supabase, sem HTTP manual nem print por plano."""
