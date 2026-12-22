@@ -49,11 +49,40 @@ api.headers.update({"X-API-Key": settings.API_FLASK_KEY})
 # Timeout de leitura generoso para o cold start do Render, mas com
 # teto: pagina nao pode ficar pendurada esperando a API acordar.
 API_TIMEOUT = (3.05, 12)
+# Cold start: a primeira tentativa acorda a API no Render e pode
+# estourar o timeout; a segunda, depois de uma espera curta, pega a
+# API ja acordada. Teto total aproximado: 12 + 2 + 18 = 32s, e as
+# buscas da tela rodam em paralelo, entao nao soma por chamada.
+API_TIMEOUT_RETRY = (3.05, 18)
+API_RETRY_ESPERA_SEGUNDOS = 2
 
 def _api_get(url):
-    """GET na API Flask com sessao propria (seguro em threads)."""
-    return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
-                        timeout=API_TIMEOUT)
+    """GET idempotente na API Flask, com uma nova tentativa.
+
+    So leitura repete: timeout/erro de conexao na primeira tentativa
+    espera um pouco e tenta de novo com timeout maior, para absorver
+    o cold start sem exigir recarregar a pagina. Escrita nunca passa
+    por aqui. Se a segunda tentativa tambem falhar, a excecao sobe
+    para o chamador degradar a tela como ja fazia.
+    """
+    try:
+        return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
+                            timeout=API_TIMEOUT)
+    except (requests.exceptions.Timeout,
+            requests.exceptions.ConnectionError) as erro:
+        logger.warning('API Flask nao respondeu na primeira tentativa '
+                       '(%s); tentando de novo apos o cold start',
+                       type(erro).__name__)
+        time.sleep(API_RETRY_ESPERA_SEGUNDOS)
+        return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
+                            timeout=API_TIMEOUT_RETRY)
+
+def _log_erro_api(mensagem, erro):
+    """Falha esperada da API vira uma linha; erro inesperado mantem traceback."""
+    if isinstance(erro, requests.exceptions.RequestException):
+        logger.warning('%s (%s)', mensagem, type(erro).__name__)
+    else:
+        logger.exception(mensagem)
 
 def _paralelo(**tarefas):
     """Executa buscas independentes ao mesmo tempo.
@@ -932,7 +961,7 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar dados do aluno.")
     except Exception as e:
-        logger.exception('Erro ao buscar aluno %s na API', cod_aluno)
+        _log_erro_api(f'Erro ao buscar aluno {cod_aluno} na API', e)
         messages.error(request, 'Nao foi possivel carregar os dados do aluno agora.')
 
     # 🔍 Buscar dados dos instrutores
@@ -954,7 +983,7 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar dados dos instrutores.")
     except Exception as e:
-        logger.exception('Erro ao buscar instrutores na API')
+        _log_erro_api('Erro ao buscar instrutores na API', e)
         messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
@@ -1079,7 +1108,7 @@ def perfil(request, cod_aluno):
             else:
                 messages.error(request, "Erro ao buscar dados dos treinos.")
         except Exception as e:
-            logger.exception('Erro ao buscar treinos do aluno %s', cod_aluno)
+            _log_erro_api(f'Erro ao buscar treinos do aluno {cod_aluno}', e)
             messages.error(request, 'Nao foi possivel carregar os treinos agora.')
 
     # 🔍 Buscar avaliações
@@ -1108,7 +1137,7 @@ def perfil(request, cod_aluno):
         else:
             messages.error(request, "Erro ao buscar avaliações.")
     except Exception as e:
-        logger.exception('Erro ao buscar avaliacoes do aluno %s', cod_aluno)
+        _log_erro_api(f'Erro ao buscar avaliacoes do aluno {cod_aluno}', e)
         messages.error(request, 'Nao foi possivel carregar as avaliacoes agora.')
 
     # 🔥 Buscar pagamentos no Supabase
@@ -1257,14 +1286,14 @@ def listar_treinos_do_aluno(request, cod_aluno):
 
     try:
         url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
-        response = api.get(url, timeout=API_TIMEOUT)
+        response = _api_get(url)
         if response.status_code == 404:
             return JsonResponse([], safe=False)  # sem treino: lista vazia
         response.raise_for_status()
         data = response.json()
         return JsonResponse(data, safe=False)
-    except requests.exceptions.RequestException:
-        logger.exception('Erro ao consultar treinos do aluno %s', cod_aluno)
+    except requests.exceptions.RequestException as _erro_api:
+        _log_erro_api(f'Erro ao consultar treinos do aluno {cod_aluno}', _erro_api)
         return JsonResponse({"message": "Erro ao consultar treinos.", "erro": "Não foi possível consultar os treinos agora."}, status=400)
 
     
@@ -1420,7 +1449,7 @@ def graficos(request):
     url = 'https://api-flask-academia.onrender.com/listar/aluno'
 
     try:
-        response = api.get(url, timeout=API_TIMEOUT)
+        response = _api_get(url)
         response.raise_for_status()
         dados_grafico = response.json()
         alunos = dados_grafico.get('dados', []) if isinstance(dados_grafico, dict) else dados_grafico
@@ -1477,7 +1506,7 @@ def dashboard(request):
 
     except requests.exceptions.RequestException as e:
         dados_api = []
-        logger.exception('Erro de conexao com a API ao listar alunos')
+        _log_erro_api('Erro de conexao com a API ao listar alunos', e)
         messages.error(request, 'Nao foi possivel carregar os alunos agora.')
 
     # --- Consulta de instrutores ---
@@ -1513,7 +1542,7 @@ def dashboard(request):
             messages.error(request, f"Erro ao buscar instrutores: {error_message}")
 
     except requests.exceptions.RequestException as e:
-        logger.exception('Erro de conexao com a API ao listar instrutores')
+        _log_erro_api('Erro de conexao com a API ao listar instrutores', e)
         messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     # --- Processa os alunos ---
@@ -1746,13 +1775,13 @@ def relatorio_csv(request):
     alunos = []
     instrutores = []
     try:
-        resp = api.get('https://api-flask-academia.onrender.com/listar/aluno', timeout=API_TIMEOUT)
+        resp = _api_get('https://api-flask-academia.onrender.com/listar/aluno')
         if resp.status_code == 200:
             alunos = resp.json().get('dados', [])
     except requests.exceptions.RequestException:
         alunos = []
     try:
-        resp = api.get('https://api-flask-academia.onrender.com/listar/instrutor', timeout=API_TIMEOUT)
+        resp = _api_get('https://api-flask-academia.onrender.com/listar/instrutor')
         if resp.status_code == 200:
             instrutores = resp.json().get('dados', [])
     except requests.exceptions.RequestException:
@@ -1975,8 +2004,8 @@ def dashboard_instrutor(request, cod_instrutor=None):
             response.raise_for_status()
             data = response.json()
         alunos = data.get('alunos', []) if isinstance(data, dict) else []
-    except requests.exceptions.RequestException:
-        logger.exception('Erro ao buscar alunos do instrutor %s na API', cod_instrutor)
+    except requests.exceptions.RequestException as e:
+        _log_erro_api(f'Erro ao buscar alunos do instrutor {cod_instrutor} na API', e)
         return render(request, 'instrutor/dashboard.html', {
             'cod_instrutor': cod_instrutor,
             'instrutor_nome': 'Nome não disponível',
@@ -2161,7 +2190,7 @@ def listar_avaliacoes(request, cod_aluno):
         return render(request, '403.html', status=403)
     try:
         url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = api.get(url, timeout=API_TIMEOUT)
+        response = _api_get(url)
 
         if response.status_code == 200:
             dados = response.json()

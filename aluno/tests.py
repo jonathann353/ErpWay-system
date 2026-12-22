@@ -374,3 +374,71 @@ class PlataformaFundacaoTests(SimpleTestCase):
         registros = [registro_a, {"cod_aluno": 2, "academia_id": 20}]
         self.assertEqual(plataforma.filtrar_da_academia(10, registros),
                          [registro_a])
+
+
+class ColdStartApiTests(SimpleTestCase):
+    """Primeiro acesso com a API Flask acordando no Render."""
+
+    def test_get_repete_uma_vez_apos_timeout_e_devolve_sucesso(self):
+        resposta_ok = SimpleNamespace(status_code=200,
+                                      json=lambda: {"dados": []})
+        with patch.object(views.requests, "get",
+                          side_effect=[views.requests.exceptions.ReadTimeout(),
+                                       resposta_ok]) as get_mock, \
+                patch.object(views.time, "sleep") as sleep_mock:
+            resposta = views._api_get("https://api.exemplo/listar/aluno")
+        self.assertIs(resposta, resposta_ok)
+        self.assertEqual(get_mock.call_count, 2)
+        self.assertEqual(get_mock.call_args_list[0].kwargs["timeout"],
+                         views.API_TIMEOUT)
+        self.assertEqual(get_mock.call_args_list[1].kwargs["timeout"],
+                         views.API_TIMEOUT_RETRY)
+        sleep_mock.assert_called_once_with(views.API_RETRY_ESPERA_SEGUNDOS)
+
+    def test_get_nao_repete_erro_que_nao_e_timeout_nem_conexao(self):
+        with patch.object(views.requests, "get",
+                          side_effect=views.requests.exceptions.InvalidURL("x")) as get_mock, \
+                patch.object(views.time, "sleep") as sleep_mock:
+            with self.assertRaises(views.requests.exceptions.InvalidURL):
+                views._api_get("https://api.exemplo/listar/aluno")
+        self.assertEqual(get_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_timeout_persistente_sobe_apos_duas_tentativas(self):
+        with patch.object(views.requests, "get",
+                          side_effect=views.requests.exceptions.ReadTimeout()) as get_mock, \
+                patch.object(views.time, "sleep"):
+            with self.assertRaises(views.requests.exceptions.ReadTimeout):
+                views._api_get("https://api.exemplo/listar/aluno")
+        self.assertEqual(get_mock.call_count, 2)
+
+    def test_dashboard_abre_sem_500_com_api_fora(self):
+        sessao(self.client, "admin")
+        timeout = views.requests.exceptions.ReadTimeout()
+        buscas = {
+            "alunos": timeout,
+            "instrutores": timeout,
+            "pagamentos": [],
+            "avaliacoes": SimpleNamespace(data=[]),
+            "agenda": SimpleNamespace(data=[]),
+            "planos": [],
+        }
+        with patch.object(views, "_paralelo", return_value=buscas), \
+                patch.object(views, "_linhas_supabase", return_value={}):
+            resposta = self.client.get("/dashboard/")
+        self.assertEqual(resposta.status_code, 200)
+
+    def test_escrita_nao_usa_retry_de_leitura(self):
+        # Cadastro de aluno e POST direto na sessao api, sem passar
+        # pelo _api_get: timeout em escrita nao pode repetir sozinho.
+        sessao(self.client, "admin")
+        with patch.object(views.api, "post",
+                          side_effect=views.requests.exceptions.ReadTimeout()) as post_mock, \
+                patch.object(views, "_api_get") as get_mock:
+            resposta = self.client.post("/cadastrar-aluno/", {
+                "nome": "Teste", "email": "teste@exemplo.com",
+                "cod_instrutor": "1",
+            })
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(post_mock.call_count, 1)
+        get_mock.assert_not_called()
