@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from aluno import views
+from aluno import plataforma, views
 
 
 class FakeQuery:
@@ -327,3 +327,50 @@ class AdminDjangoTests(SimpleTestCase):
     def test_rota_admin_do_django_nao_existe(self):
         sessao(self.client, "admin")
         self.assertEqual(self.client.get("/admin/").status_code, 404)
+
+
+class PlataformaFundacaoTests(SimpleTestCase):
+    """Especificacao executavel da fundacao multi-tenant (sem banco)."""
+
+    def test_cinco_papeis_modelados_tres_ativos(self):
+        self.assertEqual(len(plataforma.PAPEIS), 5)
+        self.assertEqual(plataforma.PAPEIS_ATIVOS,
+                         ("admin", "instrutor", "aluno"))
+
+    def test_so_pix_manual_nasce_ligado_nos_pagamentos(self):
+        modulos = plataforma.modulos_academia()
+        self.assertTrue(plataforma.modulo_ativo(modulos, "pix_manual"))
+        for metodo in ("pix_automatico", "cartao_recorrente",
+                       "boleto_hibrido", "cartao_parcelado",
+                       "baixa_manual", "regua_cobranca"):
+            self.assertFalse(plataforma.modulo_ativo(modulos, metodo))
+
+    def test_flag_liga_so_na_academia_que_contratou(self):
+        academia_a = plataforma.modulos_academia({"cartao_recorrente": True})
+        academia_b = plataforma.modulos_academia()
+        self.assertTrue(plataforma.modulo_ativo(academia_a, "cartao_recorrente"))
+        self.assertFalse(plataforma.modulo_ativo(academia_b, "cartao_recorrente"))
+
+    def test_configuracao_padrao_e_sobreposicao_por_academia(self):
+        padrao = plataforma.configuracao_academia()
+        self.assertEqual(padrao["vencimento"], "aniversario_matricula")
+        self.assertEqual(padrao["cadastro"], "convite")
+        outra = plataforma.configuracao_academia(
+            {"vencimento": "dia_fixo", "vencimento_dia_fixo": 10,
+             "chave_inexistente": True})
+        self.assertEqual(outra["vencimento_dia_fixo"], 10)
+        self.assertNotIn("chave_inexistente", outra)
+        self.assertEqual(plataforma.configuracao_academia()["vencimento"],
+                         "aniversario_matricula")
+
+    def test_isolamento_entre_academias(self):
+        registro_a = {"cod_aluno": 1, "academia_id": 10}
+        self.assertIs(plataforma.exigir_mesma_academia(10, registro_a),
+                      registro_a)
+        with self.assertRaises(plataforma.AcademiaDivergente):
+            plataforma.exigir_mesma_academia(20, registro_a)
+        with self.assertRaises(plataforma.AcademiaDivergente):
+            plataforma.exigir_mesma_academia(10, None)
+        registros = [registro_a, {"cod_aluno": 2, "academia_id": 20}]
+        self.assertEqual(plataforma.filtrar_da_academia(10, registros),
+                         [registro_a])

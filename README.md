@@ -1,65 +1,96 @@
 # ERP Way Systems
 
-Plataforma web de gestão para academias, desenvolvida por [Jonathan Nunes](https://github.com/jonathann353) para centralizar a operação do negócio em um único sistema: alunos, financeiro, acompanhamento físico e atendimento.
+Plataforma web de gestão para academias, desenvolvida por
+[Jonathan Nunes](https://github.com/jonathann353): alunos,
+instrutores, treinos e avaliações físicas, financeiro com Pix,
+notificações entre páginas e relatórios em PDF, com uma área para
+cada papel — admin, instrutor e aluno — e cada papel vendo só o que
+é dele.
 
-## Funcionalidades
+> Estado atual: projeto em evolução, ainda não é produto de
+> produção. O banco atual é de teste, com dados fictícios; a
+> modularização está na Fase 1 (banco único via ORM), depois da
+> Fase 0 de rede de segurança já mergeada. O desenho da fase e o
+> inventário de schema estão em [`docs/fase1/`](docs/fase1/).
 
-- **Gestão de alunos** — cadastro e acompanhamento dos alunos da academia.
-- **Controle financeiro** — organização das cobranças e da saúde financeira da operação, com integração de pagamentos via Mercado Pago.
-- **Acompanhamento físico** — registro e evolução física dos alunos.
-- **Dashboards** — visão consolidada dos indicadores da academia para apoiar decisões.
-- **Chatbot de atendimento** — atendimento inicial automatizado, com apoio de Inteligência Artificial.
-- **Relatórios em PDF** — geração de documentos e relatórios a partir dos dados do sistema.
-- **Autenticação segura** — acesso controlado com JWT.
+## O que funciona hoje
 
-## Tecnologias
+- **Admin** — gestão de alunos e instrutores em modais na própria
+  área (sem entrar no perfil da pessoa), planos, faturamento,
+  agenda de aulas experimentais, relatório com CSV e PDFs.
+- **Instrutor** — só os alunos dele: treinos, exercícios com GIF de
+  referência do catálogo próprio, avaliações e gráficos reais.
+- **Aluno** — treino do dia, exercício concluído definitivo,
+  histórico, PDF do relatório e mensalidade via Pix (Mercado Pago),
+  com valor calculado no servidor a partir do plano e webhook com
+  assinatura validada.
+- **Notificações** — sino nas três áreas mostrando o que mudou,
+  quando e por quem, com reflexo imediato entre páginas. Pagamento
+  realizado notifica só o admin.
+- **Segurança** — login obrigatório, guardas de papel e de dono em
+  todas as rotas, segredos só em variáveis de ambiente, CSRF, XSS
+  escapado e senha com hash forte.
 
-- **Backend:** Python e Django 5.2
-- **Frontend:** HTML, CSS, JavaScript e Tailwind CSS
-- **Banco de dados:** PostgreSQL, com Supabase
-- **Autenticação:** JWT (PyJWT)
-- **Integrações:** APIs REST, Mercado Pago e serviços de IA (Google Generative Language / LangChain)
-- **Tempo real:** Django Channels e Redis
-- **Relatórios:** ReportLab e WeasyPrint
-- **Testes:** Pytest
+## Arquitetura
+
+- **Backend:** Python e Django 5.2 (`aluno/` concentra as regras e
+  telas hoje; o fatiamento em apps por domínio é a Fase 2).
+- **Frontend:** templates Django, CSS próprio (tema grafite/preto
+  com amarelo da marca, responsivo) e JavaScript.
+- **Banco:** PostgreSQL no Supabase. Hoje o Django acessa parte das
+  tabelas direto pelo cliente Supabase e aluno/instrutor/treino
+  passam por uma API Flask separada, autenticada por chave
+  compartilhada (`X-API-Key`). A Fase 1 troca o acesso direto por
+  ORM; a API Flask aposenta na Fase 4, rota a rota.
+- **Pagamentos:** Mercado Pago (Pix com QR, cancelamento de Pix
+  pendente e webhook assinado). Outros métodos estão desenhados
+  atrás de feature flags, ainda não implementados.
+- **Relatórios:** ReportLab e matplotlib.
+- **Testes:** `unittest` do Django, sempre com mocks — nenhum teste
+  chama Supabase, Mercado Pago ou a API real.
+
+Não há JWT, chatbot com IA, Channels/Redis nem Pytest neste
+repositório; versões antigas deste README prometiam isso por engano.
 
 ## Como executar localmente
 
-Pré-requisitos: Python 3.12+ e um banco PostgreSQL (ou projeto no Supabase).
+Pré-requisitos: Python 3.12+, um projeto no Supabase com as tabelas
+do sistema e a API Flask no ar (ou os testes, que usam mocks).
 
 ```bash
-# Clone o repositório
 git clone https://github.com/jonathann353/ErpWay-system.git
 cd ErpWay-system
-
-# Crie e ative o ambiente virtual
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-
-# Instale as dependências
 pip install -r requirements.txt
-
-# Configure as variáveis de ambiente em um arquivo .env
-# (credenciais do banco/Supabase e chaves das integrações)
-
-# Aplique as migrações e suba o servidor
-python manage.py migrate
+cp .env.example .env      # preencha os valores no seu .env
 python manage.py runserver
 ```
 
-A aplicação ficará disponível em `http://127.0.0.1:8000/`.
+A aplicação fica em `http://127.0.0.1:8000/`. As variáveis estão
+documentadas em [`.env.example`](.env.example); nenhum segredo vai
+para o repositório. Os SQLs manuais que o banco atual espera estão
+em [`docs/sql/`](docs/sql/) e viram migrations na Fase 1.
 
-## Estrutura do projeto
+## Testes
+
+```bash
+python manage.py test aluno --settings=erpway.test_settings
+python manage.py check --settings=erpway.test_settings
+```
+
+## Estrutura
 
 ```
 ErpWay-system/
-├── aluno/        # App principal: alunos, regras de negócio e telas
+├── aluno/        # App principal: regras, telas, testes e fundação da plataforma
 ├── erpway/       # Configurações do projeto Django
-├── templates/    # Templates HTML
-├── static/       # Arquivos estáticos (CSS, JS e imagens)
+├── templates/    # Templates HTML das três áreas
+├── static/       # CSS e imagens
+├── docs/         # SQLs manuais e documentos da Fase 1
 ├── manage.py
 ├── requirements.txt
-└── Procfile      # Comando de execução em produção (Gunicorn)
+└── Procfile      # Comando de execução (Gunicorn)
 ```
 
 ## Autor
