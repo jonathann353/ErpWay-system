@@ -31,7 +31,7 @@ from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
-from . import leituras_orm
+from . import escritas_orm, leituras_orm
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -580,8 +580,11 @@ def _notificar(request, destinatarios, tipo, titulo, mensagem,
     if not linhas:
         return 0
     try:
-        supabase.table('notificacoes').insert(linhas).execute()
-        return len(linhas)
+        return escritas_orm.gravar_notificacoes(
+            linhas,
+            lambda linhas_supabase: (
+                supabase.table('notificacoes').insert(linhas_supabase)
+                .execute(), len(linhas_supabase))[1])
     except Exception:
         logger.exception('Falha ao gravar notificacao %s (tabela existe?)', tipo)
         return 0
@@ -684,11 +687,18 @@ def notificacoes_lidas(request):
     except json.JSONDecodeError:
         dados = {}
     try:
-        query = _query_notificacoes(request, 'update')
-        ids = [i for i in (dados.get('ids') or []) if str(i).isdigit()]
-        if ids:
-            query = query.in_('id', [int(i) for i in ids])
-        query.eq('lida', False).execute()
+        ids = [int(i) for i in (dados.get('ids') or [])
+               if str(i).isdigit()]
+
+        def _marcar_lidas_supabase():
+            query = _query_notificacoes(request, 'update')
+            if ids:
+                query = query.in_('id', ids)
+            query.eq('lida', False).execute()
+
+        papel, codigo = _destinatario_atual(request)
+        escritas_orm.marcar_notificacoes_lidas(
+            papel, codigo, ids, _marcar_lidas_supabase)
         return JsonResponse({'ok': True})
     except Exception:
         logger.exception('Falha ao marcar notificacoes como lidas')
@@ -1735,7 +1745,10 @@ def gerenciar_plano(request):
     plano_id = request.POST.get('plano_id')
     try:
         if plano_id:
-            supabase.table("planos").update(dados).eq("id", int(plano_id)).execute()
+            escritas_orm.salvar_plano(
+                dados, plano_id,
+                lambda dados_supabase: supabase.table("planos")
+                .update(dados_supabase).eq("id", int(plano_id)).execute())
             messages.success(request, 'Plano atualizado com sucesso!')
             try:
                 resp_alunos = supabase.table('aluno').select('cod_aluno') \
@@ -1748,7 +1761,10 @@ def gerenciar_plano(request):
             except Exception:
                 logger.exception('Falha ao notificar alunos do plano %s', plano_id)
         else:
-            supabase.table("planos").insert(dados).execute()
+            escritas_orm.salvar_plano(
+                dados, None,
+                lambda dados_supabase: supabase.table("planos")
+                .insert(dados_supabase).execute())
             messages.success(request, 'Plano criado com sucesso!')
     except Exception as e:
         logger.exception('Erro ao salvar plano')
@@ -1768,7 +1784,7 @@ def agendar_aula_experimental(request):
         messages.error(request, 'Preencha nome, instrutor, data e horário da aula experimental.')
         return redirect('dashboard')
     try:
-        supabase.table("aulas_experimentais").insert({
+        escritas_orm.agendar_aula_experimental({
             "nome": nome,
             "email": request.POST.get('email') or None,
             "telefone": request.POST.get('telefone') or None,
@@ -1780,14 +1796,15 @@ def agendar_aula_experimental(request):
             "objetivo": request.POST.get('objetivo') or None,
             "observacoes": request.POST.get('observacoes') or None,
             "status": "agendada",
-        }).execute()
+        }, lambda dados_supabase: supabase.table("aulas_experimentais")
+            .insert(dados_supabase).execute())
         messages.success(request, 'Aula experimental agendada com sucesso!')
         _notificar(request, [('instrutor', int(cod_instrutor))],
                    'aula_experimental', 'Aula experimental agendada para você',
                    f"{nome} tem aula experimental em {data_aula} às {hora_aula} com você.",
                    'aula_experimental', None)
     except Exception:
-        messages.error(request, 'Não foi possível agendar: a tabela aulas_experimentais ainda não existe no Supabase. Rode o SQL de criação uma vez e tente de novo.')
+        messages.error(request, 'Não foi possível agendar a aula experimental agora. Tente de novo em alguns minutos.')
     return redirect('dashboard')
 
 def relatorio_csv(request):
@@ -1890,9 +1907,12 @@ def login_view(request):
                         stored_password_hash,
                     ):
                         senha_ok = True
-                        supabase.table("auth_user").update(
-                            {"password": make_password(password)}
-                        ).eq("id", user['id']).execute()
+                        novo_hash = make_password(password)
+                        escritas_orm.atualizar_senha_usuario(
+                            user['id'], novo_hash,
+                            lambda: supabase.table("auth_user").update(
+                                {"password": novo_hash}
+                            ).eq("id", user['id']).execute())
 
                 if senha_ok:
                     _login_limpar_falhas(request, username)
@@ -2689,7 +2709,7 @@ def register_view(request):
                 messages.error(request, "Usuário já existe.")
                 return render(request, "accounts/register.html")
 
-            supabase.table("auth_user").insert({
+            escritas_orm.criar_usuario({
                 "username": username,
                 "email": email,
                 "password": make_password(password1),
@@ -2699,7 +2719,8 @@ def register_view(request):
                 "first_name": "",
                 "last_name": "",
                 "date_joined": datetime.now().isoformat(),
-            }).execute()
+            }, lambda dados_supabase: supabase.table("auth_user")
+                .insert(dados_supabase).execute())
 
             messages.success(request, "Registro realizado com sucesso! Faça login.")
             return redirect("login")
@@ -2757,14 +2778,22 @@ def _cancelar_pix_local(pagamento):
         # Sincroniza o estado real (ex.: aprovado) sem fingir cancelado.
         if status_final:
             try:
-                supabase.table('pagamentos').update({"status": status_final}) \
-                    .eq('mp_payment_id', str(pagamento.get('mp_payment_id'))).execute()
+                escritas_orm.atualizar_status_pagamento(
+                    pagamento.get('mp_payment_id'), status_final,
+                    lambda dados_supabase: supabase.table('pagamentos')
+                    .update(dados_supabase)
+                    .eq('mp_payment_id',
+                        str(pagamento.get('mp_payment_id'))).execute())
             except Exception:
                 logger.exception('Falha ao sincronizar status do Pix %s', pagamento.get('mp_payment_id'))
         return False, status_final
     try:
-        supabase.table('pagamentos').update({"status": "cancelled"}) \
-            .eq('mp_payment_id', str(pagamento.get('mp_payment_id'))).execute()
+        escritas_orm.atualizar_status_pagamento(
+            pagamento.get('mp_payment_id'), "cancelled",
+            lambda dados_supabase: supabase.table('pagamentos')
+            .update(dados_supabase)
+            .eq('mp_payment_id',
+                str(pagamento.get('mp_payment_id'))).execute())
     except Exception:
         logger.exception('Pix cancelado no MP mas nao no registro local %s', pagamento.get('mp_payment_id'))
         return False, 'cancelled'
@@ -2961,7 +2990,11 @@ def criar_pagamento_pix(request, cod_aluno):
             }
             for _tentativa in (1, 2):
                 try:
-                    supabase.table('pagamentos').insert(registro).execute()
+                    escritas_orm.registrar_pagamento(
+                        registro,
+                        lambda registro_supabase: supabase
+                        .table('pagamentos').insert(registro_supabase)
+                        .execute())
                     break
                 except Exception:
                     logger.exception(
@@ -3048,7 +3081,11 @@ def webhook_mercadopago(request):
                     lambda: (supabase.table('pagamentos').select('*')
                              .eq('mp_payment_id', payment_id).limit(1)
                              .execute().data or [{}])[0] or {})
-                supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
+                escritas_orm.atualizar_status_pagamento(
+                    payment_id, status,
+                    lambda dados_supabase: supabase.table('pagamentos')
+                    .update(dados_supabase)
+                    .eq("mp_payment_id", payment_id).execute())
                 if pag and str(pag.get('status') or '') != str(status):
                     cod_aluno_pag = pag.get('aluno')
                     linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno_pag)
@@ -3109,7 +3146,11 @@ def atualizar_status_pagamento(request, payment_id):
             lambda: (supabase.table('pagamentos').select('*')
                      .eq('mp_payment_id', payment_id).limit(1)
                      .execute().data or [{}])[0] or {})
-        supabase.table('pagamentos').update({"status": status}).eq("mp_payment_id", payment_id).execute()
+        escritas_orm.atualizar_status_pagamento(
+            payment_id, status,
+            lambda dados_supabase: supabase.table('pagamentos')
+            .update(dados_supabase)
+            .eq("mp_payment_id", payment_id).execute())
         if pag.get('aluno'):
             _notificar(request, [('admin', None)],
                        'pagamento_status', 'Status do pagamento atualizado',

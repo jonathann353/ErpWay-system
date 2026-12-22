@@ -3,8 +3,8 @@
 Migram nesta etapa somente as tabelas que so o ERP le/escreve e que
 tem model espelho ou model built-in sustentado pelo DDL real:
 ``planos``, ``pagamentos``, ``notificacoes``, ``aulas_experimentais``
-e ``auth_user``. Escritas continuam exatamente onde estavam
-(Supabase/Mercado Pago/API Flask); nao ha dual-write.
+e ``auth_user``. As escritas dessas tabelas migraram na etapa
+seguinte (``aluno/escritas_orm.py``); nao ha dual-write.
 
 Contrato de retorno: listas/dicts no mesmo formato que o PostgREST
 entregava as views (FK ``aluno_id`` volta como ``aluno``, ``Decimal``
@@ -205,8 +205,7 @@ def usuario_por_username(username, fallback_supabase):
     """Linha de auth_user pelo username, ou dict vazio.
 
     Usa o model built-in do Django no alias ``erp``; a coluna extra
-    ``possui_pagamento`` do DDL nao e lida nem escrita aqui. A
-    escrita do hash migrado continua no Supabase nesta etapa.
+    ``possui_pagamento`` do DDL nao e lida nem escrita aqui.
     """
     def consulta():
         usuario = get_user_model()

@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from aluno import leituras_orm, plataforma, views
+from aluno import escritas_orm, leituras_orm, plataforma, views
 
 
 class FakeQuery:
@@ -608,3 +608,215 @@ class LeiturasOrmTests(SimpleTestCase):
         self.assertEqual(usuario["username"], "maria")
         campos = manager.using.return_value.filter.return_value.values.call_args.args
         self.assertNotIn("possui_pagamento", campos)
+
+
+class EscritasOrmTests(SimpleTestCase):
+    """Fase 1: escritas ERP-only pelo ORM, sem duplicar no fallback."""
+
+    def _orm_ligado(self):
+        return patch.multiple(
+            escritas_orm,
+            orm_configurado=lambda: True,
+            _conexao_disponivel=lambda: True,
+        )
+
+    def test_sem_orm_plano_cria_pelo_supabase_com_slug_e_duracao(self):
+        self.assertFalse(escritas_orm.orm_configurado())
+        recebidos = []
+        escritas_orm.salvar_plano(
+            {"nome": "Plano Premium", "valor_mensal": 350.0,
+             "matricula": 0.0},
+            None, lambda dados: recebidos.append(dados))
+        # Sem slug/duracao o insert seria recusado pelo DDL real.
+        self.assertEqual(recebidos[0]["slug"], "plano-premium")
+        self.assertEqual(recebidos[0]["duracao_meses"], 1)
+        self.assertEqual(recebidos[0]["valor_mensal"], 350.0)
+
+    def test_conexao_orm_fora_antes_da_escrita_cai_para_supabase(self):
+        manager = MagicMock()
+        with patch.object(escritas_orm, "orm_configurado",
+                          return_value=True), \
+                patch.object(escritas_orm, "_conexao_disponivel",
+                             return_value=False), \
+                patch.object(escritas_orm.AulaExperimentalEspelho,
+                             "objects", manager):
+            resultado = escritas_orm.agendar_aula_experimental(
+                {"nome": "Visitante"}, lambda dados: "fallback")
+        self.assertEqual(resultado, "fallback")
+        manager.using.assert_not_called()
+
+    def test_insercao_orm_que_falha_nao_repete_no_supabase(self):
+        manager = MagicMock()
+        manager.using.return_value.create.side_effect = RuntimeError(
+            "falha ambigua")
+        fallback = MagicMock()
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.AulaExperimentalEspelho,
+                             "objects", manager), \
+                self.assertLogs("aluno.escritas_orm",
+                                level="WARNING") as logs:
+            with self.assertRaises(RuntimeError):
+                escritas_orm.agendar_aula_experimental(
+                    {"nome": "Visitante"}, fallback)
+        fallback.assert_not_called()
+        self.assertIn("sem fallback para nao duplicar", logs.output[0])
+
+    def test_atualizacao_idempotente_que_falha_cai_para_supabase(self):
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.update.side_effect = (
+            RuntimeError("banco fora"))
+        recebidos = []
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.PagamentoEspelho,
+                             "objects", manager), \
+                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+            escritas_orm.atualizar_status_pagamento(
+                "999", "approved",
+                lambda dados: recebidos.append(dados))
+        self.assertEqual(recebidos[0]["status"], "approved")
+        self.assertIn("data_pagamento", recebidos[0])
+
+    def test_registro_pix_idempotente_por_mp_payment_id(self):
+        from decimal import Decimal
+
+        manager = MagicMock()
+        existente = SimpleNamespace(id=7, status="approved")
+        manager.using.return_value.get_or_create.return_value = (
+            existente, False)
+        registro = {
+            "aluno": 5, "email": "aluno@example.com", "valor": 350.0,
+            "status": "pending", "mp_payment_id": "999",
+            "qr_code": "codigo", "qr_code_base64": "",
+        }
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.PagamentoEspelho,
+                             "objects", manager):
+            resultado = escritas_orm.registrar_pagamento(
+                registro, lambda dados: self.fail("sem fallback"))
+        self.assertEqual(resultado, 7)
+        chamada = manager.using.return_value.get_or_create.call_args
+        self.assertEqual(chamada.kwargs["mp_payment_id"], "999")
+        padroes = chamada.kwargs["defaults"]
+        self.assertEqual(padroes["aluno_id"], 5)
+        self.assertEqual(padroes["valor"], Decimal("350.0"))
+        # Pendente nao prova pagamento: sem carimbo de pagamento.
+        self.assertIsNone(padroes["data_pagamento"])
+        manager.using.return_value.create.assert_not_called()
+
+    def test_registro_pix_em_corrida_devolve_vencedor_da_chave_unica(self):
+        from django.db import IntegrityError
+
+        manager = MagicMock()
+        manager.using.return_value.get_or_create.side_effect = (
+            IntegrityError("unique"))
+        manager.using.return_value.get.return_value = SimpleNamespace(
+            id=8)
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.PagamentoEspelho,
+                             "objects", manager):
+            resultado = escritas_orm.registrar_pagamento(
+                {"aluno": 5, "email": "a@example.com", "valor": 10,
+                 "status": "pending", "mp_payment_id": "111"},
+                lambda dados: self.fail("sem fallback"))
+        self.assertEqual(resultado, 8)
+
+    def test_status_aprovado_carimba_e_pendente_nao(self):
+        manager = MagicMock()
+        atualizar = manager.using.return_value.filter.return_value.update
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.PagamentoEspelho,
+                             "objects", manager):
+            escritas_orm.atualizar_status_pagamento(
+                "999", "approved", lambda dados: self.fail("sem fallback"))
+            escritas_orm.atualizar_status_pagamento(
+                "999", "pending", lambda dados: self.fail("sem fallback"))
+        aprovado = atualizar.call_args_list[0].kwargs
+        pendente = atualizar.call_args_list[1].kwargs
+        self.assertIn("data_pagamento", aprovado)
+        self.assertNotIn("data_pagamento", pendente)
+
+    def test_plano_cria_com_slug_unico_e_valor_decimal(self):
+        from decimal import Decimal
+
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.exists.side_effect = [
+            True, False]
+        manager.using.return_value.create.return_value = SimpleNamespace(
+            id=3)
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.PlanoEspelho,
+                             "objects", manager):
+            resultado = escritas_orm.salvar_plano(
+                {"nome": "Premium", "valor_mensal": 350.0,
+                 "matricula": 50.0},
+                None, lambda dados: self.fail("sem fallback"))
+        self.assertEqual(resultado, 3)
+        campos = manager.using.return_value.create.call_args.kwargs
+        self.assertEqual(campos["slug"], "premium-2")
+        self.assertEqual(campos["duracao_meses"], 1)
+        self.assertEqual(campos["valor_mensal"], Decimal("350.0"))
+
+    def test_notificacoes_bulk_e_marcar_lidas_so_do_destinatario(self):
+        manager = MagicMock()
+        linhas = [{
+            "destinatario_papel": "admin", "destinatario_codigo": None,
+            "tipo": "pagamento_aprovado", "titulo": "Pagamento",
+            "mensagem": "Mensalidade aprovada.",
+        }]
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.NotificacaoEspelho,
+                             "objects", manager):
+            total = escritas_orm.gravar_notificacoes(
+                linhas, lambda dados: self.fail("sem fallback"))
+            escritas_orm.marcar_notificacoes_lidas(
+                "instrutor", 2, [10, 11],
+                lambda: self.fail("sem fallback"))
+        self.assertEqual(total, 1)
+        criadas = manager.using.return_value.bulk_create.call_args.args[0]
+        self.assertEqual(criadas[0].destinatario_papel, "admin")
+        self.assertIsNone(criadas[0].destinatario_codigo)
+        self.assertIsNotNone(criadas[0].criado_em)
+        filtro = manager.using.return_value.filter.call_args_list[-1]
+        self.assertEqual(
+            filtro.kwargs,
+            {"destinatario_papel": "instrutor", "lida": False})
+
+    def test_auth_cria_sem_coluna_extra_e_senha_atualiza(self):
+        manager = MagicMock()
+        manager.using.return_value.create.return_value = SimpleNamespace(
+            id=4)
+        modelo = MagicMock()
+        modelo.objects = manager
+        dados = {
+            "username": "maria", "email": "maria@example.com",
+            "password": "hash", "is_superuser": False,
+            "is_staff": False, "is_active": True,
+            "first_name": "", "last_name": "",
+            "date_joined": "2026-12-22T19:00:00",
+        }
+        with self._orm_ligado(), \
+                patch.object(escritas_orm, "get_user_model",
+                             return_value=modelo):
+            resultado = escritas_orm.criar_usuario(
+                dados, lambda dados_supabase: self.fail("sem fallback"))
+            escritas_orm.atualizar_senha_usuario(
+                4, "hash-forte", lambda: self.fail("sem fallback"))
+        self.assertEqual(resultado, 4)
+        campos = manager.using.return_value.create.call_args.kwargs
+        self.assertNotIn("possui_pagamento", campos)
+        self.assertIsNotNone(campos["date_joined"].tzinfo)
+        manager.using.return_value.filter.assert_called_with(id=4)
+
+    def test_cancelar_pix_proprio_atualiza_status_pela_camada_orm(self):
+        sdk = MagicMock()
+        sdk.payment.return_value.update.return_value = {
+            "response": {"status": "cancelled"}}
+        with patch.object(views, "sdk", sdk), \
+                patch.object(
+                    views.escritas_orm, "atualizar_status_pagamento"
+                ) as atualizar:
+            ok, status = views._cancelar_pix_local(
+                {"mp_payment_id": "999", "aluno": 5})
+        self.assertTrue(ok)
+        self.assertEqual(status, "cancelled")
+        self.assertEqual(atualizar.call_args.args[:2], ("999", "cancelled"))
