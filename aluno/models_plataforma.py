@@ -1,0 +1,378 @@
+"""Models novos da plataforma multi-tenant (Fase 1).
+
+Sao as primeiras tabelas ``managed=True`` do produto: academia,
+configuracao/politicas, modulos (feature flags), convite de primeiro
+acesso e trilha de auditoria. Elas nascem na migration ``0002``,
+roteadas para o alias ``erp`` por ``erpway/database_router.py`` --
+nunca no SQLite local.
+
+Nenhuma tela usa estes models ainda e nenhuma migration foi
+aplicada no banco real neste pacote. O desenho segue
+``docs/fase1/fundacao-multi-tenant.md`` e as constantes de
+``aluno/plataforma.py`` continuam sendo a fonte dos padroes: um
+sistema so, variacao por configuracao/flag, cadastro por convite,
+dono da plataforma cadastra a academia e ativa os modulos, e o
+responsavel pelo contrato entra pelo convite e administra a
+propria academia. Cobranca da assinatura do sistema nao entra aqui.
+"""
+
+import hashlib
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from . import plataforma
+
+
+class DaAcademiaQuerySet(models.QuerySet):
+    """Consulta ja filtrada pela academia: isolamento na origem."""
+
+    def da_academia(self, academia_id):
+        if academia_id is None:
+            return self.none()
+        return self.filter(academia_id=academia_id)
+
+
+class Academia(models.Model):
+    """Uma academia cliente da plataforma (tenant)."""
+
+    class Status(models.TextChoices):
+        TRIAL = "trial", "Trial"
+        ATIVA = "ativa", "Ativa"
+        SUSPENSA = "suspensa", "Suspensa"
+        CANCELADA = "cancelada", "Cancelada"
+
+    nome = models.CharField(max_length=160)
+    slug = models.SlugField(max_length=80, unique=True)
+    documento = models.CharField(max_length=20, blank=True)
+    email_responsavel = models.EmailField()
+    telefone = models.CharField(max_length=30, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.TRIAL)
+    # Nome do plano do SaaS contratado; preco/cobranca sao etapa
+    # comercial posterior, nao deste pacote.
+    plano_saas = models.CharField(max_length=60, blank=True)
+    criada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="academias_criadas")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "plataforma_academia"
+        ordering = ["nome"]
+
+    def __str__(self):
+        return self.nome
+
+    def save(self, *args, **kwargs):
+        self.email_responsavel = self.email_responsavel.strip().lower()
+        super().save(*args, **kwargs)
+
+    @property
+    def operante(self):
+        return self.status in {self.Status.TRIAL, self.Status.ATIVA}
+
+    def configuracao_efetiva(self):
+        """Politicas da academia sobre os padroes da plataforma."""
+        try:
+            config = self.configuracao
+        except ConfiguracaoAcademia.DoesNotExist:
+            return plataforma.configuracao_academia()
+        return plataforma.configuracao_academia({
+            "vencimento": config.vencimento,
+            "vencimento_dia_fixo": config.vencimento_dia_fixo,
+            "assinaturas": config.assinaturas,
+            "cobranca": config.cobranca,
+            "cadastro": config.cadastro,
+            "matricula_cobrada": config.matricula_cobrada,
+            "tolerancia_atraso_dias": config.tolerancia_atraso_dias,
+            "bloqueio_acesso_dias": config.bloqueio_acesso_dias,
+        })
+
+    def modulos_efetivos(self):
+        """Flags da academia sobre os padroes (so o provado ligado)."""
+        sobreposicoes = {
+            modulo.modulo: modulo.ativo
+            for modulo in self.modulos.all()
+        }
+        return plataforma.modulos_academia(sobreposicoes)
+
+    def modulo_ativo(self, nome):
+        return plataforma.modulo_ativo(self.modulos_efetivos(), nome)
+
+
+class ConfiguracaoAcademia(models.Model):
+    """Politicas de trabalho de uma academia (sem fork de codigo)."""
+
+    class Vencimento(models.TextChoices):
+        ANIVERSARIO = "aniversario_matricula", "Aniversario da matricula"
+        DIA_FIXO = "dia_fixo", "Dia fixo do mes"
+
+    class Assinaturas(models.TextChoices):
+        PRINCIPAL_E_ADICIONAIS = (
+            "principal_e_adicionais", "Principal e adicionais")
+        UNICA = "assinatura_unica", "Assinatura unica"
+
+    class Cobranca(models.TextChoices):
+        CONSOLIDADA = "consolidada", "Consolidada"
+        SEPARADA = "separada", "Separada"
+
+    class Cadastro(models.TextChoices):
+        CONVITE = "convite", "Por convite"
+        ABERTO = "aberto", "Aberto"
+
+    academia = models.OneToOneField(
+        Academia, on_delete=models.CASCADE, related_name="configuracao")
+    vencimento = models.CharField(
+        max_length=30, choices=Vencimento.choices,
+        default=Vencimento.ANIVERSARIO)
+    vencimento_dia_fixo = models.PositiveSmallIntegerField(
+        null=True, blank=True)
+    assinaturas = models.CharField(
+        max_length=30, choices=Assinaturas.choices,
+        default=Assinaturas.PRINCIPAL_E_ADICIONAIS)
+    cobranca = models.CharField(
+        max_length=20, choices=Cobranca.choices,
+        default=Cobranca.CONSOLIDADA)
+    cadastro = models.CharField(
+        max_length=20, choices=Cadastro.choices, default=Cadastro.CONVITE)
+    matricula_cobrada = models.BooleanField(default=False)
+    tolerancia_atraso_dias = models.PositiveSmallIntegerField(default=5)
+    bloqueio_acesso_dias = models.PositiveSmallIntegerField(
+        null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_configuracao_academia"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(vencimento_dia_fixo__isnull=True)
+                    | models.Q(vencimento_dia_fixo__gte=1,
+                               vencimento_dia_fixo__lte=31)
+                ),
+                name="config_dia_fixo_entre_1_e_31",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(vencimento="dia_fixo")
+                    | models.Q(vencimento_dia_fixo__isnull=False)
+                ),
+                name="config_dia_fixo_exige_dia",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Configuracao de {self.academia}"
+
+
+class ModuloAcademia(models.Model):
+    """Feature flag de um modulo/metodo para uma academia.
+
+    Sem linha para o modulo, vale o padrao de
+    ``plataforma.MODULOS_PADRAO``: Pix manual, aulas experimentais,
+    notificacoes e relatorios ligados; os demais metodos de
+    pagamento desligados ate serem validados e ativados pelo dono
+    da plataforma no perfil da academia, sem interromper as outras.
+    """
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE, related_name="modulos")
+    modulo = models.CharField(
+        max_length=40,
+        choices=[(nome, nome) for nome in plataforma.MODULOS_PADRAO])
+    ativo = models.BooleanField(default=False)
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="modulos_atualizados")
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_modulo_academia"
+        ordering = ["academia_id", "modulo"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "modulo"],
+                name="modulo_unico_por_academia"),
+        ]
+
+    def __str__(self):
+        estado = "ativo" if self.ativo else "desligado"
+        return f"{self.modulo} ({estado}) em {self.academia}"
+
+
+def _hash_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class ConviteAcademia(models.Model):
+    """Convite de primeiro acesso a uma academia.
+
+    O token cru so existe no link enviado por e-mail; no banco fica
+    apenas o hash. Convite tem prazo, papel definido e uso unico:
+    aceitar consome o convite. E o caminho do responsavel pelo
+    contrato (papel owner/admin) e, depois, de instrutor/aluno --
+    substituindo o cadastro publico que hoje cria conta orfa.
+    """
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        ACEITO = "aceito", "Aceito"
+        REVOGADO = "revogado", "Revogado"
+        EXPIRADO = "expirado", "Expirado"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE, related_name="convites")
+    email = models.EmailField()
+    papel = models.CharField(
+        max_length=20,
+        choices=[(papel, papel) for papel in plataforma.PAPEIS],
+        default="admin")
+    token_hash = models.CharField(max_length=64, unique=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDENTE)
+    expira_em = models.DateTimeField()
+    aceito_em = models.DateTimeField(null=True, blank=True)
+    aceito_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="convites_aceitos")
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="convites_criados")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_convite_academia"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "email"],
+                         name="convite_academia_email_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "email", "papel"],
+                condition=models.Q(status="pendente"),
+                name="convite_pendente_unico"),
+        ]
+
+    def __str__(self):
+        return f"Convite {self.papel} para {self.email} ({self.status})"
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def emitir(cls, academia, email, papel="admin", dias_validade=7,
+               criado_por=None):
+        """Cria o convite e devolve ``(convite, token_cru)``.
+
+        O token cru vai somente no link do e-mail; nunca e gravado.
+        """
+        token = secrets.token_urlsafe(32)
+        convite = cls.objects.create(
+            academia=academia,
+            email=email,
+            papel=papel,
+            token_hash=_hash_token(token),
+            expira_em=timezone.now() + timedelta(days=dias_validade),
+            criado_por=criado_por,
+        )
+        return convite, token
+
+    @classmethod
+    def por_token(cls, token):
+        if not token:
+            return None
+        return cls.objects.filter(token_hash=_hash_token(token)).first()
+
+    def esta_valido(self, agora=None):
+        agora = agora or timezone.now()
+        return self.status == self.Status.PENDENTE and self.expira_em > agora
+
+    def aceitar(self, usuario, agora=None):
+        agora = agora or timezone.now()
+        if not self.esta_valido(agora):
+            raise ValueError("convite invalido, expirado ou ja utilizado")
+        self.status = self.Status.ACEITO
+        self.aceito_em = agora
+        self.aceito_por = usuario
+        self.save(update_fields=["status", "aceito_em", "aceito_por"])
+        return self
+
+    def revogar(self):
+        if self.status == self.Status.PENDENTE:
+            self.status = self.Status.REVOGADO
+            self.save(update_fields=["status"])
+        return self
+
+
+class AuditoriaPlataforma(models.Model):
+    """Trilha de auditoria: quem fez o que, onde e quando.
+
+    Inclui as acoes do dono da plataforma sobre uma academia
+    (cadastro, ativacao de modulo, convite, suspensao) e o suporte
+    como excecao auditada -- nunca impersonacao silenciosa. Registro
+    de auditoria nao se edita nem se apaga pela aplicacao.
+    """
+
+    academia = models.ForeignKey(
+        Academia, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="auditoria")
+    ator = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="acoes_auditadas")
+    ator_rotulo = models.CharField(max_length=160, blank=True)
+    acao = models.CharField(max_length=80)
+    entidade = models.CharField(max_length=80, blank=True)
+    entidade_id = models.CharField(max_length=80, blank=True)
+    detalhes = models.JSONField(default=dict, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_auditoria"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "-criado_em"],
+                         name="auditoria_academia_data_idx"),
+            models.Index(fields=["acao", "-criado_em"],
+                         name="auditoria_acao_data_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.acao} em {self.criado_em:%d/%m/%Y %H:%M}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("registro de auditoria nao pode ser alterado")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("registro de auditoria nao pode ser apagado")
+
+    @classmethod
+    def registrar(cls, acao, academia=None, ator=None, entidade="",
+                  entidade_id="", detalhes=None, ip=None):
+        return cls.objects.create(
+            academia=academia,
+            ator=ator,
+            ator_rotulo=getattr(ator, "username", "") or "",
+            acao=acao,
+            entidade=entidade,
+            entidade_id=str(entidade_id or ""),
+            detalhes=detalhes or {},
+            ip=ip,
+        )

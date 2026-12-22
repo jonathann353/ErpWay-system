@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
 from aluno import escritas_orm, leituras_orm, plataforma, views
@@ -1291,3 +1291,215 @@ class MigrationsBaselineTests(SimpleTestCase):
         self.assertFalse(ProdutoAdmin._meta.managed)
         self.assertEqual(ProdutoAdmin._meta.db_table,
                          "aluno_produtoadmin")
+
+
+class PlataformaRouterTests(SimpleTestCase):
+    """Router: plataforma no alias erp, nunca tabela nova no SQLite."""
+
+    databases = {"default"}
+
+    def _router(self):
+        from erpway.database_router import PlataformaRouter
+
+        return PlataformaRouter()
+
+    def test_leitura_escrita_e_migrate_so_no_alias_erp(self):
+        from aluno.models_plataforma import Academia, ConviteAcademia
+
+        router = self._router()
+        bancos = {
+            "default": {"ENGINE": "django.db.backends.sqlite3"},
+            "erp": {"ENGINE": "django.db.backends.postgresql"},
+        }
+        with override_settings(DATABASES=bancos):
+            self.assertEqual(router.db_for_read(Academia), "erp")
+            self.assertEqual(router.db_for_write(ConviteAcademia), "erp")
+        self.assertFalse(router.allow_migrate(
+            "default", "aluno", "academia"))
+        self.assertTrue(router.allow_migrate("erp", "aluno", "academia"))
+        self.assertTrue(router.allow_migrate(
+            "erp", "aluno", "auditoria" + "plataforma"))
+
+    def test_sem_alias_erp_nao_inventa_destino_nem_libera_sqlite(self):
+        from aluno.models_plataforma import Academia
+
+        router = self._router()
+        with override_settings(DATABASES={
+                "default": {"ENGINE": "django.db.backends.sqlite3"}}):
+            self.assertIsNone(router.db_for_read(Academia))
+            self.assertIsNone(router.db_for_write(Academia))
+        self.assertFalse(router.allow_migrate(
+            "default", "aluno", "conviteacademia"))
+
+    def test_demais_apps_e_espelhos_nao_sao_bloqueados(self):
+        from aluno.models_espelho import AlunoEspelho
+        from django.contrib.auth.models import User
+
+        router = self._router()
+        # auth/django precisam poder registrar o fake-initial no erp;
+        # espelho segue explicito nas camadas, sem o router decidir.
+        self.assertIsNone(router.allow_migrate("erp", "auth", "user"))
+        self.assertIsNone(router.allow_migrate("default", "auth", "user"))
+        self.assertIsNone(router.db_for_read(AlunoEspelho))
+        self.assertIsNone(router.db_for_read(User))
+
+    def test_migration_0002_so_cria_tabelas_novas_da_plataforma(self):
+        import importlib
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        migration = importlib.import_module(
+            "aluno.migrations.0002_plataforma_router_models").Migration
+        nomes = {operacao.name for operacao in migration.operations}
+        self.assertEqual(nomes, {
+            "Academia", "AuditoriaPlataforma", "ConfiguracaoAcademia",
+            "ConviteAcademia", "ModuloAcademia",
+        })
+        for operacao in migration.operations:
+            self.assertEqual(operacao.__class__.__name__, "CreateModel")
+            self.assertTrue(operacao.options.get("managed", True))
+
+        saida = StringIO()
+        call_command("sqlmigrate", "aluno", "0002", stdout=saida)
+        sql = saida.getvalue().upper()
+        for tabela in ("PLATAFORMA_ACADEMIA",
+                       "PLATAFORMA_CONFIGURACAO_ACADEMIA",
+                       "PLATAFORMA_MODULO_ACADEMIA",
+                       "PLATAFORMA_CONVITE_ACADEMIA",
+                       "PLATAFORMA_AUDITORIA"):
+            self.assertIn(f'CREATE TABLE "{tabela}"', sql)
+        for proibido in ("ALTER TABLE", "DROP TABLE", "ADD COLUMN"):
+            self.assertNotIn(proibido, sql)
+
+class PlataformaModelsTests(TestCase):
+    """Models da plataforma no SQLite efemero dos testes."""
+
+    databases = {"default"}
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from aluno.models_plataforma import Academia
+
+        self.dono = User.objects.create_user("dono-plataforma")
+        self.academia_a = Academia.objects.create(
+            nome="Academia A", slug="academia-a",
+            email_responsavel="Responsavel@A.com", criada_por=self.dono)
+        self.academia_b = Academia.objects.create(
+            nome="Academia B", slug="academia-b",
+            email_responsavel="responsavel@b.com", criada_por=self.dono)
+
+    def test_academia_nasce_trial_com_padroes_da_plataforma(self):
+        self.assertEqual(self.academia_a.status, "trial")
+        self.assertTrue(self.academia_a.operante)
+        self.assertEqual(self.academia_a.email_responsavel,
+                         "responsavel@a.com")
+        config = self.academia_a.configuracao_efetiva()
+        self.assertEqual(config["vencimento"], "aniversario_matricula")
+        self.assertEqual(config["cadastro"], "convite")
+        self.assertTrue(self.academia_a.modulo_ativo("pix_manual"))
+        self.assertFalse(self.academia_a.modulo_ativo("pix_automatico"))
+        self.assertFalse(self.academia_a.modulo_ativo("cartao_recorrente"))
+
+    def test_configuracao_e_flag_valem_so_para_a_propria_academia(self):
+        from aluno.models_plataforma import (
+            ConfiguracaoAcademia, ModuloAcademia)
+
+        ConfiguracaoAcademia.objects.create(
+            academia=self.academia_a, vencimento="dia_fixo",
+            vencimento_dia_fixo=10, tolerancia_atraso_dias=3)
+        ModuloAcademia.objects.create(
+            academia=self.academia_a, modulo="cartao_recorrente",
+            ativo=True, atualizado_por=self.dono)
+
+        self.assertEqual(
+            self.academia_a.configuracao_efetiva()["vencimento"],
+            "dia_fixo")
+        self.assertTrue(self.academia_a.modulo_ativo("cartao_recorrente"))
+        # A outra academia nao herda nada: isolamento por academia_id.
+        self.assertEqual(
+            self.academia_b.configuracao_efetiva()["vencimento"],
+            "aniversario_matricula")
+        self.assertFalse(self.academia_b.modulo_ativo("cartao_recorrente"))
+        self.assertEqual(
+            list(ModuloAcademia.objects.da_academia(
+                self.academia_b.id)), [])
+        self.assertEqual(
+            ModuloAcademia.objects.da_academia(
+                self.academia_a.id).count(), 1)
+        self.assertEqual(
+            list(ModuloAcademia.objects.da_academia(None)), [])
+
+    def test_configuracao_dia_fixo_sem_dia_e_recusada_pelo_banco(self):
+        from django.db import IntegrityError, transaction
+
+        from aluno.models_plataforma import ConfiguracaoAcademia
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ConfiguracaoAcademia.objects.create(
+                    academia=self.academia_a, vencimento="dia_fixo")
+
+    def test_convite_guarda_so_hash_e_aceite_e_uso_unico(self):
+        from aluno.models_plataforma import ConviteAcademia
+
+        convite, token = ConviteAcademia.emitir(
+            self.academia_a, "Novo@A.com", papel="owner",
+            criado_por=self.dono)
+        self.assertNotEqual(convite.token_hash, token)
+        self.assertEqual(len(convite.token_hash), 64)
+        self.assertEqual(convite.email, "novo@a.com")
+        self.assertIsNone(ConviteAcademia.por_token("token-errado"))
+        achado = ConviteAcademia.por_token(token)
+        self.assertEqual(achado.id, convite.id)
+        self.assertTrue(achado.esta_valido())
+
+        achado.aceitar(self.dono)
+        self.assertEqual(achado.status, "aceito")
+        self.assertFalse(achado.esta_valido())
+        with self.assertRaises(ValueError):
+            achado.aceitar(self.dono)
+
+    def test_convite_pendente_duplicado_e_expirado(self):
+        from datetime import timedelta
+
+        from django.db import IntegrityError, transaction
+        from django.utils import timezone
+
+        from aluno.models_plataforma import ConviteAcademia
+
+        convite, _token = ConviteAcademia.emitir(
+            self.academia_a, "dup@a.com", papel="admin")
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                ConviteAcademia.emitir(
+                    self.academia_a, "dup@a.com", papel="admin")
+        # Mesmo e-mail em outra academia e outro tenant: permitido.
+        outro, _ = ConviteAcademia.emitir(
+            self.academia_b, "dup@a.com", papel="admin")
+        self.assertNotEqual(outro.academia_id, convite.academia_id)
+
+        convite.expira_em = timezone.now() - timedelta(minutes=1)
+        self.assertFalse(convite.esta_valido())
+
+    def test_auditoria_registra_e_nao_pode_ser_alterada(self):
+        from aluno.models_plataforma import AuditoriaPlataforma
+
+        registro = AuditoriaPlataforma.registrar(
+            "academia.modulo_ativado", academia=self.academia_a,
+            ator=self.dono, entidade="modulo",
+            entidade_id="cartao_recorrente",
+            detalhes={"ativo": True})
+        self.assertEqual(registro.ator_rotulo, "dono-plataforma")
+        self.assertEqual(
+            AuditoriaPlataforma.objects.da_academia(
+                self.academia_a.id).count(), 1)
+        self.assertEqual(
+            AuditoriaPlataforma.objects.da_academia(
+                self.academia_b.id).count(), 0)
+        registro.acao = "outra"
+        with self.assertRaises(ValueError):
+            registro.save()
+        with self.assertRaises(ValueError):
+            registro.delete()

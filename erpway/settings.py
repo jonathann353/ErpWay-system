@@ -103,6 +103,11 @@ ERP_ORM_CONFIGURADO = _configuracao_banco_erp is not None
 if ERP_ORM_CONFIGURADO:
     DATABASES['erp'] = _configuracao_banco_erp
 
+# Tabelas novas da plataforma (academia, configuracao, flags,
+# convite, auditoria) vivem no alias erp e nunca nascem no SQLite
+# local; o restante segue como esta (docs/fase1/plataforma-router-models.md).
+DATABASE_ROUTERS = ['erpway.database_router.PlataformaRouter']
+
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 

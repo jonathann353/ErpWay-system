@@ -28,3 +28,9 @@ SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 # variaveis ERP_DB_* preenchidas.
 DATABASES.pop("erp", None)
 ERP_ORM_CONFIGURADO = False
+
+# Sem o alias erp, o router bloquearia a criacao das tabelas da
+# plataforma ate no banco de teste. Nos testes ele sai de cena e as
+# tabelas nascem no SQLite efemero; o comportamento do router e
+# provado por testes unitarios proprios.
+DATABASE_ROUTERS = []

@@ -56,3 +56,14 @@ from .models_espelho import (  # noqa: E402,F401
     PlanoEspelho,
     TreinoEspelho,
 )
+
+# Models novos da plataforma (managed=True, migration 0002 nao
+# aplicada): academia, configuracao, modulos/flags, convite e
+# auditoria, roteados para o alias erp pelo database router.
+from .models_plataforma import (  # noqa: E402,F401
+    Academia,
+    AuditoriaPlataforma,
+    ConfiguracaoAcademia,
+    ConviteAcademia,
+    ModuloAcademia,
+)
