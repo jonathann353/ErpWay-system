@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
+from django.urls import get_resolver, reverse
 
 from aluno import views
 
@@ -123,6 +124,14 @@ class RotasPublicasEPapeisTests(SimpleTestCase):
                 patch.object(views, "_linhas_supabase", return_value={}):
             resposta = self.client.get("/dashboard/")
         self.assertEqual(resposta.status_code, 200)
+
+
+class NomesDeRotasTests(SimpleTestCase):
+    def test_nomes_de_rotas_sao_unicos_e_reversiveis(self):
+        nomes = [padrao.name for padrao in get_resolver().url_patterns[0].url_patterns if padrao.name]
+        self.assertEqual(len(nomes), len(set(nomes)))
+        self.assertEqual(reverse("dashboard_instrutor_sem_codigo"), "/instrutor/dashboard/")
+        self.assertEqual(reverse("dashboard_instrutor", kwargs={"cod_instrutor": 2}), "/dashboard_instrutor/2/")
 
 
 class WebhookTests(SimpleTestCase):
