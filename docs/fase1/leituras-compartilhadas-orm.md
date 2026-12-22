@@ -66,11 +66,8 @@ aposentado junto com a API Flask (Fase 4).
 
 ## O que não mudou
 
-- Escritas compartilhadas continuam onde estavam, sem dual-write:
-  cadastro de aluno, criar treino/exercício, salvar avaliação e
-  marcar exercício concluído seguem na API Flask; edição/exclusão
-  de aluno e instrutor, cadastro de instrutor e sincronização de
-  `treino.conclusao` seguem no Supabase direto, como já estavam.
+- Escritas compartilhadas migraram na etapa seguinte, sem
+  dual-write: ver `escritas-compartilhadas-orm.md`.
 - Papéis sem impersonação: admin gere da área dele, instrutor só
   vê os alunos dele, aluno só vê o dele; pagamento continua
   notificando só o admin; exercício concluído continua definitivo.

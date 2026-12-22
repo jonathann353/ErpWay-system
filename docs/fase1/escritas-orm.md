@@ -3,9 +3,10 @@
 Etapa seguinte às leituras (`docs/fase1/leituras-orm.md`): as
 escritas das tabelas que só o ERP escreve passam pelo ORM no alias
 `erp`, via `aluno/escritas_orm.py`. Sem dual-write: cada escrita vai
-para um caminho só. Tabelas compartilhadas com a API Flask
-(`aluno`, `instrutor`, `treino`, `exercicio`, `avaliacao_fisica`) e
-a própria API Flask ficam intactas para as etapas próprias.
+para um caminho só. As escritas das tabelas compartilhadas com a
+API Flask (`aluno`, `instrutor`, `treino`, `exercicio`,
+`avaliacao_fisica`) migraram depois: ver
+`escritas-compartilhadas-orm.md`.
 
 ## O que migrou
 
@@ -84,15 +85,18 @@ Conferir, sem pagar Pix real:
    cancelar pelo botão e conferir status cancelado no
    faturamento do admin. Não precisa pagar para validar.
 5. Login normal nas três telas; cadastro de usuário de teste só
-   se quiser, lembrando que vínculo aluno/instrutor continua
-   manual nesta etapa.
+   se quiser, lembrando que o vínculo aluno/instrutor só é
+   automático no cadastro pelo admin com conta já existente
+   (ver `escritas-compartilhadas-orm.md`).
 
 Não rodar `makemigrations` nem `migrate`: os models espelho são
 `managed = False` e nenhuma tabela muda nesta etapa.
 
 ## O que ainda não migrou
 
-- Escritas e leituras das tabelas compartilhadas com a API Flask.
+- Escritas e leituras compartilhadas: migraram nas etapas
+  seguintes (`leituras-compartilhadas-orm.md` e
+  `escritas-compartilhadas-orm.md`); a API Flask fica só fallback.
 - Sessão/autenticação do Django (o alias `default` continua
   SQLite local; `auth_user` é lido/escrito pelo alias `erp`).
 - Convite/primeiro acesso, isolamento entre academias e trilha de
