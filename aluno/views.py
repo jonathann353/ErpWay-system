@@ -37,6 +37,8 @@ from django.views.decorators.cache import never_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
+from django.core.cache import cache
+from xml.sax.saxutils import escape as xml_escape
 
 
 sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
@@ -76,6 +78,65 @@ def _paralelo(**tarefas):
 logger = logging.getLogger(__name__)
 
 FUSO_SP = ZoneInfo('America/Sao_Paulo')
+
+# Mensagem unica: nao revelar se o usuario existe, se a senha errou
+# ou se a conta esta desativada.
+LOGIN_ERRO_GENERICO = 'Usuário ou senha inválidos.'
+LOGIN_BLOQUEIO = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'
+
+
+def _login_chave_tentativas(request, username):
+    ip = request.META.get('REMOTE_ADDR') or 'sem-ip'
+    bruto = f"{str(username or '').strip().lower()}|{ip}"
+    return 'login-tentativas:' + hashlib.sha256(bruto.encode()).hexdigest()
+
+
+def _login_bloqueado(request, username):
+    tentativas = cache.get(_login_chave_tentativas(request, username), 0)
+    return tentativas >= max(1, settings.LOGIN_MAX_TENTATIVAS)
+
+
+def _login_registrar_falha(request, username):
+    chave = _login_chave_tentativas(request, username)
+    janela = max(60, settings.LOGIN_JANELA_SEGUNDOS)
+    try:
+        cache.incr(chave)
+    except ValueError:
+        cache.set(chave, 1, timeout=janela)
+
+
+def _login_limpar_falhas(request, username):
+    cache.delete(_login_chave_tentativas(request, username))
+
+
+def _conta_ativa(user):
+    """So um falso explicito desativa; null legado nao tranca a conta."""
+    valor = user.get('is_active')
+    if valor is None:
+        return True
+    if isinstance(valor, str):
+        return valor.strip().lower() not in ('false', 'f', '0', 'nao', 'não')
+    return bool(valor)
+
+
+def _todos_pagamentos_dashboard(tamanho_pagina=1000):
+    """Todos os pagamentos para os KPIs, paginando o PostgREST.
+
+    A tabela de recentes continua mostrando so os 50 primeiros na
+    view; os totais nao podem parar numa janela silenciosa.
+    """
+    linhas = []
+    inicio = 0
+    while True:
+        resp = supabase.table('pagamentos') \
+            .select('aluno, valor, status, criado_em') \
+            .order('criado_em', desc=True) \
+            .range(inicio, inicio + tamanho_pagina - 1).execute()
+        pagina = resp.data or []
+        linhas.extend(pagina)
+        if len(pagina) < tamanho_pagina:
+            return linhas
+        inicio += tamanho_pagina
 
 def _hoje_sp():
     """Hoje no fuso do usuario; o servidor roda em UTC e a noite em
@@ -1395,7 +1456,7 @@ def dashboard(request):
     _buscas = _paralelo(
         alunos=lambda: _api_get('https://api-flask-academia.onrender.com/listar/aluno'),
         instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
-        pagamentos=lambda: supabase.table("pagamentos").select("*").order("criado_em", desc=True).limit(50).execute(),
+        pagamentos=_todos_pagamentos_dashboard,
         avaliacoes=lambda: supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute(),
         agenda=lambda: supabase.table("aulas_experimentais").select("*").order("data_aula", desc=False).limit(20).execute(),
         planos=consultar_planos_supabase,
@@ -1497,8 +1558,9 @@ def dashboard(request):
         resp_pag = _buscas['pagamentos']
         if isinstance(resp_pag, Exception):
             raise resp_pag
-        pagamentos_recentes = resp_pag.data or []
-        for pag in pagamentos_recentes:
+        todos_pagamentos = resp_pag or []
+        pagamentos_recentes = todos_pagamentos[:50]
+        for pag in todos_pagamentos:
             valor_pag = float(pag.get('valor') or 0)
             status_pag = str(pag.get('status') or '').lower()
             if status_pag in ('approved', 'aprovado'):
@@ -1746,8 +1808,12 @@ def logout_view(request):
 
 def login_view(request):
     if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
+        username = (request.POST.get('username') or '').strip()
+        password = request.POST.get('password') or ''
+
+        if _login_bloqueado(request, username):
+            request.session.flush()
+            return render(request, 'accounts/login.html', {'error': LOGIN_BLOQUEIO}, status=429)
 
         try:
             # Buscar usuário no Supabase
@@ -1756,6 +1822,10 @@ def login_view(request):
 
             if user_data:
                 user = user_data[0]
+                if not _conta_ativa(user):
+                    _login_registrar_falha(request, username)
+                    request.session.flush()
+                    return render(request, 'accounts/login.html', {'error': LOGIN_ERRO_GENERICO})
                 stored_password_hash = user['password']
 
                 senha_ok = check_password(password, stored_password_hash)
@@ -1771,6 +1841,7 @@ def login_view(request):
                         ).eq("id", user['id']).execute()
 
                 if senha_ok:
+                    _login_limpar_falhas(request, username)
                     request.session.flush()
                     # Salvar dados na sessão
                     request.session['username'] = user['username']
@@ -1806,11 +1877,13 @@ def login_view(request):
                     return redirect('login')
 
                 else:
+                    _login_registrar_falha(request, username)
                     request.session.flush()
-                    return render(request, 'accounts/login.html', {'error': 'Senha incorreta.'})
+                    return render(request, 'accounts/login.html', {'error': LOGIN_ERRO_GENERICO})
             else:
+                _login_registrar_falha(request, username)
                 request.session.flush()
-                return render(request, 'accounts/login.html', {'error': 'Usuário não encontrado.'})
+                return render(request, 'accounts/login.html', {'error': LOGIN_ERRO_GENERICO})
 
         except Exception as e:
             logger.exception('Erro inesperado no login')
@@ -2321,6 +2394,11 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
     def txt(valor):
         return str(valor) if valor not in (None, "") else "-"
 
+    def esc(valor):
+        # Texto de usuario dentro de Paragraph e markup do ReportLab:
+        # escapar sempre, senao "A & B <i>" derruba a geracao.
+        return xml_escape(txt(valor))
+
     estilos = getSampleStyleSheet()
     titulo = ParagraphStyle('titulo', parent=estilos['Title'], fontSize=18,
                             textColor=colors.HexColor('#111114'), spaceAfter=14)
@@ -2355,9 +2433,9 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
     story = [
         Paragraph("Relatório Completo do Aluno", titulo),
         Paragraph("Dados do Aluno", secao),
-        Paragraph(f"<b>Nome:</b> {nome}", corpo),
-        Paragraph(f"<b>Email:</b> {txt(aluno_data.get('email'))}", corpo),
-        Paragraph(f"<b>Telefone:</b> {txt(aluno_data.get('telefone'))}", corpo),
+        Paragraph(f"<b>Nome:</b> {esc(nome)}", corpo),
+        Paragraph(f"<b>Email:</b> {esc(aluno_data.get('email'))}", corpo),
+        Paragraph(f"<b>Telefone:</b> {esc(aluno_data.get('telefone'))}", corpo),
         Paragraph("Avaliações Físicas", secao),
     ]
     if avaliacoes:
@@ -2377,11 +2455,11 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
     if treinos:
         for treino in treinos:
             story.append(Paragraph(
-                f"{txt(treino.get('tipo_treino'))} - {txt(treino.get('data_inicio'))}",
+                f"{esc(treino.get('tipo_treino'))} - {esc(treino.get('data_inicio'))}",
                 subsecao))
             story.append(Paragraph(
-                f"<b>Objetivo:</b> {txt(treino.get('objetivo'))}<br/>"
-                f"<b>Observações:</b> {txt(treino.get('observacoes'))}", corpo))
+                f"<b>Objetivo:</b> {esc(treino.get('objetivo'))}<br/>"
+                f"<b>Observações:</b> {esc(treino.get('observacoes'))}", corpo))
             story.append(Spacer(1, 6))
             exercicios = treino.get("exercicios") or []
             if exercicios:
@@ -2447,6 +2525,11 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
     def txt(valor):
         return str(valor) if valor not in (None, "") else "-"
 
+    def esc(valor):
+        # Texto de usuario dentro de Paragraph e markup do ReportLab:
+        # escapar sempre, senao "A & B <i>" derruba a geracao.
+        return xml_escape(txt(valor))
+
     estilos = getSampleStyleSheet()
     titulo = ParagraphStyle('titulo_i', parent=estilos['Title'], fontSize=18,
                             textColor=colors.HexColor('#111114'), spaceAfter=14)
@@ -2458,11 +2541,11 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
     story = [
         Paragraph("Relatório do Instrutor", titulo),
         Paragraph("Dados do Instrutor", secao),
-        Paragraph(f"<b>Nome:</b> {txt(instrutor_data.get('nome'))}", corpo),
-        Paragraph(f"<b>Email:</b> {txt(instrutor_data.get('email'))}", corpo),
-        Paragraph(f"<b>Telefone:</b> {txt(instrutor_data.get('telefone'))}", corpo),
-        Paragraph(f"<b>Num. Confef:</b> {txt(instrutor_data.get('num_confef'))}", corpo),
-        Paragraph(f"<b>Função:</b> {txt(instrutor_data.get('funcao'))}", corpo),
+        Paragraph(f"<b>Nome:</b> {esc(instrutor_data.get('nome'))}", corpo),
+        Paragraph(f"<b>Email:</b> {esc(instrutor_data.get('email'))}", corpo),
+        Paragraph(f"<b>Telefone:</b> {esc(instrutor_data.get('telefone'))}", corpo),
+        Paragraph(f"<b>Num. Confef:</b> {esc(instrutor_data.get('num_confef'))}", corpo),
+        Paragraph(f"<b>Função:</b> {esc(instrutor_data.get('funcao'))}", corpo),
         Paragraph("Carga e desempenho", secao),
         Paragraph(f"<b>Alunos vinculados:</b> {len(alunos)} ({ativos} ativo(s))", corpo),
         Paragraph(f"<b>Treinos criados:</b> {total_treinos}", corpo),

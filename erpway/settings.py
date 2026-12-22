@@ -19,7 +19,6 @@ MERCADO_PAGO_WEBHOOK_SECRET = os.environ.get("MERCADO_PAGO_WEBHOOK_SECRET", "")
 MERCADO_PAGO_NOTIFICATION_URL = os.environ.get("MERCADO_PAGO_NOTIFICATION_URL", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
 API_FLASK_KEY = os.environ.get("API_FLASK_KEY", "")
 
 
@@ -137,6 +136,12 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+
+# Trava simples de forca bruta no login (janela em segundos).
+# O cache padrao e por processo; em producao com varios workers,
+# trocar por cache compartilhado (Redis/banco) na Fase 6.
+LOGIN_MAX_TENTATIVAS = int(os.environ.get("DJANGO_LOGIN_MAX_TENTATIVAS", "5"))
+LOGIN_JANELA_SEGUNDOS = int(os.environ.get("DJANGO_LOGIN_JANELA_SEGUNDOS", "900"))
 
 LOGIN_REDIRECT_URL = '/aluno/'
 LOGOUT_URL = 'accounts/login/'

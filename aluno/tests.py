@@ -9,7 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.contrib.auth.hashers import make_password
+from django.core.cache import cache
+from django.test import SimpleTestCase, override_settings
 from django.urls import get_resolver, reverse
 
 from aluno import views
@@ -115,7 +117,7 @@ class RotasPublicasEPapeisTests(SimpleTestCase):
         buscas = {
             "alunos": resposta_api,
             "instrutores": resposta_api,
-            "pagamentos": SimpleNamespace(data=[]),
+            "pagamentos": [],
             "avaliacoes": SimpleNamespace(data=[]),
             "agenda": SimpleNamespace(data=[]),
             "planos": [],
@@ -226,3 +228,102 @@ class StatusTests(SimpleTestCase):
         self.assertEqual(views.status_texto(None), "Sem status")
         self.assertIs(views.status_bool("False"), False)
         self.assertIs(views.status_bool(True), True)
+
+
+class LoginSegurancaTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def _login(self, usuario, username="maria", senha="errada"):
+        supabase = FakeSupabase({"auth_user": [usuario] if usuario else []})
+        with patch.object(views, "supabase", supabase):
+            return self.client.post("/", {"username": username, "password": senha})
+
+    def test_usuario_inexistente_e_senha_errada_mesma_mensagem(self):
+        r1 = self._login(None)
+        cache.clear()
+        r2 = self._login({"id": 1, "username": "maria",
+                          "password": make_password("certa"), "is_active": True})
+        self.assertContains(r1, views.LOGIN_ERRO_GENERICO)
+        self.assertContains(r2, views.LOGIN_ERRO_GENERICO)
+
+    def test_conta_desativada_nao_entra_mesmo_com_senha_certa(self):
+        resposta = self._login(
+            {"id": 1, "username": "maria", "is_superuser": True,
+             "password": make_password("certa"), "is_active": False},
+            senha="certa")
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, views.LOGIN_ERRO_GENERICO)
+        self.assertNotIn("papel", self.client.session)
+
+    @override_settings(LOGIN_MAX_TENTATIVAS=3, LOGIN_JANELA_SEGUNDOS=900)
+    def test_forca_bruta_bloqueia_apos_limite(self):
+        for _ in range(3):
+            self.assertEqual(self._login(None).status_code, 200)
+        resposta = self._login(None)
+        self.assertEqual(resposta.status_code, 429)
+        self.assertContains(resposta, views.LOGIN_BLOQUEIO, status_code=429)
+
+
+class PdfEscapeTests(SimpleTestCase):
+    def test_pdf_aluno_com_markup_no_nome_e_observacao(self):
+        pdf = views._pdf_relatorio_aluno(
+            {"nome": "A & B <i>Teste</i>", "sobrenome": "<b>X</b>",
+             "email": "a&b@example.com", "telefone": "<script>"},
+            [{"tipo_treino": "Peito <b>", "data_inicio": "2026-12-22",
+              "objetivo": "Forca & massa", "observacoes": "<i>obs</i>",
+              "exercicios": [{"exercicio": "Supino & Cia", "serie": 3,
+                              "repeticao": 10, "intervalo": "60s"}]}],
+            [{"data_avaliacao": "2026-12-22", "peso": 80, "altura": 1.8,
+              "imc": 24.7, "observacoes": "A & B <i>"}],
+            None)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_pdf_instrutor_com_markup(self):
+        pdf = views._pdf_relatorio_instrutor(
+            {"nome": "Joao & <i>Maria</i>", "email": "a&b@example.com",
+             "telefone": "123", "num_confef": "1<2", "funcao": "Danca & Luta"},
+            [{"nome": "A & B", "sobrenome": "<i>X</i>",
+              "email": "x@example.com", "telefone": "9", "status": True}],
+            2, 1)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+
+class FaturamentoTests(SimpleTestCase):
+    def test_kpi_soma_todos_e_lista_mostra_so_recentes(self):
+        sessao(self.client, "admin")
+        pagamentos = [{"aluno": 1, "valor": 10, "status": "approved",
+                       "criado_em": "2026-12-22"} for _ in range(60)]
+        resposta_api = SimpleNamespace(status_code=200, json=lambda: {"dados": []})
+        buscas = {"alunos": resposta_api, "instrutores": resposta_api,
+                  "pagamentos": pagamentos,
+                  "avaliacoes": SimpleNamespace(data=[]),
+                  "agenda": SimpleNamespace(data=[]), "planos": []}
+        with patch.object(views, "_paralelo", return_value=buscas), \
+                patch.object(views, "_linhas_supabase", return_value={}):
+            resposta = self.client.get("/dashboard/")
+        self.assertEqual(resposta.context["faturamento_aprovado"], 600)
+        self.assertEqual(resposta.context["qtd_aprovados"], 60)
+        self.assertEqual(len(resposta.context["pagamentos_recentes"]), 50)
+
+    def test_paginacao_busca_alem_da_primeira_pagina(self):
+        linhas = [{"valor": 1, "status": "approved"} for _ in range(5)]
+
+        class Query:
+            def select(self, *a): return self
+            def order(self, *a, **k): return self
+            def range(self, inicio, fim):
+                self.fatia = linhas[inicio:fim + 1]
+                return self
+            def execute(self):
+                return SimpleNamespace(data=self.fatia)
+
+        fake = SimpleNamespace(table=lambda nome: Query())
+        with patch.object(views, "supabase", fake):
+            self.assertEqual(len(views._todos_pagamentos_dashboard(2)), 5)
+
+
+class AdminDjangoTests(SimpleTestCase):
+    def test_rota_admin_do_django_nao_existe(self):
+        sessao(self.client, "admin")
+        self.assertEqual(self.client.get("/admin/").status_code, 404)
