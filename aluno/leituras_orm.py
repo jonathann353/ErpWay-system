@@ -4,8 +4,8 @@ As tabelas ERP-only (``planos``, ``pagamentos``, ``notificacoes``,
 ``aulas_experimentais`` e ``auth_user``) migraram primeiro. Esta
 etapa adiciona as leituras compartilhadas ``aluno``, ``instrutor``,
 ``treino``, ``exercicio`` e ``avaliacao_fisica``, antes feitas pela
-API Flask ou direto no Supabase. As escritas compartilhadas continuam
-na API Flask; nao ha dual-write.
+API Flask ou direto no Supabase. As escritas compartilhadas tambem
+ja passam pelo ORM (``aluno/escritas_orm.py``); nao ha dual-write.
 
 Contrato de retorno: listas/dicts no mesmo formato que o PostgREST
 entregava as views (FK ``aluno_id`` volta como ``aluno``, ``Decimal``

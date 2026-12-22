@@ -427,15 +427,16 @@ class ColdStartApiTests(SimpleTestCase):
         self.assertEqual(resposta.status_code, 200)
 
     def test_escrita_nao_usa_retry_de_leitura(self):
-        # Cadastro de aluno e POST direto na sessao api, sem passar
-        # pelo _api_get: timeout em escrita nao pode repetir sozinho.
+        # Sem ORM, cadastro de aluno cai para o POST direto na sessao
+        # api, sem passar pelo _api_get: timeout em escrita nao pode
+        # repetir sozinho.
         sessao(self.client, "admin")
         with patch.object(views.api, "post",
                           side_effect=views.requests.exceptions.ReadTimeout()) as post_mock, \
                 patch.object(views, "_api_get") as get_mock:
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Teste", "email": "teste@exemplo.com",
-                "cod_instrutor": "1",
+                "Cod_instrutor": "1",
             })
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(post_mock.call_count, 1)
@@ -938,3 +939,291 @@ class EscritasOrmTests(SimpleTestCase):
         self.assertTrue(ok)
         self.assertEqual(status, "cancelled")
         self.assertEqual(atualizar.call_args.args[:2], ("999", "cancelled"))
+
+
+
+class EscritasCompartilhadasOrmTests(SimpleTestCase):
+    """Fase 1: aluno/instrutor/treino/exercicio/avaliacao pelo ORM."""
+
+    def _orm_ligado(self):
+        return patch.multiple(
+            escritas_orm,
+            orm_configurado=lambda: True,
+            _conexao_disponivel=lambda: True,
+        )
+
+    def test_criar_aluno_orm_status_texto_e_vincula_conta_unica(self):
+        alunos = MagicMock()
+        alunos.using.return_value.filter.return_value.exists.return_value = False
+        alunos.using.return_value.create.return_value = SimpleNamespace(
+            cod_aluno=5)
+        instrutores = MagicMock()
+        instrutores.using.return_value.filter.return_value.exists.return_value = False
+        auth = MagicMock()
+        auth.using.return_value.filter.return_value.values.return_value = [
+            {"id": 9}]
+        modelo_auth = MagicMock()
+        modelo_auth.objects = auth
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.AlunoEspelho, "objects", alunos), \
+                patch.object(escritas_orm.InstrutorEspelho, "objects",
+                             instrutores), \
+                patch.object(escritas_orm, "get_user_model",
+                             return_value=modelo_auth):
+            resultado = escritas_orm.criar_aluno({
+                "nome": "Aluno", "documento": "123", "email": "a@x.com",
+                "Cod_instrutor": "2", "Cod_plano": "1", "status": True,
+            }, lambda dados: self.fail("sem fallback"))
+        self.assertEqual(resultado, 5)
+        campos = alunos.using.return_value.create.call_args.kwargs
+        self.assertEqual(campos["cod_instrutor_id"], 2)
+        self.assertEqual(campos["cod_plano_id"], 1)
+        # Coluna varchar no DDL: formato unico 'true'/'false'.
+        self.assertEqual(campos["status"], "true")
+        self.assertEqual(campos["id_auth"], 9)
+        filtro_auth = auth.using.return_value.filter.call_args.kwargs
+        self.assertEqual(filtro_auth["email__iexact"], "a@x.com")
+        self.assertFalse(filtro_auth["is_staff"])
+        self.assertFalse(filtro_auth["is_superuser"])
+
+    def test_sem_orm_criar_aluno_fallback_normalizado_sem_inventar_login(self):
+        recebidos = []
+        escritas_orm.criar_aluno({
+            "nome": "Aluno", "documento": "", "email": "a@x.com",
+            "Cod_instrutor": "2", "status": False,
+        }, lambda dados: recebidos.append(dados))
+        self.assertEqual(recebidos[0]["status"], "false")
+        self.assertIsNone(recebidos[0]["documento"])
+        self.assertNotIn("ID_auth", recebidos[0])
+
+    def test_vinculo_id_auth_recusa_email_duplicado_ou_ja_vinculado(self):
+        auth = MagicMock()
+        modelo_auth = MagicMock()
+        modelo_auth.objects = auth
+        alunos = MagicMock()
+        instrutores = MagicMock()
+        with patch.object(escritas_orm, "get_user_model",
+                          return_value=modelo_auth), \
+                patch.object(escritas_orm.AlunoEspelho, "objects", alunos), \
+                patch.object(escritas_orm.InstrutorEspelho, "objects",
+                             instrutores):
+            auth.using.return_value.filter.return_value.values.return_value = [
+                {"id": 9}, {"id": 10}]
+            self.assertIsNone(
+                escritas_orm._id_auth_unico_por_email("a@x.com"))
+            auth.using.return_value.filter.return_value.values.return_value = [
+                {"id": 9}]
+            alunos.using.return_value.filter.return_value.exists.return_value = True
+            self.assertIsNone(
+                escritas_orm._id_auth_unico_por_email("a@x.com"))
+
+    def test_criar_instrutor_campo_opcional_vazio_nao_vira_none(self):
+        manager = MagicMock()
+        manager.using.return_value.create.return_value = SimpleNamespace(
+            cod_instrutor=2)
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.InstrutorEspelho, "objects",
+                             manager):
+            resultado = escritas_orm.criar_instrutor({
+                "nome": "Instrutor", "num_confef": None,
+                "telefone": "", "funcao": "Musculação", "email": None,
+            }, lambda dados: self.fail("sem fallback"))
+        self.assertEqual(resultado, 2)
+        campos = manager.using.return_value.create.call_args.kwargs
+        # NOT NULL no DDL, opcional no formulario: texto vazio.
+        self.assertEqual(campos["num_confef"], "")
+        self.assertEqual(campos["telefone"], "")
+        self.assertIsNone(campos["id_auth_id"])
+
+    def test_edicao_vazia_nao_apaga_e_mapeia_fks_e_status(self):
+        alunos = MagicMock()
+        instrutores = MagicMock()
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.AlunoEspelho, "objects", alunos), \
+                patch.object(escritas_orm.InstrutorEspelho, "objects",
+                             instrutores):
+            escritas_orm.atualizar_aluno(5, {
+                "nome": "Aluno", "email": "", "telefone": None,
+                "Cod_instrutor": "3", "status": False,
+            }, lambda dados: self.fail("sem fallback"))
+            escritas_orm.atualizar_instrutor(2, {
+                "nome": "Instrutor", "email": "", "status": False,
+            }, lambda dados: self.fail("sem fallback"))
+        campos_aluno = (
+            alunos.using.return_value.filter.return_value.update
+            .call_args.kwargs)
+        self.assertEqual(campos_aluno, {
+            "nome": "Aluno", "cod_instrutor_id": 3, "status": "false"})
+        campos_instrutor = (
+            instrutores.using.return_value.filter.return_value.update
+            .call_args.kwargs)
+        self.assertEqual(
+            campos_instrutor, {"nome": "Instrutor", "status": False})
+
+    def test_edicao_idempotente_que_falha_cai_para_caminho_anterior(self):
+        manager = MagicMock()
+        manager.using.return_value.filter.return_value.update.side_effect = (
+            RuntimeError("banco fora"))
+        recebidos = []
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.AlunoEspelho, "objects", manager), \
+                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+            escritas_orm.atualizar_aluno(
+                5, {"nome": "Aluno", "status": True},
+                lambda dados: recebidos.append(dados))
+        self.assertEqual(recebidos[0]["status"], "true")
+
+    def test_excluir_com_vinculo_inativa_sem_apagar_historico(self):
+        from django.db import IntegrityError
+
+        manager = MagicMock()
+        filtro = manager.using.return_value.filter.return_value
+        filtro.delete.side_effect = IntegrityError("fk")
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.AlunoEspelho, "objects", manager):
+            modo = escritas_orm.excluir_ou_inativar(
+                "aluno", 5, lambda: self.fail("sem fallback"))
+        self.assertEqual(modo, "inativado")
+        filtro.update.assert_called_once_with(status="false")
+
+    def test_criar_treino_pk_da_sequence_e_falha_ambigua_nao_repete(self):
+        manager = MagicMock()
+        manager.using.return_value.create.return_value = SimpleNamespace(
+            cod_treino=77)
+        dados = {
+            "cod_treino": 123, "tipo_treino": "Peito", "cod_aluno": 5,
+            "cod_instrutor": 2, "data_inicio": "2026-12-22",
+            "dia_semana": "terca",
+        }
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.TreinoEspelho, "objects", manager):
+            self.assertEqual(
+                escritas_orm.criar_treino(
+                    dados, lambda d: self.fail("sem fallback")), 77)
+        campos = manager.using.return_value.create.call_args.kwargs
+        self.assertNotIn("cod_treino", campos)
+        self.assertFalse(campos["conclusao"])
+        self.assertIsNotNone(campos["criado_em"].tzinfo)
+
+        manager.using.return_value.create.side_effect = RuntimeError(
+            "falha ambigua")
+        fallback = MagicMock()
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.TreinoEspelho, "objects", manager), \
+                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+            with self.assertRaises(RuntimeError):
+                escritas_orm.criar_treino(dados, fallback)
+        fallback.assert_not_called()
+
+    def test_exercicios_em_lote_e_avaliacao_decimal_meta_vazia(self):
+        from decimal import Decimal
+
+        exercicios = MagicMock()
+        avaliacoes = MagicMock()
+        avaliacoes.using.return_value.create.return_value = (
+            SimpleNamespace(id=3))
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.ExercicioEspelho, "objects",
+                             exercicios), \
+                patch.object(escritas_orm.AvaliacaoFisicaEspelho, "objects",
+                             avaliacoes):
+            total = escritas_orm.criar_exercicios([{
+                "cod_treino": 10, "exercicio": "Supino", "serie": 4,
+                "repeticao": 10, "intervalo": "60s", "carga": 20,
+            }], lambda itens: self.fail("sem fallback"))
+            resultado = escritas_orm.salvar_avaliacao({
+                "cod_aluno": 5, "cod_instrutor": 2,
+                "data_avaliacao": "2026-12-22", "peso": 80.5,
+                "altura": 1.75, "imc": 26.29, "meta": None,
+                "observacoes": "",
+            }, lambda dados: self.fail("sem fallback"))
+        self.assertEqual(total, 1)
+        criados = (
+            exercicios.using.return_value.bulk_create.call_args.args[0])
+        self.assertEqual(criados[0].cod_treino_id, 10)
+        self.assertFalse(criados[0].concluido)
+        self.assertEqual(resultado, 3)
+        campos = avaliacoes.using.return_value.create.call_args.kwargs
+        self.assertEqual(campos["peso"], Decimal("80.5"))
+        self.assertIsNone(campos["meta"])
+        self.assertEqual(campos["cod_instrutor_id"], 2)
+
+    def test_marcar_exercicio_e_sincronizar_no_escopo_do_aluno(self):
+        exercicios = MagicMock()
+        treinos = MagicMock()
+        with self._orm_ligado(), \
+                patch.object(escritas_orm.ExercicioEspelho, "objects",
+                             exercicios), \
+                patch.object(escritas_orm.TreinoEspelho, "objects", treinos):
+            escritas_orm.marcar_exercicio_concluido(
+                20, 5, lambda: self.fail("sem fallback"))
+            escritas_orm.sincronizar_conclusao_treino(
+                10, 5, True, lambda: self.fail("sem fallback"))
+        filtro = exercicios.using.return_value.filter.call_args
+        self.assertEqual(filtro.kwargs["cod_exercicio"], 20)
+        self.assertEqual(filtro.kwargs["cod_treino__cod_aluno_id"], 5)
+        atualizar = (
+            exercicios.using.return_value.filter.return_value.update)
+        atualizar.assert_called_once_with(concluido=True)
+        treinos.using.return_value.filter.assert_called_once_with(
+            cod_treino=10, cod_aluno_id=5)
+
+    def test_aluno_nao_marca_exercicio_de_outro_aluno(self):
+        sessao(self.client, "aluno", cod_aluno=5)
+        with patch.object(views, "_linha", side_effect=[
+                {"cod_exercicio": 20, "cod_treino": 10,
+                 "concluido": False},
+                {"cod_treino": 10, "cod_aluno": 6}]), \
+                patch.object(views.escritas_orm,
+                             "marcar_exercicio_concluido") as marcar:
+            resposta = self.client.post(
+                "/atualizar/exercicio/5/20/", {"status": "on"})
+        self.assertEqual(resposta.status_code, 403)
+        marcar.assert_not_called()
+
+    def test_instrutor_cria_treino_pela_camada_orm(self):
+        sessao(self.client, "instrutor", cod_instrutor=2)
+        with patch.object(views, "aluno_do_instrutor", return_value=True), \
+                patch.object(views.escritas_orm, "criar_treino",
+                             return_value=77) as criar, \
+                patch.object(views, "_notificar"):
+            resposta = self.client.post(
+                "/adicionar-treino/",
+                data=json.dumps({
+                    "cod_aluno": 5, "tipo_treino": "Peito",
+                    "dia_semana": "terca", "data_inicio": "2026-12-22",
+                }), content_type="application/json")
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json()["cod_treino"], 77)
+        self.assertEqual(criar.call_args.args[0]["cod_instrutor"], 2)
+
+    def test_admin_cadastra_aluno_e_notifica_com_codigo(self):
+        sessao(self.client, "admin")
+        with patch.object(views.escritas_orm, "criar_aluno",
+                          return_value=5), \
+                patch.object(views, "_notificar") as notificar:
+            resposta = self.client.post("/cadastrar-aluno/", {
+                "nome": "Aluno", "cpf": "123", "email": "a@x.com",
+                "telefone": "999", "Cod_instrutor": "2",
+                "status": "Ativo", "data_nascimento": "2000-01-01",
+                "sexo": "Outro", "plano": "1",
+            })
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(notificar.call_args.args[-1], 5)
+
+    def test_lista_de_exercicios_invalida_nao_grava_nada(self):
+        sessao(self.client, "instrutor", cod_instrutor=2)
+        with patch.object(views, "treino_do_instrutor",
+                          return_value=True), \
+                patch.object(views.escritas_orm,
+                             "criar_exercicios") as criar:
+            resposta = self.client.post(
+                "/adicionar-exercicios/",
+                data=json.dumps({"exercicios": [
+                    {"cod_treino": 10, "exercicio": "Supino",
+                     "serie": 4, "repeticao": 10, "intervalo": "60s"},
+                    {"cod_treino": 10, "exercicio": "Crucifixo",
+                     "repeticao": 12, "intervalo": "60s"},
+                ]}), content_type="application/json")
+        self.assertEqual(resposta.status_code, 400)
+        criar.assert_not_called()

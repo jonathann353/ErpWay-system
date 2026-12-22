@@ -38,6 +38,8 @@ from django.views.decorators.cache import never_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
+from django.db import IntegrityError
+from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from xml.sax.saxutils import escape as xml_escape
 
@@ -845,7 +847,10 @@ def editar_aluno(request, cod_aluno):
             dados.pop(campo, None)
     antes = _linha('aluno', 'cod_aluno', cod_aluno)
     try:
-        supabase.table("aluno").update(dados).eq("cod_aluno", cod_aluno).execute()
+        escritas_orm.atualizar_aluno(
+            cod_aluno, dados,
+            lambda dados_supabase: supabase.table("aluno")
+            .update(dados_supabase).eq("cod_aluno", cod_aluno).execute())
     except Exception as e:
         logger.exception('Erro ao atualizar aluno %s', cod_aluno)
         messages.error(request, 'Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
@@ -898,7 +903,11 @@ def editar_instrutor(request, cod_instrutor):
     if status_novo is not None:
         dados["status"] = status_novo
     try:
-        supabase.table("instrutor").update(dados).eq("cod_instrutor", cod_instrutor).execute()
+        escritas_orm.atualizar_instrutor(
+            cod_instrutor, dados,
+            lambda dados_supabase: supabase.table("instrutor")
+            .update(dados_supabase).eq("cod_instrutor", cod_instrutor)
+            .execute())
         messages.success(request, 'Instrutor atualizado com sucesso!')
         _notificar(request, [('instrutor', cod_instrutor)], 'instrutor_editado',
                    'Seu cadastro foi atualizado',
@@ -914,19 +923,32 @@ def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
     """Exclui de verdade; se vínculo (FK) impedir, inativa e avisa.
 
     Retorna (ok, mensagem). Nunca quebra vínculo nem apaga histórico
-    financeiro/avaliativo ligado ao registro.
+    financeiro/avaliativo ligado ao registro. Pelo ORM quando
+    configurado; o fallback reproduz o caminho Supabase anterior,
+    com o status inativo no formato da coluna de cada tabela
+    (aluno: texto 'false'; instrutor: booleano).
     """
-    try:
-        supabase.table(tabela).delete().eq(coluna, codigo).execute()
-        return True, f'{rotulo} excluído com sucesso!'
-    except Exception:
+    status_inativo = 'false' if tabela == 'aluno' else False
+
+    def fallback_supabase():
         try:
-            supabase.table(tabela).update({"status": False}).eq(coluna, codigo).execute()
-            return True, (f'{rotulo} tem registros vinculados (treinos, pagamentos ou '
-                          'avaliações), então não foi apagado: foi inativado.')
-        except Exception as e:
-            logger.exception('Erro ao excluir/inativar %s %s', tabela, codigo)
-            return False, f'Nao foi possivel excluir {rotulo.lower()} agora. Tente de novo em alguns minutos.'
+            supabase.table(tabela).delete().eq(coluna, codigo).execute()
+            return 'excluido'
+        except Exception:
+            supabase.table(tabela).update(
+                {"status": status_inativo}).eq(coluna, codigo).execute()
+            return 'inativado'
+
+    try:
+        modo = escritas_orm.excluir_ou_inativar(
+            tabela, codigo, fallback_supabase)
+    except Exception:
+        logger.exception('Erro ao excluir/inativar %s %s', tabela, codigo)
+        return False, f'Nao foi possivel excluir {rotulo.lower()} agora. Tente de novo em alguns minutos.'
+    if modo == 'inativado':
+        return True, (f'{rotulo} tem registros vinculados (treinos, pagamentos ou '
+                      'avaliações), então não foi apagado: foi inativado.')
+    return True, f'{rotulo} excluído com sucesso!'
 
 
 def excluir_aluno(request, cod_aluno):
@@ -1162,9 +1184,13 @@ def perfil(request, cod_aluno):
                             treino['conclusao'] = conclusao_real
                             if gravada is not conclusao_real and treino['cod_treino'] is not None:
                                 try:
-                                    supabase.table('treino').update({'conclusao': conclusao_real}) \
-                                        .eq('cod_treino', treino['cod_treino']) \
-                                        .eq('cod_aluno', cod_aluno).execute()
+                                    escritas_orm.sincronizar_conclusao_treino(
+                                        treino['cod_treino'], cod_aluno,
+                                        conclusao_real,
+                                        lambda: supabase.table('treino')
+                                        .update({'conclusao': conclusao_real})
+                                        .eq('cod_treino', treino['cod_treino'])
+                                        .eq('cod_aluno', cod_aluno).execute())
                                 except Exception:
                                     logger.exception('Erro ao sincronizar conclusao do treino %s', treino['cod_treino'])
                         treinos.append(treino)
@@ -1389,8 +1415,12 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
             estados.append(bool(status))
 
         conclusao = bool(estados) and all(estados)
-        supabase.table('treino').update({'conclusao': conclusao}) \
-            .eq('cod_treino', cod_treino).eq('cod_aluno', cod_aluno).execute()
+        escritas_orm.sincronizar_conclusao_treino(
+            cod_treino, cod_aluno, conclusao,
+            lambda: supabase.table('treino')
+            .update({'conclusao': conclusao})
+            .eq('cod_treino', cod_treino).eq('cod_aluno', cod_aluno)
+            .execute())
         return conclusao
     except Exception:
         logger.exception('Erro ao sincronizar conclusao do treino do exercicio %s', cod_exercicio)
@@ -1423,40 +1453,51 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
             messages.info(request, 'Marque o exercício como feito para concluir.')
             return redirect('perfil', cod_aluno=cod_aluno)
 
-        dados = {
-            'concluido': status
-        }
+        # Aluno so marca exercicio do proprio treino: conhecer o
+        # codigo de um exercicio alheio nao basta.
+        linha_exercicio = _linha('exercicio', 'cod_exercicio', cod_exercicio)
+        linha_treino = _linha(
+            'treino', 'cod_treino', linha_exercicio.get('cod_treino'))
+        if str(linha_treino.get('cod_aluno')) != str(cod_aluno):
+            return render(request, '403.html', status=403)
+        if status_bool(linha_exercicio.get('concluido')) is True:
+            messages.info(request, 'Exercício já concluído. Conclusão não pode ser desmarcada.')
+            return redirect('perfil', cod_aluno=cod_aluno)
 
-        url_api = f"https://api-flask-academia.onrender.com/atualizar/exercicio/{cod_exercicio}"
+        def fallback_api():
+            url_api = f"https://api-flask-academia.onrender.com/atualizar/exercicio/{cod_exercicio}"
+            response = api.put(
+                url_api, json={'concluido': True}, timeout=API_TIMEOUT)
+            if response.status_code != 200:
+                raise RuntimeError(_erro_api(
+                    response, 'Não foi possível atualizar o exercício.'))
+            return 1
 
         try:
-            response = api.put(url_api, json=dados, timeout=API_TIMEOUT)
-
-            if response.status_code == 200:
-                conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
-                linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
-                nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
-                if conclusao is True:
-                    _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
-                               'treino_concluido', 'Treino concluído',
-                               f"{nome_aluno} concluiu todos os exercícios de um treino.",
-                               'aluno', cod_aluno)
-                else:
-                    _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
-                               'exercicio_concluido', 'Exercício concluído',
-                               f"{nome_aluno} marcou um exercício como concluído.",
-                               'aluno', cod_aluno)
-                if conclusao is True:
-                    messages.success(request, 'Exercício feito. Treino concluído!')
-                elif conclusao is False:
-                    messages.success(request, 'Status do exercício atualizado com sucesso!')
-                else:
-                    messages.warning(request, 'Exercício atualizado, mas não foi possível sincronizar a conclusão do treino.')
+            escritas_orm.marcar_exercicio_concluido(
+                cod_exercicio, cod_aluno, fallback_api)
+            conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
+            linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
+            nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
+            if conclusao is True:
+                _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                           'treino_concluido', 'Treino concluído',
+                           f"{nome_aluno} concluiu todos os exercícios de um treino.",
+                           'aluno', cod_aluno)
             else:
-                messages.error(request, f"Erro da API: {_erro_api(response, 'Não foi possível atualizar o exercício.')}")
-        except requests.exceptions.RequestException:
+                _notificar(request, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                           'exercicio_concluido', 'Exercício concluído',
+                           f"{nome_aluno} marcou um exercício como concluído.",
+                           'aluno', cod_aluno)
+            if conclusao is True:
+                messages.success(request, 'Exercício feito. Treino concluído!')
+            elif conclusao is False:
+                messages.success(request, 'Status do exercício atualizado com sucesso!')
+            else:
+                messages.warning(request, 'Exercício atualizado, mas não foi possível sincronizar a conclusão do treino.')
+        except Exception:
             logger.exception('Erro ao atualizar exercicio %s', cod_exercicio)
-            messages.error(request, "Erro ao conectar com a API. Tente novamente.")
+            messages.error(request, 'Nao foi possivel atualizar o exercicio agora. Tente de novo em alguns minutos.')
 
         return redirect('perfil', cod_aluno=cod_aluno)
 
@@ -1482,19 +1523,38 @@ def cadastrar_aluno(request):
             'sexo': request.POST.get('sexo'),
             'Cod_plano': request.POST.get('plano')
         }
+        if not (limpar_none(aluno['nome']) and limpar_none(aluno['email'])
+                and str(aluno['Cod_instrutor'] or '').strip().isdigit()):
+            messages.error(request, 'Informe nome, e-mail e instrutor do aluno.')
+            return redirect('dashboard')
+
+        def fallback_api(dados):
+            response = api.post(
+                'https://api-flask-academia.onrender.com/inserir/aluno',
+                json=dados, timeout=API_TIMEOUT)
+            if response.status_code != 201:
+                raise RuntimeError(_erro_api(
+                    response, 'Erro desconhecido ao cadastrar aluno.'))
+            try:
+                corpo = response.json() or {}
+            except Exception:
+                corpo = {}
+            if isinstance(corpo, dict):
+                return (corpo.get('cod_aluno') or corpo.get('id')
+                        or (corpo.get('aluno') or {}).get('cod_aluno'))
+            return None
 
         try:
-            response = api.post('https://api-flask-academia.onrender.com/inserir/aluno', json=aluno, timeout=API_TIMEOUT)
-            if response.status_code == 201:
-                messages.success(request, 'Aluno cadastrado com sucesso!')
-                _notificar(request, [('instrutor', aluno.get('Cod_instrutor'))],
-                           'aluno_novo', 'Novo aluno vinculado a você',
-                           f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
-                           'aluno', None)
-            else:
-                messages.error(request, f'Erro ao cadastrar aluno: {response.json().get("erro", "Erro desconhecido")}')
-        except requests.exceptions.RequestException as e:
-            logger.exception('Erro ao cadastrar aluno na API')
+            cod_aluno = escritas_orm.criar_aluno(aluno, fallback_api)
+            messages.success(request, 'Aluno cadastrado com sucesso!')
+            _notificar(request, [('instrutor', aluno.get('Cod_instrutor'))],
+                       'aluno_novo', 'Novo aluno vinculado a você',
+                       f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
+                       'aluno', cod_aluno)
+        except IntegrityError:
+            messages.error(request, 'Já existe aluno com este e-mail ou documento.')
+        except Exception:
+            logger.exception('Erro ao cadastrar aluno')
             messages.error(request, 'Nao foi possivel cadastrar o aluno agora. Tente de novo em alguns minutos.')
 
     return redirect('dashboard')
@@ -1713,21 +1773,26 @@ def cadastrar_instrutor(request):
     if not nome:
         messages.error(request, 'Informe o nome do instrutor.')
         return redirect('dashboard')
+    def fallback_supabase(dados):
+        resp_novo = supabase.table("instrutor").insert(dados).execute()
+        return ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
+
     try:
-        resp_novo = supabase.table("instrutor").insert({
+        novo_cod = escritas_orm.criar_instrutor({
             "nome": nome,
-            "num_confef": request.POST.get('num_confef') or None,
-            "telefone": request.POST.get('telefone') or None,
-            "funcao": request.POST.get('funcao') or None,
-            "email": request.POST.get('email') or None,
+            "num_confef": request.POST.get('num_confef'),
+            "telefone": request.POST.get('telefone'),
+            "funcao": request.POST.get('funcao'),
+            "email": request.POST.get('email'),
             "status": True,
-        }).execute()
+        }, fallback_supabase)
         messages.success(request, 'Instrutor cadastrado com sucesso!')
-        novo_cod = ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
         _notificar(request, [('instrutor', novo_cod)], 'instrutor_novo',
                    'Bem-vindo à equipe',
                    'Seu cadastro de instrutor foi criado pela administração.',
                    'instrutor', novo_cod)
+    except IntegrityError:
+        messages.error(request, 'Já existe instrutor com estes dados (Confef, nome e telefone).')
     except Exception as e:
         logger.exception('Erro ao cadastrar instrutor')
         messages.error(request, 'Nao foi possivel cadastrar o instrutor agora. Tente de novo em alguns minutos.')
@@ -2220,6 +2285,7 @@ def salvar_avaliacao(request, cod_instrutor):
             try:
                 avaliacao = {
                     "cod_aluno": int(cod_aluno),
+                    "cod_instrutor": int(cod_instrutor),
                     "data_avaliacao": data_avaliacao,
                     "peso": float(peso),
                     "altura": float(altura),
@@ -2233,17 +2299,27 @@ def salvar_avaliacao(request, cod_instrutor):
                 messages.error(request, 'Confira os números da avaliação (peso, altura, IMC e meta).')
                 return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
-            url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
-            response = api.post(url, json=avaliacao, timeout=API_TIMEOUT)
+            if avaliacao["peso"] <= 0 or avaliacao["altura"] <= 0:
+                messages.error(request, 'Peso e altura precisam ser maiores que zero.')
+                return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
-            if response.status_code == 201:
-                messages.success(request, 'Avaliação salva com sucesso!')
-                _notificar(request, [('aluno', int(cod_aluno)), ('admin', None)],
-                           'avaliacao_nova', 'Nova avaliação física registrada',
-                           'Sua avaliação física foi registrada. Confira sua evolução no perfil.',
-                           'aluno', int(cod_aluno))
-            else:
-                messages.error(request, f"Erro ao salvar avaliação: {_erro_api(response, 'Não foi possível salvar a avaliação.')}")
+            def fallback_api(dados):
+                # A rota antiga recebe o instrutor na URL, nao no corpo.
+                corpo = {chave: valor for chave, valor in dados.items()
+                         if chave != "cod_instrutor"}
+                url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
+                response = api.post(url, json=corpo, timeout=API_TIMEOUT)
+                if response.status_code != 201:
+                    raise RuntimeError(_erro_api(
+                        response, 'Não foi possível salvar a avaliação.'))
+                return None
+
+            escritas_orm.salvar_avaliacao(avaliacao, fallback_api)
+            messages.success(request, 'Avaliação salva com sucesso!')
+            _notificar(request, [('aluno', int(cod_aluno)), ('admin', None)],
+                       'avaliacao_nova', 'Nova avaliação física registrada',
+                       'Sua avaliação física foi registrada. Confira sua evolução no perfil.',
+                       'aluno', int(cod_aluno))
         except Exception:
             logger.exception('Erro inesperado ao salvar avaliacao')
             messages.error(request, 'Erro inesperado ao salvar a avaliação. Tente novamente.')
@@ -2321,10 +2397,7 @@ def adicionar_treino(request):
         if not aluno_do_instrutor(request, int(cod_aluno)):
             return JsonResponse({"message": "Aluno não vinculado a este instrutor."}, status=403)
 
-        cod_treino = data.get('cod_treino') or int(uuid.uuid4().int % 1000000)  # número simples único
-
         treino_payload = {
-            "cod_treino": cod_treino,
             "tipo_treino": tipo_treino,
             "cod_aluno": int(cod_aluno),
             "cod_instrutor": int(cod_instrutor),
@@ -2335,23 +2408,30 @@ def adicionar_treino(request):
             "dia_semana": dia_semana
         }
 
-        response = api.post(f"{BASE_URL}/criar/treino/aluno", json=treino_payload, timeout=API_TIMEOUT)
+        def fallback_api(dados):
+            # Rota antiga espera a PK gerada no cliente; so aqui o
+            # sorteio continua. No ORM quem gera e a sequence.
+            cod = data.get('cod_treino') or int(uuid.uuid4().int % 1000000)
+            response = api.post(
+                f"{BASE_URL}/criar/treino/aluno",
+                json={**dados, "cod_treino": cod}, timeout=API_TIMEOUT)
+            if response.status_code not in [200, 201]:
+                logger.warning('API recusou criar treino: status %s',
+                               response.status_code)
+                raise RuntimeError(_erro_api(
+                    response,
+                    'Não foi possível criar o treino. Confira os dados e tente novamente.'))
+            # Carimbo de criacao para o grafico da semana.
+            try:
+                supabase.table('treino').update(
+                    {'criado_em': datetime.now(FUSO_SP).isoformat()}
+                ).eq('cod_treino', cod).execute()
+            except Exception:
+                pass
+            return cod
 
-        if response.status_code not in [200, 201]:
-            logger.warning('API recusou criar treino: status %s', response.status_code)
-            return JsonResponse({
-                "message": "Erro ao criar treino.",
-                "erro": _erro_api(response, 'Não foi possível criar o treino. Confira os dados e tente novamente.'),
-            }, status=400)
-
-        # Carimbo de criacao para o grafico da semana, se a tabela
-        # tiver a coluna; sem ela, o grafico usa data_inicio.
-        try:
-            supabase.table('treino').update(
-                {'criado_em': datetime.now(FUSO_SP).isoformat()}
-            ).eq('cod_treino', cod_treino).execute()
-        except Exception:
-            pass
+        cod_treino = escritas_orm.criar_treino(
+            treino_payload, fallback_api)
 
         _notificar(request, [('aluno', int(cod_aluno)), ('admin', None)],
                    'treino_novo', 'Novo treino para você',
@@ -2364,6 +2444,11 @@ def adicionar_treino(request):
 
     except json.JSONDecodeError:
         return JsonResponse({"message": "Dados inválidos no corpo da requisição."}, status=400)
+    except (RuntimeError, IntegrityError, ValueError, ValidationError) as erro:
+        return JsonResponse({
+            "message": "Erro ao criar treino.",
+            "erro": str(erro) or 'Não foi possível criar o treino. Confira os dados e tente novamente.',
+        }, status=400)
     except Exception:
         logger.exception('Erro inesperado ao criar treino')
         return JsonResponse({"message": "Erro inesperado. Tente novamente."}, status=500)
@@ -2385,32 +2470,47 @@ def adicionar_exercicios_ao_treino(request):
             return JsonResponse({"message": "A lista de exercícios é obrigatória."}, status=400)
 
         for ex in exercicios:
+            if not isinstance(ex, dict):
+                return JsonResponse({"message": "Exercício inválido na lista."}, status=400)
             if not treino_do_instrutor(request, ex.get('cod_treino')):
                 return JsonResponse({"message": "Treino não vinculado a este instrutor."}, status=403)
 
+        # Valida todos antes de gravar qualquer um: lista com item
+        # invalido nao pode deixar metade dos exercicios no treino.
+        payloads = []
         for ex in exercicios:
-            campos_obrigatorios = ['cod_treino', 'exercicio', 'serie', 'repeticao', 'intervalo']
-            for campo in campos_obrigatorios:
-                if campo not in ex:
+            for campo in ('cod_treino', 'exercicio', 'serie',
+                          'repeticao', 'intervalo'):
+                if ex.get(campo) in (None, ''):
                     return JsonResponse({"message": f"O campo {campo} é obrigatório."}, status=400)
+            try:
+                payloads.append({
+                    "cod_treino": int(ex["cod_treino"]),
+                    "exercicio": str(ex["exercicio"]).strip(),
+                    "serie": int(ex["serie"]),
+                    "repeticao": int(ex["repeticao"]),
+                    "intervalo": str(ex["intervalo"]),
+                    "carga": float(ex.get("carga") or 0),
+                })
+            except (TypeError, ValueError):
+                return JsonResponse({"message": "Confira série, repetição e carga dos exercícios."}, status=400)
+            if not payloads[-1]["exercicio"]:
+                return JsonResponse({"message": "O campo exercicio é obrigatório."}, status=400)
 
-            payload = {
-                "cod_treino": ex["cod_treino"],
-                "exercicio": ex["exercicio"],
-                "serie": int(ex["serie"]),
-                "repeticao": int(ex["repeticao"]),
-                "intervalo": ex["intervalo"],
-                "carga": float(ex.get("carga") or 0),
-            }
+        def fallback_api(itens):
+            for payload in itens:
+                response = api.post(
+                    f"{BASE_URL}/criar/exercicio/treino",
+                    json=payload, timeout=API_TIMEOUT)
+                if response.status_code not in [200, 201]:
+                    logger.warning('API recusou criar exercicio: status %s',
+                                   response.status_code)
+                    raise RuntimeError(_erro_api(
+                        response,
+                        'Não foi possível criar o exercício. Confira os dados e tente novamente.'))
+            return len(itens)
 
-            response = api.post(f"{BASE_URL}/criar/exercicio/treino", json=payload, timeout=API_TIMEOUT)
-
-            if response.status_code not in [200, 201]:
-                logger.warning('API recusou criar exercicio: status %s', response.status_code)
-                return JsonResponse({
-                    "message": "Erro ao criar exercício.",
-                    "erro": _erro_api(response, 'Não foi possível criar o exercício. Confira os dados e tente novamente.')
-                }, status=400)
+        escritas_orm.criar_exercicios(payloads, fallback_api)
 
         linha_treino = _linha('treino', 'cod_treino', exercicios[0].get('cod_treino'))
         _notificar(request, [('aluno', linha_treino.get('cod_aluno')), ('admin', None)],
@@ -2422,6 +2522,11 @@ def adicionar_exercicios_ao_treino(request):
     except json.JSONDecodeError as e:
         logger.exception("Erro ao processar JSON de exercicios")
         return JsonResponse({"message": "Erro ao processar JSON."}, status=400)
+    except (RuntimeError, IntegrityError) as erro:
+        return JsonResponse({
+            "message": "Erro ao criar exercício.",
+            "erro": str(erro) or 'Não foi possível criar o exercício. Confira os dados e tente novamente.',
+        }, status=400)
     except Exception:
         logger.exception('Erro inesperado ao criar exercicios')
         return JsonResponse({"message": "Erro inesperado. Tente novamente."}, status=500)

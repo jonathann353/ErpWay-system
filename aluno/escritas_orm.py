@@ -1,15 +1,16 @@
-"""Escritas ERP-only da Fase 1 pelo ORM, com fallback Supabase seguro.
+"""Escritas da Fase 1 pelo ORM, com fallback seguro sem duplicar.
 
-Migram nesta etapa somente as tabelas que so o ERP escreve e que tem
-model espelho ou model built-in sustentado pelo DDL real: ``planos``,
-``pagamentos``, ``notificacoes``, ``aulas_experimentais`` e
-``auth_user``. Tabelas compartilhadas com a API Flask (``aluno``,
-``instrutor``, ``treino``, ``exercicio``, ``avaliacao_fisica``)
-continuam exatamente onde estavam. Nao ha dual-write: cada escrita
-vai para um caminho so.
+As tabelas ERP-only (``planos``, ``pagamentos``, ``notificacoes``,
+``aulas_experimentais`` e ``auth_user``) migraram primeiro. Esta
+etapa adiciona as escritas compartilhadas ``aluno``, ``instrutor``,
+``treino``, ``exercicio`` e ``avaliacao_fisica``, antes feitas pela
+API Flask ou direto no Supabase. Nao ha dual-write: cada escrita vai
+para um caminho so. O fallback de cada funcao reproduz o caminho
+anterior na view (API Flask ou Supabase, conforme a escrita).
 
 Regra do fallback, para nunca duplicar Pix, pagamento, notificacao,
-agenda, plano ou usuario:
+agenda, plano, usuario, aluno, instrutor, treino, exercicio ou
+avaliacao:
 
 - Sem o alias ``erp`` configurado, a escrita usa o caminho Supabase
   atual, sem mudanca visivel.
@@ -21,8 +22,9 @@ agenda, plano ou usuario:
   Supabase: o resultado e ambiguo (pode ter gravado) e repetir
   duplicaria. A excecao sobe para o tratamento que a view ja tinha.
 - Atualizacoes idempotentes (status do pagamento, notificacao lida,
-  edicao de plano, hash de senha) podem cair para o Supabase mesmo
-  apos falha, porque repetir leva ao mesmo estado final.
+  edicao de plano/aluno/instrutor, hash de senha, exercicio/treino
+  concluido, excluir-ou-inativar) podem cair para o caminho anterior
+  mesmo apos falha, porque repetir leva ao mesmo estado final.
 - O registro do Pix e idempotente pela chave unica
   ``mp_payment_id``: ``get_or_create`` nunca cria segundo registro
   para o mesmo pagamento do Mercado Pago, nem na repeticao da view.
@@ -38,10 +40,15 @@ from django.utils.text import slugify
 
 from .leituras_orm import ALIAS_ERP, orm_configurado
 from .models_espelho import (
+    AlunoEspelho,
     AulaExperimentalEspelho,
+    AvaliacaoFisicaEspelho,
+    ExercicioEspelho,
+    InstrutorEspelho,
     NotificacaoEspelho,
     PagamentoEspelho,
     PlanoEspelho,
+    TreinoEspelho,
 )
 
 logger = logging.getLogger(__name__)
@@ -313,3 +320,430 @@ def criar_usuario(dados, fallback_supabase):
     return _escrever(
         "auth_user (cadastro)", escrita,
         lambda: fallback_supabase(dados))
+
+
+# --- Escritas compartilhadas (antes API Flask/Supabase direto) -----
+# O fallback de cada funcao reproduz o caminho anterior na view e
+# recebe os dados ja normalizados (status do aluno como texto
+# 'true'/'false', que e o formato da coluna varchar no DDL real;
+# campo vazio de edicao removido, para nunca apagar dado).
+
+
+def _texto(valor):
+    return str(valor).strip() if valor is not None else ""
+
+
+def _opcional(valor):
+    texto = _texto(valor)
+    return texto or None
+
+
+def _inteiro(valor):
+    try:
+        return int(valor) if valor not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _status_aluno_texto(valor):
+    """Status do aluno no formato unico da coluna varchar."""
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    texto = _texto(valor).lower()
+    if texto in ("true", "1", "ativo", "sim"):
+        return "true"
+    if texto in ("false", "0", "inativo", "nao", "não"):
+        return "false"
+    return None
+
+
+def _id_auth_unico_por_email(email):
+    """auth_user ativo e ainda nao vinculado, ou None.
+
+    Vinculo automatico so no cadastro feito pelo admin e so quando
+    o e-mail identifica uma unica conta comum (nao admin/staff) que
+    ainda nao esta ligada a nenhum aluno/instrutor. Cadastro publico
+    nao passa por aqui: sem verificacao de e-mail/convite, vincular
+    so pelo e-mail digitado permitiria tomar o cadastro de outra
+    pessoa. Conta inexistente nunca e inventada.
+    """
+    email = _opcional(email)
+    if not email:
+        return None
+    usuarios = list(
+        get_user_model().objects.using(ALIAS_ERP)
+        .filter(email__iexact=email, is_active=True,
+                is_staff=False, is_superuser=False)
+        .values("id")[:2])
+    if len(usuarios) != 1:
+        return None
+    user_id = usuarios[0]["id"]
+    if AlunoEspelho.objects.using(ALIAS_ERP).filter(
+            id_auth=user_id).exists():
+        return None
+    if InstrutorEspelho.objects.using(ALIAS_ERP).filter(
+            id_auth_id=user_id).exists():
+        return None
+    return user_id
+
+
+def _preparar_aluno(dados):
+    preparado = {
+        "nome": _texto(dados.get("nome")),
+        "sobrenome": _opcional(dados.get("sobrenome")),
+        "documento": _opcional(dados.get("documento")),
+        "email": _opcional(dados.get("email")),
+        "telefone": _opcional(dados.get("telefone")),
+        "Cod_instrutor": _inteiro(
+            dados.get("Cod_instrutor", dados.get("cod_instrutor"))),
+        "status": _status_aluno_texto(dados.get("status")),
+        "data_nascimento": dados.get("data_nascimento") or None,
+        "sexo": _opcional(dados.get("sexo")),
+        "Cod_plano": _inteiro(
+            dados.get("Cod_plano", dados.get("cod_plano"))),
+    }
+    if dados.get("foto"):
+        preparado["foto"] = dados["foto"]
+    if dados.get("observacoes"):
+        preparado["observacoes"] = dados["observacoes"]
+    id_auth = _inteiro(dados.get("ID_auth", dados.get("id_auth")))
+    if id_auth is not None:
+        preparado["ID_auth"] = id_auth
+    return preparado
+
+
+def criar_aluno(dados, fallback):
+    """Cadastra aluno; retorna cod_aluno pelo ORM.
+
+    Sem ``ID_auth`` explicito, vincula a conta existente de mesmo
+    e-mail apenas no caso unico e ainda nao vinculado de
+    :func:`_id_auth_unico_por_email`; nos demais casos o aluno nasce
+    sem login, como antes, aguardando convite/vinculo manual.
+    """
+    preparado = _preparar_aluno(dados)
+
+    def escrita():
+        campos = {
+            "nome": preparado["nome"],
+            "sobrenome": preparado["sobrenome"],
+            "documento": preparado["documento"],
+            "email": preparado["email"],
+            "telefone": preparado["telefone"],
+            "cod_instrutor_id": preparado["Cod_instrutor"],
+            "status": preparado["status"],
+            "data_nascimento": preparado["data_nascimento"],
+            "sexo": preparado["sexo"],
+            "cod_plano_id": preparado["Cod_plano"],
+            "foto": preparado.get("foto"),
+            "observacoes": preparado.get("observacoes"),
+            "id_auth": preparado.get("ID_auth"),
+        }
+        if campos["id_auth"] is None:
+            campos["id_auth"] = _id_auth_unico_por_email(
+                preparado["email"])
+        aluno = AlunoEspelho.objects.using(ALIAS_ERP).create(**campos)
+        return aluno.cod_aluno
+
+    return _escrever(
+        "aluno (cadastro)", escrita,
+        lambda: fallback(preparado))
+
+
+def _preparar_edicao(dados, mapa):
+    """Edicao sem apagar: campo vazio/ausente nao entra no update."""
+    preparado = {}
+    for chave, valor in dict(dados).items():
+        if valor is None or (isinstance(valor, str)
+                             and not valor.strip()):
+            continue
+        preparado[mapa.get(chave, chave)] = valor
+    return preparado
+
+
+def atualizar_aluno(cod_aluno, dados, fallback):
+    """Atualiza aluno (idempotente); retorna linhas alteradas."""
+    preparado = _preparar_edicao(dados, {})
+    if "status" in preparado:
+        status = _status_aluno_texto(preparado["status"])
+        if status is None:
+            preparado.pop("status")
+        else:
+            preparado["status"] = status
+    for campo in ("Cod_instrutor", "Cod_plano", "ID_auth"):
+        if campo in preparado:
+            valor = _inteiro(preparado[campo])
+            if valor is None:
+                preparado.pop(campo)
+            else:
+                preparado[campo] = valor
+    if not preparado:
+        return 0
+
+    def escrita():
+        campos = {}
+        for chave, valor in preparado.items():
+            campos[{
+                "Cod_instrutor": "cod_instrutor_id",
+                "Cod_plano": "cod_plano_id",
+                "ID_auth": "id_auth",
+            }.get(chave, chave)] = valor
+        return AlunoEspelho.objects.using(ALIAS_ERP).filter(
+            cod_aluno=cod_aluno).update(**campos)
+
+    return _escrever(
+        "aluno (edicao)", escrita,
+        lambda: fallback(preparado), idempotente=True)
+
+
+def _preparar_instrutor(dados):
+    # num_confef/telefone/funcao sao NOT NULL no DDL, mas o
+    # formulario os trata como opcionais: vazio grava texto vazio,
+    # nunca None recusado pelo banco.
+    preparado = {
+        "nome": _texto(dados.get("nome")),
+        "num_confef": _texto(dados.get("num_confef")),
+        "telefone": _texto(dados.get("telefone")),
+        "funcao": _texto(dados.get("funcao")),
+        "email": _opcional(dados.get("email")),
+        "status": dados.get("status", True),
+    }
+    if dados.get("data_admissao"):
+        preparado["data_admissao"] = dados["data_admissao"]
+    id_auth = _inteiro(dados.get("ID_auth", dados.get("id_auth")))
+    if id_auth is not None:
+        preparado["ID_auth"] = id_auth
+    return preparado
+
+
+def criar_instrutor(dados, fallback):
+    """Cadastra instrutor; retorna cod_instrutor pelo ORM.
+
+    Mesmo vinculo ``ID_auth`` do cadastro de aluno: explicito ou
+    conta unica de mesmo e-mail ainda nao vinculada; nunca conta
+    inventada.
+    """
+    preparado = _preparar_instrutor(dados)
+
+    def escrita():
+        campos = {
+            "nome": preparado["nome"],
+            "num_confef": preparado["num_confef"],
+            "telefone": preparado["telefone"],
+            "funcao": preparado["funcao"],
+            "email": preparado["email"],
+            "status": preparado["status"],
+            "data_admissao": preparado.get("data_admissao"),
+            "id_auth_id": preparado.get("ID_auth"),
+        }
+        if campos["id_auth_id"] is None:
+            campos["id_auth_id"] = _id_auth_unico_por_email(
+                preparado["email"])
+        instrutor = InstrutorEspelho.objects.using(ALIAS_ERP).create(
+            **campos)
+        return instrutor.cod_instrutor
+
+    return _escrever(
+        "instrutor (cadastro)", escrita,
+        lambda: fallback(preparado))
+
+
+def atualizar_instrutor(cod_instrutor, dados, fallback):
+    """Atualiza instrutor (idempotente); retorna linhas alteradas."""
+    preparado = _preparar_edicao(dados, {})
+    if "ID_auth" in preparado:
+        valor = _inteiro(preparado["ID_auth"])
+        if valor is None:
+            preparado.pop("ID_auth")
+        else:
+            preparado["ID_auth"] = valor
+    if not preparado:
+        return 0
+
+    def escrita():
+        campos = {
+            ("id_auth_id" if chave == "ID_auth" else chave): valor
+            for chave, valor in preparado.items()
+        }
+        return InstrutorEspelho.objects.using(ALIAS_ERP).filter(
+            cod_instrutor=cod_instrutor).update(**campos)
+
+    return _escrever(
+        "instrutor (edicao)", escrita,
+        lambda: fallback(preparado), idempotente=True)
+
+
+_MODELOS_EXCLUSAO = {
+    "aluno": (AlunoEspelho, "cod_aluno", "false"),
+    "instrutor": (InstrutorEspelho, "cod_instrutor", False),
+}
+
+
+def excluir_ou_inativar(tabela, codigo, fallback):
+    """Exclui; se vinculo (FK) impedir, inativa. Retorna o modo.
+
+    ``'excluido'`` ou ``'inativado'``. Historico financeiro,
+    avaliativo e de treinos nunca e apagado para forcar a exclusao:
+    com vinculo, o registro fica inativo, como ja era. Repetir a
+    operacao leva ao mesmo estado, por isso o fallback e seguro.
+    """
+    modelo, pk, status_inativo = _MODELOS_EXCLUSAO[tabela]
+
+    def escrita():
+        try:
+            modelo.objects.using(ALIAS_ERP).filter(
+                **{pk: codigo}).delete()
+            return "excluido"
+        except IntegrityError:
+            modelo.objects.using(ALIAS_ERP).filter(
+                **{pk: codigo}).update(status=status_inativo)
+            return "inativado"
+
+    return _escrever(
+        f"{tabela} (excluir/inativar)", escrita, fallback,
+        idempotente=True)
+
+
+def criar_treino(dados, fallback):
+    """Cria treino; retorna cod_treino gerado pelo banco no ORM.
+
+    A PK tem sequence no DDL: o sorteio no cliente que a API exigia
+    nao entra no caminho ORM (risco de colisao aposentado). O
+    fallback recebe os dados como estavam, incluindo um eventual
+    ``cod_treino`` do cliente, porque a rota antiga o espera.
+    """
+    preparado = dict(dados)
+
+    def escrita():
+        treino = TreinoEspelho.objects.using(ALIAS_ERP).create(
+            tipo_treino=preparado["tipo_treino"],
+            cod_aluno_id=_inteiro(preparado["cod_aluno"]),
+            cod_instrutor_id=_inteiro(preparado["cod_instrutor"]),
+            objetivo=preparado.get("objetivo") or "",
+            observacoes=preparado.get("observacoes") or "",
+            data_inicio=preparado.get("data_inicio") or None,
+            data_final=preparado.get("data_final") or None,
+            conclusao=False,
+            dia_semana=preparado.get("dia_semana"),
+            criado_em=timezone.now(),
+        )
+        return treino.cod_treino
+
+    return _escrever(
+        "treino (criacao)", escrita,
+        lambda: fallback(preparado))
+
+
+def criar_exercicios(exercicios, fallback):
+    """Cria os exercicios de uma vez; retorna quantos foram.
+
+    No ORM e um unico insert em lote: falha ambigua nao repete no
+    fallback, para nao duplicar exercicio no treino. A view valida
+    todos os itens antes, para o fallback tambem nao gravar metade
+    e falhar no resto por dado invalido.
+    """
+    preparados = []
+    for ex in exercicios:
+        preparados.append({
+            "cod_treino": _inteiro(ex.get("cod_treino")),
+            "exercicio": _texto(ex.get("exercicio")),
+            "serie": _inteiro(ex.get("serie")),
+            "repeticao": _inteiro(ex.get("repeticao")),
+            "intervalo": _texto(ex.get("intervalo")),
+            "carga": float(ex.get("carga") or 0),
+        })
+    if not preparados:
+        return 0
+
+    def escrita():
+        ExercicioEspelho.objects.using(ALIAS_ERP).bulk_create([
+            ExercicioEspelho(
+                cod_treino_id=item["cod_treino"],
+                exercicio=item["exercicio"],
+                serie=item["serie"],
+                repeticao=item["repeticao"],
+                intervalo=item["intervalo"],
+                carga=item["carga"],
+                concluido=False,
+            )
+            for item in preparados
+        ])
+        return len(preparados)
+
+    return _escrever(
+        "exercicios (criacao)", escrita,
+        lambda: fallback(preparados))
+
+
+def salvar_avaliacao(dados, fallback):
+    """Salva avaliacao fisica; retorna o id pelo ORM.
+
+    ``meta`` vazia grava None (a coluna e numeric). O trigger do
+    banco recalcula ``imc``; o valor enviado continua o mesmo de
+    antes. Altura/peso invalidos sao barrados na view, antes da
+    escrita, para nao estourar divisao por zero no trigger.
+    """
+    preparado = {
+        "cod_aluno": _inteiro(dados.get("cod_aluno")),
+        "cod_instrutor": _inteiro(dados.get("cod_instrutor")),
+        "data_avaliacao": dados.get("data_avaliacao"),
+        "peso": dados.get("peso"),
+        "altura": dados.get("altura"),
+        "imc": dados.get("imc"),
+        "meta": dados.get("meta"),
+        "observacoes": dados.get("observacoes") or "",
+    }
+
+    def escrita():
+        avaliacao = AvaliacaoFisicaEspelho.objects.using(
+            ALIAS_ERP).create(
+                cod_aluno_id=preparado["cod_aluno"],
+                cod_instrutor_id=preparado["cod_instrutor"],
+                data_avaliacao=preparado["data_avaliacao"],
+                peso=_decimal(preparado["peso"]),
+                altura=_decimal(preparado["altura"]),
+                imc=(_decimal(preparado["imc"])
+                     if preparado["imc"] is not None else None),
+                meta=(_decimal(preparado["meta"])
+                      if preparado["meta"] is not None else None),
+                observacoes=preparado["observacoes"],
+            )
+        return avaliacao.id
+
+    return _escrever(
+        "avaliacao fisica", escrita,
+        lambda: fallback(preparado))
+
+
+def marcar_exercicio_concluido(cod_exercicio, cod_aluno, fallback):
+    """Marca exercicio concluido, so do proprio aluno.
+
+    Conclusao e definitiva: a escrita so liga ``concluido``, nunca
+    desliga, e o filtro por aluno do treino impede marcar exercicio
+    alheio conhecendo o codigo. Retorna linhas alteradas (0 se ja
+    estava concluido). Idempotente: fallback seguro.
+    """
+    def escrita():
+        from django.db.models import Q
+
+        return ExercicioEspelho.objects.using(ALIAS_ERP).filter(
+            Q(concluido=False) | Q(concluido__isnull=True),
+            cod_exercicio=cod_exercicio,
+            cod_treino__cod_aluno_id=cod_aluno,
+        ).update(concluido=True)
+
+    return _escrever(
+        "exercicio (concluir)", escrita, fallback, idempotente=True)
+
+
+def sincronizar_conclusao_treino(cod_treino, cod_aluno, conclusao,
+                                 fallback):
+    """Grava treino.conclusao no escopo do aluno (idempotente)."""
+    def escrita():
+        return TreinoEspelho.objects.using(ALIAS_ERP).filter(
+            cod_treino=cod_treino,
+            cod_aluno_id=cod_aluno,
+        ).update(conclusao=bool(conclusao))
+
+    return _escrever(
+        "treino (sincronizar conclusao)", escrita, fallback,
+        idempotente=True)
