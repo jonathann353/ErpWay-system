@@ -113,12 +113,11 @@ class RotasPublicasEPapeisTests(SimpleTestCase):
 
     def test_dashboard_admin_renderiza_com_dependencias_mockadas(self):
         sessao(self.client, "admin")
-        resposta_api = SimpleNamespace(status_code=200, json=lambda: {"dados": []})
         buscas = {
-            "alunos": resposta_api,
-            "instrutores": resposta_api,
+            "alunos": [],
+            "instrutores": [],
             "pagamentos": [],
-            "avaliacoes": SimpleNamespace(data=[]),
+            "avaliacoes": [],
             "agenda": [],
             "planos": [],
         }
@@ -294,10 +293,9 @@ class FaturamentoTests(SimpleTestCase):
         sessao(self.client, "admin")
         pagamentos = [{"aluno": 1, "valor": 10, "status": "approved",
                        "criado_em": "2026-12-22"} for _ in range(60)]
-        resposta_api = SimpleNamespace(status_code=200, json=lambda: {"dados": []})
-        buscas = {"alunos": resposta_api, "instrutores": resposta_api,
+        buscas = {"alunos": [], "instrutores": [],
                   "pagamentos": pagamentos,
-                  "avaliacoes": SimpleNamespace(data=[]),
+                  "avaliacoes": [],
                   "agenda": [], "planos": []}
         with patch.object(views, "_paralelo", return_value=buscas), \
                 patch.object(views, "_linhas_supabase", return_value={}):
@@ -419,7 +417,7 @@ class ColdStartApiTests(SimpleTestCase):
             "alunos": timeout,
             "instrutores": timeout,
             "pagamentos": [],
-            "avaliacoes": SimpleNamespace(data=[]),
+            "avaliacoes": [],
             "agenda": [],
             "planos": [],
         }
@@ -560,7 +558,7 @@ class LeiturasOrmTests(SimpleTestCase):
                 patch.object(leituras_orm.PlanoEspelho, "objects", manager), \
                 self.assertLogs("aluno.leituras_orm", level="WARNING") as logs:
             self.assertEqual(leituras_orm.planos(lambda: esperado), esperado)
-        self.assertIn("fallback Supabase", logs.output[0])
+        self.assertIn("fallback anterior", logs.output[0])
 
     def test_notificacoes_orm_respeita_destinatario_e_conta_nao_lidas(self):
         query = MagicMock()
@@ -608,6 +606,126 @@ class LeiturasOrmTests(SimpleTestCase):
         self.assertEqual(usuario["username"], "maria")
         campos = manager.using.return_value.filter.return_value.values.call_args.args
         self.assertNotIn("possui_pagamento", campos)
+
+
+class LeiturasCompartilhadasOrmTests(SimpleTestCase):
+    """Fase 1: aluno/instrutor/treino/exercicio/avaliacao pelo ORM."""
+
+    def _manager(self, linhas):
+        manager = MagicMock()
+        manager.using.return_value.order_by.return_value.values.return_value = linhas
+        manager.using.return_value.filter.return_value.order_by.return_value.values.return_value = linhas
+        return manager
+
+    def test_alunos_orm_normaliza_fks_e_preserva_status_desconhecido(self):
+        manager = self._manager([{
+            "cod_aluno": 5, "nome": "Aluno", "status": None,
+            "cod_instrutor_id": 2, "cod_plano_id": 1, "id_auth": 9,
+        }])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.AlunoEspelho, "objects", manager):
+            linhas = leituras_orm.alunos(
+                lambda: self.fail("fallback nao deveria rodar"))
+        self.assertEqual(linhas[0]["Cod_instrutor"], 2)
+        self.assertEqual(linhas[0]["Cod_plano"], 1)
+        self.assertEqual(linhas[0]["ID_auth"], 9)
+        self.assertIsNone(linhas[0]["status"])
+        # Desconhecido nunca conta como ativo nem inativo.
+        self.assertIsNone(views.status_bool(linhas[0]["status"]))
+        self.assertEqual(views.status_texto(linhas[0]["status"]), "Sem status")
+
+    def test_alunos_do_instrutor_filtra_so_os_dele_e_vazio_ok(self):
+        manager = self._manager([])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.AlunoEspelho, "objects", manager):
+            self.assertEqual(
+                leituras_orm.alunos_do_instrutor(
+                    2, lambda: self.fail("sem fallback")), [])
+        manager.using.return_value.filter.assert_called_once_with(
+            cod_instrutor_id=2)
+
+    def test_treinos_com_exercicios_no_formato_da_api(self):
+        treinos = self._manager([{
+            "cod_treino": 10, "tipo_treino": "Peito",
+            "cod_aluno_id": 5, "cod_instrutor_id": 2,
+            "data_inicio": "2026-12-22", "conclusao": None,
+        }])
+        exercicios = self._manager([{
+            "cod_exercicio": 20, "cod_treino_id": 10,
+            "exercicio": "Supino", "serie": 4, "repeticao": 10,
+            "concluido": True,
+        }])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.TreinoEspelho, "objects", treinos), \
+                patch.object(leituras_orm.ExercicioEspelho, "objects", exercicios):
+            dados = leituras_orm.treinos_do_aluno_com_exercicios(
+                5, lambda: self.fail("sem fallback"))
+        treino = dados[0]["treino"]
+        self.assertEqual(treino["cod_aluno"], 5)
+        self.assertEqual(treino["cod_instrutor"], 2)
+        self.assertEqual(treino["exercicios"][0]["cod_treino"], 10)
+        self.assertTrue(treino["exercicios"][0]["concluido"])
+        treinos.using.return_value.filter.assert_called_once_with(
+            cod_aluno_id=5)
+        exercicios.using.return_value.filter.assert_called_once_with(
+            cod_treino_id__in=[10])
+
+    def test_aluno_sem_treino_devolve_lista_vazia(self):
+        treinos = self._manager([])
+        exercicios = self._manager([])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.TreinoEspelho, "objects", treinos), \
+                patch.object(leituras_orm.ExercicioEspelho, "objects", exercicios):
+            self.assertEqual(
+                leituras_orm.treinos_do_aluno_com_exercicios(
+                    5, lambda: self.fail("sem fallback")), [])
+        exercicios.using.assert_not_called()
+
+    def test_avaliacoes_orm_normaliza_decimal_data_e_vinculos(self):
+        from datetime import date
+        from decimal import Decimal
+
+        manager = self._manager([{
+            "id": 3, "cod_aluno_id": 5, "cod_instrutor_id": 2,
+            "data_avaliacao": date(2026, 12, 22),
+            "peso": Decimal("80.50"), "meta": Decimal("75"),
+        }])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(
+                    leituras_orm.AvaliacaoFisicaEspelho, "objects", manager):
+            linhas = leituras_orm.avaliacoes_do_aluno(
+                5, lambda: self.fail("sem fallback"))
+        self.assertEqual(linhas[0]["cod_aluno"], 5)
+        self.assertEqual(linhas[0]["cod_instrutor"], 2)
+        self.assertEqual(linhas[0]["peso"], 80.5)
+        self.assertEqual(linhas[0]["data_avaliacao"], "2026-12-22")
+
+    def test_erro_orm_em_leitura_compartilhada_cai_para_api(self):
+        manager = MagicMock()
+        manager.using.return_value.order_by.return_value.values.side_effect = (
+            RuntimeError("banco fora"))
+        esperado = [{"cod_aluno": 5, "status": "true"}]
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(leituras_orm.AlunoEspelho, "objects", manager), \
+                self.assertLogs("aluno.leituras_orm", level="WARNING"):
+            self.assertEqual(
+                leituras_orm.alunos(lambda: esperado), esperado)
+
+    def test_sem_orm_leitura_compartilhada_usa_caminho_anterior(self):
+        esperado = [{"cod_instrutor": 2, "nome": "Instrutor"}]
+        self.assertEqual(
+            leituras_orm.instrutores(lambda: esperado), esperado)
+
+    def test_codigo_por_id_auth_usa_campo_certo_por_tabela(self):
+        instrutor = self._manager([{"cod_instrutor": 2, "id_auth_id": 9}])
+        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+                patch.object(
+                    leituras_orm.InstrutorEspelho, "objects", instrutor):
+            codigo = leituras_orm.codigo_por_id_auth(
+                "instrutor", 9, lambda: self.fail("sem fallback"))
+        self.assertEqual(codigo, 2)
+        instrutor.using.return_value.filter.assert_called_once_with(
+            id_auth_id=9)
 
 
 class EscritasOrmTests(SimpleTestCase):

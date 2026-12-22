@@ -78,6 +78,36 @@ def _api_get(url):
         return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
                             timeout=API_TIMEOUT_RETRY)
 
+def _api_dados(url, chave='dados', vazio_404=False):
+    """Fallback de leitura na API Flask, ja no formato das telas.
+
+    So roda sem ORM configurado ou se a leitura ORM falhar. Erro
+    HTTP vira excecao para a degradacao que cada view ja tinha;
+    404 de colecao vazia devolve lista vazia quando pedido.
+    """
+    response = _api_get(url)
+    if vazio_404 and response.status_code == 404:
+        return []
+    response.raise_for_status()
+    dados = response.json()
+    if chave is None:
+        return dados
+    return dados.get(chave, []) if isinstance(dados, dict) else []
+
+
+def _api_aluno(cod_aluno):
+    linhas = _api_dados(
+        f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}')
+    return linhas[0] if linhas else {}
+
+
+def _api_treinos_aluno(cod_aluno):
+    dados = _api_dados(
+        f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}',
+        chave=None, vazio_404=True)
+    return dados if isinstance(dados, list) else []
+
+
 def _log_erro_api(mensagem, erro):
     """Falha esperada da API vira uma linha; erro inesperado mantem traceback."""
     if isinstance(erro, requests.exceptions.RequestException):
@@ -234,23 +264,28 @@ def _treinos_semana(cod_instrutor, hoje):
         cod_instrutor = int(cod_instrutor)
     except (TypeError, ValueError):
         pass
-    linhas = None
-    fonte = 'data_inicio'
-    # criado_em pode nao existir na tabela treino; nesse caso o select
-    # falha e caimos para data_inicio, sem quebrar o grafico.
-    for colunas, fonte_tentativa in (
-            ('cod_treino, data_inicio, criado_em', 'criado_em'),
-            ('cod_treino, data_inicio', 'data_inicio')):
-        try:
-            resp = supabase.table('treino').select(colunas) \
-                .eq('cod_instrutor', cod_instrutor).execute()
-            if getattr(resp, 'error', None):
-                raise RuntimeError(str(resp.error))
-            linhas = resp.data or []
-            fonte = fonte_tentativa
-            break
-        except Exception:
-            linhas = None
+    def _treinos_semana_fallback():
+        # criado_em pode nao existir em banco antigo; nesse caso o
+        # select falha e caimos para data_inicio, sem quebrar.
+        for colunas in ('cod_treino, data_inicio, criado_em',
+                        'cod_treino, data_inicio'):
+            try:
+                resp = supabase.table('treino').select(colunas) \
+                    .eq('cod_instrutor', cod_instrutor).execute()
+                if getattr(resp, 'error', None):
+                    raise RuntimeError(str(resp.error))
+                return resp.data or []
+            except Exception:
+                continue
+        return []
+
+    try:
+        linhas = leituras_orm.treinos_do_instrutor(
+            cod_instrutor, _treinos_semana_fallback)
+    except Exception:
+        linhas = []
+    fonte = ('criado_em' if any(t.get('criado_em') for t in linhas)
+             else 'data_inicio')
     por_dia = {}
     for treino in linhas or []:
         dia = _dia_criacao_treino(treino)
@@ -364,18 +399,21 @@ def status_texto(valor):
 
 
 def _linhas_supabase(tabela, coluna, ids):
-    """Busca linhas reais do Supabase por ids, sem inventar campo.
+    """Mapa {codigo: linha} pelo ORM, com fallback Supabase.
 
-    Usado quando a rota da API Flask nao devolve um campo que a tela
-    le (status, email, Cod_plano, foto). select('*') evita quebrar se
-    uma coluna opcional ainda nao existir na tabela.
+    Nome historico mantido para os chamadores. Usado quando uma tela
+    precisa completar campos; com ORM as linhas ja vem completas da
+    tabela, sem depender da API Flask acordar.
     """
     ids = [i for i in dict.fromkeys(ids or []) if i is not None]
     if not ids:
         return {}
     try:
-        resp = supabase.table(tabela).select('*').in_(coluna, ids).execute()
-        return {linha.get(coluna): linha for linha in (resp.data or [])}
+        return leituras_orm.linhas_compartilhadas_por_ids(
+            tabela, coluna, ids,
+            lambda: {linha.get(coluna): linha for linha in (
+                supabase.table(tabela).select('*')
+                .in_(coluna, ids).execute().data or [])})
     except Exception:
         logger.exception('Falha ao completar campos de %s', tabela)
         return {}
@@ -490,8 +528,13 @@ def so_instrutor(request):
 def aluno_do_instrutor(request, cod_aluno):
     if not so_instrutor(request):
         return False
-    resp = supabase.table("aluno").select("Cod_instrutor").eq("cod_aluno", cod_aluno).execute()
-    return bool(resp.data) and resp.data[0].get('Cod_instrutor') == request.session.get('cod_instrutor')
+    linha = _linha('aluno', 'cod_aluno', cod_aluno)
+    dono = linha.get('Cod_instrutor')
+    sessao = request.session.get('cod_instrutor')
+    try:
+        return dono is not None and int(dono) == int(sessao)
+    except (TypeError, ValueError):
+        return dono == sessao
 
 def pode_ver_aluno(request, cod_aluno):
     papel = request.session.get('papel')
@@ -508,8 +551,13 @@ def pode_ver_instrutor(request, cod_instrutor):
 def treino_do_instrutor(request, cod_treino):
     if not so_instrutor(request):
         return False
-    resp = supabase.table("treino").select("cod_instrutor").eq("cod_treino", cod_treino).execute()
-    return bool(resp.data) and resp.data[0].get('cod_instrutor') == request.session.get('cod_instrutor')
+    linha = _linha('treino', 'cod_treino', cod_treino)
+    dono = linha.get('cod_instrutor')
+    sessao = request.session.get('cod_instrutor')
+    try:
+        return dono is not None and int(dono) == int(sessao)
+    except (TypeError, ValueError):
+        return dono == sessao
 
 # --- Notificacoes e reflexo imediato entre paginas -------------------
 # Arquitetura: polling curto (8s) de /notificacoes/ por papel/vinculo.
@@ -531,11 +579,15 @@ def _ator(request):
     return papel, codigo, nome
 
 def _linha(tabela, coluna, codigo):
+    """Uma linha pelo ORM (compartilhada/planos), fallback Supabase."""
     if codigo is None:
         return {}
     try:
-        resp = supabase.table(tabela).select('*').eq(coluna, codigo).limit(1).execute()
-        return (resp.data or [{}])[0] or {}
+        return leituras_orm.linha_compartilhada(
+            tabela, coluna, codigo,
+            lambda: (supabase.table(tabela).select('*')
+                     .eq(coluna, codigo).limit(1)
+                     .execute().data or [{}])[0] or {})
     except Exception:
         return {}
 
@@ -928,8 +980,11 @@ def plano_atual_do_aluno(cod_aluno):
     mostrar o plano/valor novos, igual ao Pix, que ja le do banco.
     """
     try:
-        resp = supabase.table('aluno').select('Cod_plano').eq('cod_aluno', cod_aluno).execute()
-        linha = (resp.data or [{}])[0]
+        linha = leituras_orm.aluno_por_id(
+            cod_aluno,
+            lambda: (supabase.table('aluno').select('Cod_plano')
+                     .eq('cod_aluno', cod_aluno)
+                     .execute().data or [{}])[0] or {})
         cod_plano = linha.get('Cod_plano')
         if not cod_plano:
             return {}
@@ -961,13 +1016,21 @@ def perfil(request, cod_aluno):
     if not pode_ver_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
 
-    # Buscas independentes em paralelo (antes: 4 API Render + 2
-    # Supabase em fila, somando todos os tempos na abertura).
+    # Buscas independentes em paralelo pelo ORM; a API Flask so
+    # entra como fallback sem ORM ou em erro de leitura.
     _buscas = _paralelo(
-        aluno=lambda: _api_get(f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}'),
-        instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
-        treinos=lambda: _api_get(f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}'),
-        avaliacoes=lambda: _api_get(f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'),
+        aluno=lambda: leituras_orm.aluno_por_id(
+            cod_aluno, lambda: _api_aluno(cod_aluno)),
+        instrutores=lambda: leituras_orm.instrutores(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/instrutor')),
+        treinos=lambda: leituras_orm.treinos_do_aluno_com_exercicios(
+            cod_aluno, lambda: _api_treinos_aluno(cod_aluno)),
+        avaliacoes=lambda: leituras_orm.avaliacoes_do_aluno(
+            cod_aluno,
+            lambda: _api_dados(
+                f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}',
+                chave='avaliacoes', vazio_404=True)),
         pagamentos=lambda: leituras_orm.pagamentos_do_aluno(
             cod_aluno,
             lambda: supabase.table('pagamentos').select("*")
@@ -977,42 +1040,25 @@ def perfil(request, cod_aluno):
         catalogo=_catalogo_gifs,
     )
 
-    # 🔍 Buscar dados do aluno
     try:
-        response = _buscas['aluno']
-        if isinstance(response, Exception):
-            raise response
-
-        if response.status_code == 200:
-            dados = response.json()
-            dados_aluno = dados.get('dados', [])
-            aluno = dados_aluno[0] if dados_aluno else {}
-        else:
-            messages.error(request, "Erro ao buscar dados do aluno.")
+        if isinstance(_buscas['aluno'], Exception):
+            raise _buscas['aluno']
+        aluno = _buscas['aluno'] or {}
     except Exception as e:
-        _log_erro_api(f'Erro ao buscar aluno {cod_aluno} na API', e)
+        _log_erro_api(f'Erro ao buscar aluno {cod_aluno}', e)
         messages.error(request, 'Nao foi possivel carregar os dados do aluno agora.')
 
-    # 🔍 Buscar dados dos instrutores
     try:
-        response = _buscas['instrutores']
-        if isinstance(response, Exception):
-            raise response
-
-        if response.status_code == 200:
-            dados_instrutores_raw = response.json()
-            dados_instrutores = dados_instrutores_raw.get('dados', [])
-
-            mapa_instrutores = {
-                int(instrutor.get('cod_instrutor')): instrutor.get('nome')
-                for instrutor in dados_instrutores if isinstance(instrutor, dict)
-            }
-
-
-        else:
-            messages.error(request, "Erro ao buscar dados dos instrutores.")
+        if isinstance(_buscas['instrutores'], Exception):
+            raise _buscas['instrutores']
+        mapa_instrutores = {
+            int(instrutor.get('cod_instrutor')): instrutor.get('nome')
+            for instrutor in (_buscas['instrutores'] or [])
+            if isinstance(instrutor, dict)
+            and instrutor.get('cod_instrutor') is not None
+        }
     except Exception as e:
-        _log_erro_api('Erro ao buscar instrutores na API', e)
+        _log_erro_api('Erro ao buscar instrutores', e)
         messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
@@ -1047,23 +1093,13 @@ def perfil(request, cod_aluno):
 
         # Usa mapa_instrutores com int nas chaves
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
-        dados_instrutores_raw = response.json()
-        dados_instrutores = dados_instrutores_raw.get('dados', [])
-
-        mapa_instrutores = {
-            int(instrutor.get('cod_instrutor')): instrutor.get('nome')
-            for instrutor in dados_instrutores if isinstance(instrutor, dict) and instrutor.get('cod_instrutor') is not None
-        }
 
     # 🔍 Buscar treinos e exercícios
         try:
-            response = _buscas['treinos']
-            if isinstance(response, Exception):
-                raise response
-
-            if response.status_code == 200:
-                dados_treinos = response.json()
-
+            if isinstance(_buscas['treinos'], Exception):
+                raise _buscas['treinos']
+            dados_treinos = _buscas['treinos'] or []
+            if True:
                 if isinstance(dados_treinos, list):
                     for item in dados_treinos:
                         treino_data = item.get('treino', {})
@@ -1132,24 +1168,15 @@ def perfil(request, cod_aluno):
                                 except Exception:
                                     logger.exception('Erro ao sincronizar conclusao do treino %s', treino['cod_treino'])
                         treinos.append(treino)
-            elif response.status_code == 404:
-                treinos = []  # aluno sem treino: estado vazio, nao erro
-            else:
-                messages.error(request, "Erro ao buscar dados dos treinos.")
         except Exception as e:
             _log_erro_api(f'Erro ao buscar treinos do aluno {cod_aluno}', e)
             messages.error(request, 'Nao foi possivel carregar os treinos agora.')
 
-    # 🔍 Buscar avaliações
     try:
-        response = _buscas['avaliacoes']
-        if isinstance(response, Exception):
-            raise response
-
-        if response.status_code == 200:
-            dados = response.json()
-            lista_avaliacoes = dados.get('avaliacoes', [])
-
+        if isinstance(_buscas['avaliacoes'], Exception):
+            raise _buscas['avaliacoes']
+        lista_avaliacoes = _buscas['avaliacoes'] or []
+        if True:
             for item in lista_avaliacoes:
                 avaliacao = SimpleNamespace(**item)
                 if hasattr(avaliacao, 'data_avaliacao') and isinstance(avaliacao.data_avaliacao, str):
@@ -1161,10 +1188,6 @@ def perfil(request, cod_aluno):
 
             avaliacoes = sorted(avaliacoes, key=lambda x: x.data_avaliacao, reverse=True)
             ultima_avaliacao = avaliacoes[0] if avaliacoes else None
-        elif response.status_code == 404:
-            avaliacoes = []  # aluno sem avaliacoes: estado vazio
-        else:
-            messages.error(request, "Erro ao buscar avaliações.")
     except Exception as e:
         _log_erro_api(f'Erro ao buscar avaliacoes do aluno {cod_aluno}', e)
         messages.error(request, 'Nao foi possivel carregar as avaliacoes agora.')
@@ -1314,15 +1337,11 @@ def listar_treinos_do_aluno(request, cod_aluno):
         return JsonResponse({"message": "Método não permitido."}, status=405)
 
     try:
-        url = f"{BASE_URL}/detalhes/treino/aluno/{cod_aluno}"
-        response = _api_get(url)
-        if response.status_code == 404:
-            return JsonResponse([], safe=False)  # sem treino: lista vazia
-        response.raise_for_status()
-        data = response.json()
+        data = leituras_orm.treinos_do_aluno_com_exercicios(
+            cod_aluno, lambda: _api_treinos_aluno(cod_aluno))
         return JsonResponse(data, safe=False)
-    except requests.exceptions.RequestException as _erro_api:
-        _log_erro_api(f'Erro ao consultar treinos do aluno {cod_aluno}', _erro_api)
+    except Exception as erro:
+        _log_erro_api(f'Erro ao consultar treinos do aluno {cod_aluno}', erro)
         return JsonResponse({"message": "Erro ao consultar treinos.", "erro": "Não foi possível consultar os treinos agora."}, status=400)
 
     
@@ -1335,20 +1354,24 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
     gravado, ou None se nao foi possivel sincronizar.
     """
     try:
-        resp_ex = supabase.table('exercicio') \
-            .select('cod_exercicio, cod_treino, concluido') \
-            .eq('cod_exercicio', cod_exercicio).execute()
-        linhas_ex = resp_ex.data or []
+        linha_ex = leituras_orm.exercicio_por_id(
+            cod_exercicio,
+            lambda: (supabase.table('exercicio')
+                     .select('cod_exercicio, cod_treino, concluido')
+                     .eq('cod_exercicio', cod_exercicio)
+                     .execute().data or [{}])[0] or {})
+        linhas_ex = [linha_ex] if linha_ex else []
         if not linhas_ex:
             return None
-        cod_treino = linhas_ex[0].get('cod_treino')
+        cod_treino = linha_ex.get('cod_treino')
         if cod_treino is None:
             return None
 
-        resp_todos = supabase.table('exercicio') \
-            .select('cod_exercicio, concluido') \
-            .eq('cod_treino', cod_treino).execute()
-        exercicios = resp_todos.data or []
+        exercicios = leituras_orm.exercicios_do_treino(
+            cod_treino,
+            lambda: supabase.table('exercicio')
+            .select('cod_exercicio, concluido')
+            .eq('cod_treino', cod_treino).execute().data or [])
         if not exercicios:
             exercicios = linhas_ex
 
@@ -1385,9 +1408,13 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
         # Exercicio concluido pelo aluno e definitivo: nao desmarca.
         if not status:
             try:
-                resp_atual = supabase.table('exercicio').select('concluido') \
-                    .eq('cod_exercicio', cod_exercicio).execute()
-                linhas_atual = resp_atual.data or []
+                linha_atual = leituras_orm.exercicio_por_id(
+                    cod_exercicio,
+                    lambda: (supabase.table('exercicio')
+                             .select('concluido')
+                             .eq('cod_exercicio', cod_exercicio)
+                             .execute().data or [{}])[0] or {})
+                linhas_atual = [linha_atual] if linha_atual else []
                 if linhas_atual and status_bool(linhas_atual[0].get('concluido')) is True:
                     messages.info(request, 'Exercício já concluído. Conclusão não pode ser desmarcada.')
                     return redirect('perfil', cod_aluno=cod_aluno)
@@ -1475,29 +1502,22 @@ def cadastrar_aluno(request):
 def graficos(request):
     if not so_admin(request):
         return render(request, '403.html', status=403)
-    url = 'https://api-flask-academia.onrender.com/listar/aluno'
-
     try:
-        response = _api_get(url)
-        response.raise_for_status()
-        dados_grafico = response.json()
-        alunos = dados_grafico.get('dados', []) if isinstance(dados_grafico, dict) else dados_grafico
-
+        alunos = leituras_orm.alunos(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/aluno'))
         ativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is True)
         inativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is False)
-
         labels = ['Ativos', 'Inativos']
         data = [ativos, inativos]
-
-    except Exception as e:
+    except Exception:
         logger.exception('Erro ao buscar dados do grafico')
         labels = ['Ativos', 'Inativos']
         data = [0, 0]
-
     return render(request, 'aluno/dashboard.html', {
         'labels': labels,
         'data': data
-    })  
+    })
 
 @login_required_custom
 @never_cache
@@ -1509,71 +1529,58 @@ def dashboard(request):
     if not so_admin(request):
         return render(request, '403.html', status=403)
 
-    # Buscas independentes em paralelo: antes eram 6 chamadas em fila
-    # (2 API Render + 4 Supabase), somando todos os tempos.
+    # Buscas independentes em paralelo pelo ORM; API Flask/Supabase
+    # so como fallback sem ORM ou em erro de leitura.
     _buscas = _paralelo(
-        alunos=lambda: _api_get('https://api-flask-academia.onrender.com/listar/aluno'),
-        instrutores=lambda: _api_get('https://api-flask-academia.onrender.com/listar/instrutor'),
+        alunos=lambda: leituras_orm.alunos(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/aluno')),
+        instrutores=lambda: leituras_orm.instrutores(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/instrutor')),
         pagamentos=_todos_pagamentos_dashboard,
-        avaliacoes=lambda: supabase.table("avaliacao_fisica").select("cod_instrutor").limit(1000).execute(),
+        avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
+            lambda: supabase.table("avaliacao_fisica")
+            .select("cod_instrutor").limit(1000).execute().data or []),
         agenda=lambda: leituras_orm.aulas_experimentais(
             lambda: supabase.table("aulas_experimentais").select("*")
             .order("data_aula", desc=False).limit(20).execute().data or []),
         planos=consultar_planos_supabase,
     )
 
-    # --- Consulta de alunos ---
     try:
-        response = _buscas['alunos']
-        if isinstance(response, Exception):
-            raise response
-
-        if response.status_code == 200:
-            dados_api = response.json().get('dados', [])
-        else:
-            dados_api = []
-            error_message = response.json().get('message', 'Erro desconhecido')
-            messages.error(request, f"Erro ao buscar alunos: {error_message}")
-
-    except requests.exceptions.RequestException as e:
+        if isinstance(_buscas['alunos'], Exception):
+            raise _buscas['alunos']
+        dados_api = _buscas['alunos'] or []
+    except Exception as e:
         dados_api = []
-        _log_erro_api('Erro de conexao com a API ao listar alunos', e)
+        _log_erro_api('Erro ao listar alunos', e)
         messages.error(request, 'Nao foi possivel carregar os alunos agora.')
 
-    # --- Consulta de instrutores ---
     instrutores = []
     try:
-        response_instrutor = _buscas['instrutores']
-        if isinstance(response_instrutor, Exception):
-            raise response_instrutor
-
-        if response_instrutor.status_code == 200:
-            dados_instrutor = response_instrutor.json().get('dados', [])
-            instrutores = dados_instrutor
-            # /listar/instrutor nao devolve email/status: completar da
-            # tabela, senao todo instrutor aparece Inativo/sem e-mail e
-            # salvar a edicao apagava os dois.
-            linhas_instrutor = _linhas_supabase(
-                'instrutor', 'cod_instrutor',
-                [i.get('cod_instrutor') for i in instrutores])
-            for instrutor in instrutores:
-                _completar(instrutor, linhas_instrutor.get(instrutor.get('cod_instrutor')),
-                           ('email', 'status', 'foto', 'foto_url'))
-                instrutor['email'] = limpar_none(instrutor.get('email'))
-                instrutor['foto_url'] = _foto_url(instrutor)
-                instrutor['status'] = status_bool(instrutor.get('status'))
-
-            mapa_instrutores = {
-                instrutor['cod_instrutor']: instrutor['nome']
-                for instrutor in instrutores
-            }
-
-        else:
-            error_message = response_instrutor.json().get('message', 'Erro desconhecido')
-            messages.error(request, f"Erro ao buscar instrutores: {error_message}")
-
-    except requests.exceptions.RequestException as e:
-        _log_erro_api('Erro de conexao com a API ao listar instrutores', e)
+        if isinstance(_buscas['instrutores'], Exception):
+            raise _buscas['instrutores']
+        instrutores = _buscas['instrutores'] or []
+        # No fallback a API nao devolve email/status: completar da
+        # tabela, senao todo instrutor aparece Inativo/sem e-mail e
+        # salvar a edicao apagava os dois. Pelo ORM ja vem completo.
+        linhas_instrutor = _linhas_supabase(
+            'instrutor', 'cod_instrutor',
+            [i.get('cod_instrutor') for i in instrutores])
+        for instrutor in instrutores:
+            _completar(instrutor, linhas_instrutor.get(instrutor.get('cod_instrutor')),
+                       ('email', 'status', 'foto', 'foto_url'))
+            instrutor['email'] = limpar_none(instrutor.get('email'))
+            instrutor['foto_url'] = _foto_url(instrutor)
+            instrutor['status'] = status_bool(instrutor.get('status'))
+        mapa_instrutores = {
+            instrutor['cod_instrutor']: instrutor['nome']
+            for instrutor in instrutores
+            if instrutor.get('cod_instrutor') is not None
+        }
+    except Exception as e:
+        _log_erro_api('Erro ao listar instrutores', e)
         messages.error(request, 'Nao foi possivel carregar os instrutores agora.')
 
     # --- Processa os alunos ---
@@ -1651,7 +1658,7 @@ def dashboard(request):
         resp_aval = _buscas['avaliacoes']
         if isinstance(resp_aval, Exception):
             raise resp_aval
-        for aval in (resp_aval.data or []):
+        for aval in (resp_aval or []):
             cod = aval.get('cod_instrutor')
             if cod is not None:
                 avaliacoes_por_instrutor[cod] = avaliacoes_por_instrutor.get(cod, 0) + 1
@@ -1751,10 +1758,14 @@ def gerenciar_plano(request):
                 .update(dados_supabase).eq("id", int(plano_id)).execute())
             messages.success(request, 'Plano atualizado com sucesso!')
             try:
-                resp_alunos = supabase.table('aluno').select('cod_aluno') \
-                    .eq('Cod_plano', int(plano_id)).limit(500).execute()
+                codigos = leituras_orm.codigos_alunos_do_plano(
+                    int(plano_id),
+                    lambda: [a.get('cod_aluno') for a in (
+                        supabase.table('aluno').select('cod_aluno')
+                        .eq('Cod_plano', int(plano_id)).limit(500)
+                        .execute().data or [])])
                 _notificar(request,
-                           [('aluno', a.get('cod_aluno')) for a in (resp_alunos.data or [])],
+                           [('aluno', codigo) for codigo in codigos],
                            'plano_editado', 'Seu plano foi atualizado',
                            f"O plano {nome} agora custa R$ {valor_mensal:.2f} por mês.",
                            'plano', int(plano_id))
@@ -1810,19 +1821,17 @@ def agendar_aula_experimental(request):
 def relatorio_csv(request):
     if not so_admin(request):
         return render(request, '403.html', status=403)
-    alunos = []
-    instrutores = []
     try:
-        resp = _api_get('https://api-flask-academia.onrender.com/listar/aluno')
-        if resp.status_code == 200:
-            alunos = resp.json().get('dados', [])
-    except requests.exceptions.RequestException:
+        alunos = leituras_orm.alunos(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/aluno'))
+    except Exception:
         alunos = []
     try:
-        resp = _api_get('https://api-flask-academia.onrender.com/listar/instrutor')
-        if resp.status_code == 200:
-            instrutores = resp.json().get('dados', [])
-    except requests.exceptions.RequestException:
+        instrutores = leituras_orm.instrutores(
+            lambda: _api_dados(
+                'https://api-flask-academia.onrender.com/listar/instrutor'))
+    except Exception:
         instrutores = []
     mapa = {i.get('cod_instrutor'): i.get('nome') for i in instrutores}
     carga = {}
@@ -1927,21 +1936,29 @@ def login_view(request):
                         return redirect('dashboard')
 
                     # Verifica se é instrutor
-                    instrutor_response = supabase.table("instrutor").select("cod_instrutor").eq("ID_auth", user['id']).execute()
-                    instrutor_data = instrutor_response.data
+                    cod_instrutor = leituras_orm.codigo_por_id_auth(
+                        'instrutor', user['id'],
+                        lambda: ((supabase.table("instrutor")
+                                  .select("cod_instrutor")
+                                  .eq("ID_auth", user['id'])
+                                  .execute().data or [{}])[0] or {})
+                        .get('cod_instrutor'))
 
-                    if instrutor_data:
-                        cod_instrutor = instrutor_data[0]['cod_instrutor']
+                    if cod_instrutor:
                         request.session['papel'] = 'instrutor'
                         request.session['cod_instrutor'] = cod_instrutor
                         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
                     # Verifica se é aluno
-                    aluno_response = supabase.table("aluno").select("cod_aluno").eq("ID_auth", user['id']).execute()
-                    aluno_data = aluno_response.data
+                    cod_aluno = leituras_orm.codigo_por_id_auth(
+                        'aluno', user['id'],
+                        lambda: ((supabase.table("aluno")
+                                  .select("cod_aluno")
+                                  .eq("ID_auth", user['id'])
+                                  .execute().data or [{}])[0] or {})
+                        .get('cod_aluno'))
 
-                    if aluno_data:
-                        cod_aluno = aluno_data[0]['cod_aluno']
+                    if cod_aluno:
                         request.session['papel'] = 'aluno'
                         request.session['cod_aluno'] = cod_aluno
                         return redirect('perfil', cod_aluno=cod_aluno)
@@ -2000,35 +2017,44 @@ def dashboard_instrutor(request, cod_instrutor=None):
     if not pode_ver_instrutor(request, cod_instrutor):
         return render(request, '403.html', status=403)
 
-    def _treinos_instrutor():
-        # Uma consulta so para ultimos treinos, contador e grafico da
-        # semana (antes eram 3 consultas + 1 do grafico).
-        for colunas, fonte in (
-                ('cod_treino, tipo_treino, data_inicio, cod_aluno, criado_em', 'criado_em'),
-                ('cod_treino, tipo_treino, data_inicio, cod_aluno', 'data_inicio')):
+    def _treinos_instrutor_fallback():
+        for colunas in (
+                'cod_treino, tipo_treino, data_inicio, cod_aluno, criado_em',
+                'cod_treino, tipo_treino, data_inicio, cod_aluno'):
             try:
                 resp = supabase.table('treino').select(colunas) \
                     .eq('cod_instrutor', cod_instrutor) \
                     .order('data_inicio', desc=True).execute()
                 if getattr(resp, 'error', None):
                     raise RuntimeError(str(resp.error))
-                return resp.data or [], fonte
+                return resp.data or []
             except Exception:
                 continue
-        return [], 'data_inicio'
+        return []
+
+    def _treinos_instrutor():
+        linhas = leituras_orm.treinos_do_instrutor(
+            cod_instrutor, _treinos_instrutor_fallback)
+        fonte = ('criado_em' if any(t.get('criado_em') for t in linhas)
+                 else 'data_inicio')
+        return linhas, fonte
 
     def _avaliacoes_instrutor():
-        # Uma consulta so para ultimas, contador total e do mes.
-        resp = supabase.table('avaliacao_fisica') \
-            .select('id, data_avaliacao, cod_aluno') \
-            .eq('cod_instrutor', cod_instrutor) \
-            .order('data_avaliacao', desc=True).execute()
-        return resp.data or []
+        return leituras_orm.avaliacoes_do_instrutor(
+            cod_instrutor,
+            lambda: supabase.table('avaliacao_fisica')
+            .select('id, data_avaliacao, cod_aluno')
+            .eq('cod_instrutor', cod_instrutor)
+            .order('data_avaliacao', desc=True).execute().data or [])
 
     # Buscas independentes em paralelo. O nome do instrutor vem da
     # tabela (1 linha), nao mais da lista inteira da API no Render.
     _buscas = _paralelo(
-        alunos=lambda: _api_get(f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}'),
+        alunos=lambda: leituras_orm.alunos_do_instrutor(
+            cod_instrutor,
+            lambda: _api_dados(
+                f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}',
+                chave='alunos', vazio_404=True)),
         instrutor=lambda: _linhas_supabase('instrutor', 'cod_instrutor', [cod_instrutor]),
         treinos=_treinos_instrutor,
         avaliacoes=_avaliacoes_instrutor,
@@ -2042,17 +2068,11 @@ def dashboard_instrutor(request, cod_instrutor=None):
     )
 
     try:
-        response = _buscas['alunos']
-        if isinstance(response, Exception):
-            raise response
-        if response.status_code == 404:
-            data = {'alunos': []}
-        else:
-            response.raise_for_status()
-            data = response.json()
-        alunos = data.get('alunos', []) if isinstance(data, dict) else []
-    except requests.exceptions.RequestException as e:
-        _log_erro_api(f'Erro ao buscar alunos do instrutor {cod_instrutor} na API', e)
+        if isinstance(_buscas['alunos'], Exception):
+            raise _buscas['alunos']
+        alunos = _buscas['alunos'] or []
+    except Exception as e:
+        _log_erro_api(f'Erro ao buscar alunos do instrutor {cod_instrutor}', e)
         return render(request, 'instrutor/dashboard.html', {
             'cod_instrutor': cod_instrutor,
             'instrutor_nome': 'Nome não disponível',
@@ -2066,7 +2086,7 @@ def dashboard_instrutor(request, cod_instrutor=None):
             'hoje_iso': hoje.isoformat(),
             'aulas_experimentais': [], 'aulas_experimentais_detalhes': [],
             'agenda_disponivel': False,
-            'error': 'Erro ao se comunicar com a API.',
+            'error': 'Erro ao carregar seus alunos agora.',
         })
 
     # Completar status/foto/documento e ultimo treino em paralelo.
@@ -2074,12 +2094,14 @@ def dashboard_instrutor(request, cod_instrutor=None):
     def _ultimos_por_aluno():
         if not ids_alunos:
             return {}
-        resp = supabase.table('treino') \
-            .select('cod_aluno, data_inicio, tipo_treino') \
-            .in_('cod_aluno', ids_alunos) \
-            .order('data_inicio', desc=True).execute()
+        linhas = leituras_orm.ultimos_treinos_dos_alunos(
+            ids_alunos,
+            lambda: supabase.table('treino')
+            .select('cod_aluno, data_inicio, tipo_treino')
+            .in_('cod_aluno', ids_alunos)
+            .order('data_inicio', desc=True).execute().data or [])
         mapa = {}
-        for linha in (resp.data or []):
+        for linha in linhas:
             cod = linha.get('cod_aluno')
             if cod not in mapa:
                 quando = str(linha.get('data_inicio') or '')[:10]
@@ -2236,60 +2258,39 @@ def listar_avaliacoes(request, cod_aluno):
     if not pode_ver_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)
     try:
-        url = f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}'
-        response = _api_get(url)
-
-        if response.status_code == 200:
-            dados = response.json()
-            lista_avaliacoes = dados.get('avaliacoes', [])
-
-            if isinstance(lista_avaliacoes, list):
-                avaliacoes = []
-
-                for item in lista_avaliacoes:
-                    avaliacao = SimpleNamespace(**item)
-                    if hasattr(avaliacao, 'data_avaliacao') and isinstance(avaliacao.data_avaliacao, str):
-                        try:
-                            avaliacao.data_avaliacao = datetime.strptime(avaliacao.data_avaliacao, '%Y-%m-%d').date()
-                        except ValueError:
-                            pass
-                    avaliacoes.append(avaliacao)
-
-                avaliacoes = sorted(
-                    avaliacoes,
-                    key=lambda x: x.data_avaliacao,
-                    reverse=True
-                )
-
-                # 🔥 Salvar na sessão para usar na view perfil
-                request.session['avaliacoes'] = [
-                    {
-                        'data_avaliacao': str(av.data_avaliacao),
-                        'peso': av.peso,
-                        'altura': av.altura,
-                        'imc': av.imc,
-                        'cod_instrutor': av.cod_instrutor,
-                        'cod_aluno': av.cod_aluno,
-                        'observacoes': getattr(av, 'observacoes', '')
-                    }
-                    for av in avaliacoes
-                ]
-
-                request.session['ultima_avaliacao'] = request.session['avaliacoes'][0] if avaliacoes else None
-
-        elif response.status_code == 404:
-            avaliacoes = []  # aluno sem avaliacoes: estado vazio
-        elif response.status_code == 404:
-            request.session['avaliacoes'] = []
-            request.session['ultima_avaliacao'] = None
-        else:
-            messages.error(request, "Erro ao buscar avaliações.")
+        lista_avaliacoes = leituras_orm.avaliacoes_do_aluno(
+            cod_aluno,
+            lambda: _api_dados(
+                f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}',
+                chave='avaliacoes', vazio_404=True))
+        avaliacoes = []
+        for item in lista_avaliacoes or []:
+            avaliacao = SimpleNamespace(**item)
+            if hasattr(avaliacao, 'data_avaliacao') and isinstance(avaliacao.data_avaliacao, str):
+                try:
+                    avaliacao.data_avaliacao = datetime.strptime(avaliacao.data_avaliacao, '%Y-%m-%d').date()
+                except ValueError:
+                    pass
+            avaliacoes.append(avaliacao)
+        avaliacoes = sorted(
+            avaliacoes, key=lambda x: x.data_avaliacao, reverse=True)
+        request.session['avaliacoes'] = [
+            {
+                'data_avaliacao': str(av.data_avaliacao),
+                'peso': av.peso,
+                'altura': av.altura,
+                'imc': av.imc,
+                'cod_instrutor': av.cod_instrutor,
+                'cod_aluno': av.cod_aluno,
+                'observacoes': getattr(av, 'observacoes', '')
+            }
+            for av in avaliacoes
+        ]
+        request.session['ultima_avaliacao'] = (
+            request.session['avaliacoes'][0] if avaliacoes else None)
     except Exception:
-        messages.error(request, "Erro de conexão com a API de avaliações.")
-
-    # ✅ Corrigido — envia apenas o código do aluno
+        messages.error(request, "Erro ao buscar avaliações.")
     return redirect('perfil', cod_aluno=cod_aluno)
-
 
 def adicionar_treino(request):
 
@@ -2561,21 +2562,35 @@ def gerar_relatorio_pdf(request, cod_aluno):
         return render(request, '403.html', status=403)
 
     try:
-        # Aluno direto do banco; o escopo já foi conferido em pode_ver_aluno
-        # (instrutor só aluno dele, aluno só ele mesmo).
-        aluno_resp = supabase.table("aluno").select("*").eq("cod_aluno", cod_aluno).execute()
-        if not aluno_resp.data:
+        # Leituras pelo ORM; escopo ja conferido em pode_ver_aluno
+        # (instrutor so aluno dele, aluno so ele mesmo).
+        aluno_data = leituras_orm.aluno_por_id(
+            cod_aluno,
+            lambda: (supabase.table("aluno").select("*")
+                     .eq("cod_aluno", cod_aluno)
+                     .execute().data or [{}])[0] or {})
+        if not aluno_data:
             return HttpResponse("Aluno não encontrado.", status=404)
-        aluno_data = aluno_resp.data[0]
-
-        treinos_resp = supabase.table("treino").select("*").eq("cod_aluno", cod_aluno).execute()
-        treinos = treinos_resp.data or []
+        treinos = leituras_orm.treinos_do_aluno(
+            cod_aluno,
+            lambda: supabase.table("treino").select("*")
+            .eq("cod_aluno", cod_aluno).execute().data or [])
+        exercicios = leituras_orm.exercicios_dos_treinos(
+            [t["cod_treino"] for t in treinos],
+            lambda: [ex for treino in treinos for ex in (
+                supabase.table("exercicio").select("*")
+                .eq("cod_treino", treino["cod_treino"])
+                .execute().data or [])])
+        por_treino = {}
+        for exercicio in exercicios:
+            por_treino.setdefault(
+                exercicio.get("cod_treino"), []).append(exercicio)
         for treino in treinos:
-            exercicios_resp = supabase.table("exercicio").select("*").eq("cod_treino", treino["cod_treino"]).execute()
-            treino["exercicios"] = exercicios_resp.data or []
-
-        avaliacoes_resp = supabase.table("avaliacao_fisica").select("*").eq("cod_aluno", cod_aluno).execute()
-        avaliacoes = avaliacoes_resp.data or []
+            treino["exercicios"] = por_treino.get(treino["cod_treino"], [])
+        avaliacoes = leituras_orm.avaliacoes_do_aluno(
+            cod_aluno,
+            lambda: supabase.table("avaliacao_fisica").select("*")
+            .eq("cod_aluno", cod_aluno).execute().data or [])
 
         pdf_bytes = _pdf_relatorio_aluno(
             aluno_data, treinos, avaliacoes, _grafico_imc_png(avaliacoes))
@@ -2664,19 +2679,23 @@ def gerar_relatorio_pdf_instrutor(request, cod_instrutor):
     if not so_admin(request):
         return render(request, '403.html', status=403)
     try:
-        resp = supabase.table("instrutor").select("*").eq(
-            "cod_instrutor", cod_instrutor).execute()
-        if not resp.data:
+        instrutor_data = _linha('instrutor', 'cod_instrutor', cod_instrutor)
+        if not instrutor_data:
             return HttpResponse("Instrutor não encontrado.", status=404)
-        instrutor_data = resp.data[0]
-        alunos = supabase.table("aluno").select("*").eq(
-            "Cod_instrutor", cod_instrutor).execute().data or []
-        treinos = supabase.table("treino").select("cod_treino").eq(
-            "cod_instrutor", cod_instrutor).execute().data or []
-        avaliacoes = supabase.table("avaliacao_fisica").select("id").eq(
-            "cod_instrutor", cod_instrutor).execute().data or []
+        alunos = leituras_orm.alunos_do_instrutor(
+            cod_instrutor,
+            lambda: supabase.table("aluno").select("*").eq(
+                "Cod_instrutor", cod_instrutor).execute().data or [])
+        total_treinos = leituras_orm.contagem_treinos_instrutor(
+            cod_instrutor,
+            lambda: len(supabase.table("treino").select("cod_treino").eq(
+                "cod_instrutor", cod_instrutor).execute().data or []))
+        total_avaliacoes = leituras_orm.contagem_avaliacoes_instrutor(
+            cod_instrutor,
+            lambda: len(supabase.table("avaliacao_fisica").select("id").eq(
+                "cod_instrutor", cod_instrutor).execute().data or []))
         pdf_bytes = _pdf_relatorio_instrutor(
-            instrutor_data, alunos, len(treinos), len(avaliacoes))
+            instrutor_data, alunos, total_treinos, total_avaliacoes)
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
         response['Content-Disposition'] = (
             f'inline; filename="relatorio_instrutor_{cod_instrutor}.pdf"')
@@ -3123,8 +3142,10 @@ def listar_pagamentos(request, cod_aluno):
         if 'criado_em' in pag and pag['criado_em']:
             pag['criado_em'] = parser.parse(pag['criado_em'])
 
-    aluno_resp = supabase.table('aluno').select("*").eq('cod_aluno', cod_aluno).single().execute()
-    aluno = aluno_resp.data
+    aluno = leituras_orm.aluno_por_id(
+        cod_aluno,
+        lambda: supabase.table('aluno').select("*")
+        .eq('cod_aluno', cod_aluno).single().execute().data or {})
 
     return render(request, 'dashboard_pagamentos.html', {
         'pagamentos': pagamentos,
