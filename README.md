@@ -70,7 +70,9 @@ python manage.py runserver
 A aplicação fica em `http://127.0.0.1:8000/`. As variáveis estão
 documentadas em [`.env.example`](.env.example); nenhum segredo vai
 para o repositório. Os SQLs manuais que o banco atual espera estão
-em [`docs/sql/`](docs/sql/) e viram migrations na Fase 1.
+em [`docs/sql/`](docs/sql/); a baseline de migrations da Fase 1
+esta em `aluno/migrations/0001_baseline_fase1.py` (sem DDL, ver
+[`docs/fase1/migrations-baseline.md`](docs/fase1/migrations-baseline.md)).
 
 ## Testes
 

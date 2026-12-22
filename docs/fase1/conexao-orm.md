@@ -43,10 +43,11 @@ com o `.env` preenchido: suíte nunca conecta no banco real.
 
 ## Limites desta etapa
 
-- Não rode `makemigrations` nem `migrate` por causa dos models
-  espelho: eles são `managed=False` e as tabelas já existem. A
-  primeira migration de verdade nasce com o banco novo/modelo
-  multi-tenant, em etapa própria.
+- Não rode `migrate` por causa dos models espelho: eles são
+  `managed=False` e as tabelas já existem. A baseline
+  `0001_baseline_fase1` só registra o estado, sem DDL; o primeiro
+  `migrate` de verdade segue `migrations-baseline.md`, em etapa
+  própria e com backup antes.
 - O alias não muda sessão nem autenticação: `default` continua
   SQLite até a etapa que migrar isso com validação própria.
 - Senha do banco só no `.env` local e no gerenciador de senhas. Se
