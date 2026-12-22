@@ -2,10 +2,10 @@
 
 A conexão PostgreSQL entra como alias separado `erp`, ao lado do
 SQLite local (`default`). Sem as variáveis preenchidas, o alias não
-existe e o sistema continua exatamente como hoje: telas pelo
-Supabase/API Flask, sessões no SQLite, testes com mocks. Nenhuma
-leitura ou escrita usa o alias ainda; a troca é por etapas, com
-`Model.objects.using("erp")` quando cada leitura migrar.
+existe e o sistema continua exatamente como antes: telas pelo
+Supabase/API Flask, sessões no SQLite, testes com mocks. As
+leituras ERP-only já usam o alias via `aluno/leituras_orm.py`
+(ver `leituras-orm.md`), com fallback Supabase sem configuração.
 
 ## Preencher o `.env` local
 
