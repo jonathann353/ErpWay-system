@@ -14,7 +14,15 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from aluno import escritas_orm, leituras_orm, plataforma, views
+from aluno import views
+
+from .dominios.core import escritas_orm
+
+from .dominios.core import leituras_orm
+
+from .dominios.plataforma import plataforma
+from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.core import base
 
 
 class FakeQuery:
@@ -124,8 +132,8 @@ class RotasPublicasEPapeisTests(SimpleTestCase):
             "agenda": [],
             "planos": [],
         }
-        with patch.object(views, "_paralelo", return_value=buscas), \
-                patch.object(views, "_linhas_supabase", return_value={}):
+        with patch.object(base, "_paralelo", return_value=buscas), \
+                patch.object(base, "_linhas_supabase", return_value={}):
             resposta = self.client.get("/dashboard/")
         self.assertEqual(resposta.status_code, 200)
 
@@ -170,19 +178,19 @@ class PixTests(SimpleTestCase):
             }
         }
         supabase = FakeSupabase()
-        with patch.object(views, "sdk", sdk), \
-                patch.object(views, "supabase", supabase), \
+        with patch.object(base, "sdk", sdk), \
+                patch.object(base, "supabase", supabase), \
                 patch.object(
-                    views, "plano_atual_do_aluno",
+                    pagamentos_views, "plano_atual_do_aluno",
                     return_value={"Cod_plano": 1, "valor_mensalidade": 350}), \
                 patch.object(
-                    views, "_linha",
+                    base, "_linha",
                     return_value={"nome": "Aluno", "sobrenome": "Teste",
                                   "email": "aluno@example.com"}), \
                 patch.object(
-                    views, "_cancelar_pix_pendentes",
+                    pagamentos_views, "_cancelar_pix_pendentes",
                     return_value=(True, None)), \
-                patch.object(views, "_notificar"):
+                patch.object(base, "_notificar"):
             resposta = self.client.post(
                 "/pagamento/5/",
                 data={
@@ -218,8 +226,8 @@ class PixTests(SimpleTestCase):
                 "valor": 350,
             }]
         })
-        with patch.object(views, "sdk", sdk), \
-                patch.object(views, "supabase", supabase):
+        with patch.object(base, "sdk", sdk), \
+                patch.object(base, "supabase", supabase):
             resposta = self.client.post("/pagamento/5/cancelar/999/")
 
         self.assertEqual(resposta.status_code, 400)
@@ -246,7 +254,7 @@ class LoginSegurancaTests(SimpleTestCase):
 
     def _login(self, usuario, username="maria", senha="errada"):
         supabase = FakeSupabase({"auth_user": [usuario] if usuario else []})
-        with patch.object(views, "supabase", supabase):
+        with patch.object(base, "supabase", supabase):
             return self.client.post("/", {"username": username, "password": senha})
 
     def test_usuario_inexistente_e_senha_errada_mesma_mensagem(self):
@@ -308,8 +316,8 @@ class FaturamentoTests(SimpleTestCase):
                   "pagamentos": pagamentos,
                   "avaliacoes": [],
                   "agenda": [], "planos": []}
-        with patch.object(views, "_paralelo", return_value=buscas), \
-                patch.object(views, "_linhas_supabase", return_value={}):
+        with patch.object(base, "_paralelo", return_value=buscas), \
+                patch.object(base, "_linhas_supabase", return_value={}):
             resposta = self.client.get("/dashboard/")
         self.assertEqual(resposta.context["faturamento_aprovado"], 600)
         self.assertEqual(resposta.context["qtd_aprovados"], 60)
@@ -328,7 +336,7 @@ class FaturamentoTests(SimpleTestCase):
                 return SimpleNamespace(data=self.fatia)
 
         fake = SimpleNamespace(table=lambda nome: Query())
-        with patch.object(views, "supabase", fake):
+        with patch.object(base, "supabase", fake):
             self.assertEqual(len(views._todos_pagamentos_dashboard(2)), 5)
 
 
@@ -432,8 +440,8 @@ class ColdStartApiTests(SimpleTestCase):
             "agenda": [],
             "planos": [],
         }
-        with patch.object(views, "_paralelo", return_value=buscas), \
-                patch.object(views, "_linhas_supabase", return_value={}):
+        with patch.object(base, "_paralelo", return_value=buscas), \
+                patch.object(base, "_linhas_supabase", return_value={}):
             resposta = self.client.get("/dashboard/")
         self.assertEqual(resposta.status_code, 200)
 
@@ -444,9 +452,9 @@ class ColdStartApiTests(SimpleTestCase):
         sessao(self.client, "admin")
         with patch.object(views.api, "post",
                           side_effect=views.requests.exceptions.ReadTimeout()) as post_mock, \
-                patch.object(views, "_linha",
+                patch.object(base, "_linha",
                              return_value={"cod_instrutor": 1}), \
-                patch.object(views, "_api_get") as get_mock:
+                patch.object(base, "_api_get") as get_mock:
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Teste", "email": "teste@exemplo.com",
                 "Cod_instrutor": "1",
@@ -570,7 +578,7 @@ class LeiturasOrmTests(SimpleTestCase):
         esperado = [{"id": 1, "nome": "Premium"}]
         with patch.object(leituras_orm, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.PlanoEspelho, "objects", manager), \
-                self.assertLogs("aluno.leituras_orm", level="WARNING") as logs:
+                self.assertLogs("aluno.dominios.core.leituras_orm", level="WARNING") as logs:
             self.assertEqual(leituras_orm.planos(lambda: esperado), esperado)
         self.assertIn("fallback anterior", logs.output[0])
 
@@ -721,7 +729,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
         esperado = [{"cod_aluno": 5, "status": "true"}]
         with patch.object(leituras_orm, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.AlunoEspelho, "objects", manager), \
-                self.assertLogs("aluno.leituras_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.leituras_orm", level="WARNING"):
             self.assertEqual(
                 leituras_orm.alunos(lambda: esperado), esperado)
 
@@ -785,7 +793,7 @@ class EscritasOrmTests(SimpleTestCase):
         with self._orm_ligado(), \
                 patch.object(escritas_orm.AulaExperimentalEspelho,
                              "objects", manager), \
-                self.assertLogs("aluno.escritas_orm",
+                self.assertLogs("aluno.dominios.core.escritas_orm",
                                 level="WARNING") as logs:
             with self.assertRaises(RuntimeError):
                 escritas_orm.agendar_aula_experimental(
@@ -801,7 +809,7 @@ class EscritasOrmTests(SimpleTestCase):
         with self._orm_ligado(), \
                 patch.object(escritas_orm.PagamentoEspelho,
                              "objects", manager), \
-                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
             escritas_orm.atualizar_status_pagamento(
                 "999", "approved",
                 lambda dados: recebidos.append(dados))
@@ -943,7 +951,7 @@ class EscritasOrmTests(SimpleTestCase):
         sdk = MagicMock()
         sdk.payment.return_value.update.return_value = {
             "response": {"status": "cancelled"}}
-        with patch.object(views, "sdk", sdk), \
+        with patch.object(base, "sdk", sdk), \
                 patch.object(
                     views.escritas_orm, "atualizar_status_pagamento"
                 ) as atualizar:
@@ -1077,7 +1085,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         recebidos = []
         with self._orm_ligado(), \
                 patch.object(escritas_orm.AlunoEspelho, "objects", manager), \
-                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
             escritas_orm.atualizar_aluno(
                 5, {"nome": "Aluno", "status": True},
                 lambda dados: recebidos.append(dados))
@@ -1120,7 +1128,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         fallback = MagicMock()
         with self._orm_ligado(), \
                 patch.object(escritas_orm.TreinoEspelho, "objects", manager), \
-                self.assertLogs("aluno.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
             with self.assertRaises(RuntimeError):
                 escritas_orm.criar_treino(dados, fallback)
         fallback.assert_not_called()
@@ -1180,7 +1188,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
 
     def test_aluno_nao_marca_exercicio_de_outro_aluno(self):
         sessao(self.client, "aluno", cod_aluno=5)
-        with patch.object(views, "_linha", side_effect=[
+        with patch.object(base, "_linha", side_effect=[
                 {"cod_exercicio": 20, "cod_treino": 10,
                  "concluido": False},
                 {"cod_treino": 10, "cod_aluno": 6}]), \
@@ -1193,10 +1201,10 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
 
     def test_instrutor_cria_treino_pela_camada_orm(self):
         sessao(self.client, "instrutor", cod_instrutor=2)
-        with patch.object(views, "aluno_do_instrutor", return_value=True), \
+        with patch.object(base, "aluno_do_instrutor", return_value=True), \
                 patch.object(views.escritas_orm, "criar_treino",
                              return_value=77) as criar, \
-                patch.object(views, "_notificar"):
+                patch.object(base, "_notificar"):
             resposta = self.client.post(
                 "/adicionar-treino/",
                 data=json.dumps({
@@ -1211,9 +1219,9 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         sessao(self.client, "admin")
         with patch.object(views.escritas_orm, "criar_aluno",
                           return_value=5), \
-                patch.object(views, "_linha",
+                patch.object(base, "_linha",
                              return_value={"cod_instrutor": 2}), \
-                patch.object(views, "_notificar") as notificar:
+                patch.object(base, "_notificar") as notificar:
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Aluno", "cpf": "123", "email": "a@x.com",
                 "telefone": "999", "Cod_instrutor": "2",
@@ -1225,7 +1233,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
 
     def test_lista_de_exercicios_invalida_nao_grava_nada(self):
         sessao(self.client, "instrutor", cod_instrutor=2)
-        with patch.object(views, "treino_do_instrutor",
+        with patch.object(base, "treino_do_instrutor",
                           return_value=True), \
                 patch.object(views.escritas_orm,
                              "criar_exercicios") as criar:

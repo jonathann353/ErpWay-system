@@ -15,7 +15,11 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import plataforma, views
+from aluno import views
+
+from .dominios.plataforma import plataforma
+from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.core import base
 from aluno.models_espelho import AlunoEspelho, PagamentoEspelho
 from aluno.models_plataforma import Academia, ModuloAcademia
 
@@ -61,8 +65,8 @@ class TrialVencidoBase(DuasAcademiasBase):
 
 class SomenteLeituraTests(TrialVencidoBase):
     def test_admin_le_com_banner_e_nao_escreve(self):
-        with patch.object(views, "supabase", self.fake_tudo()), \
-                patch.object(views, "_api_dados",
+        with patch.object(base, "supabase", self.fake_tudo()), \
+                patch.object(base, "_api_dados",
                              side_effect=self.api_dados):
             resposta = self.client.get(reverse("dashboard"))
             self.assertEqual(resposta.status_code, 200)
@@ -97,7 +101,7 @@ class SomenteLeituraTests(TrialVencidoBase):
         client = self.sessao(
             self.usuario_aluno, "aluno", self.academia_a,
             cod_aluno=aluno.cod_aluno)
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             r = client.post(
                 reverse("atualizar_status",
                         args=[aluno.cod_aluno,
@@ -136,14 +140,14 @@ class SomenteLeituraTests(TrialVencidoBase):
             status="pending", mp_payment_id="mp-pendente-a",
             academia_id=self.academia_a.pk)
         with patch.object(
-                views, "assinatura_webhook_valida",
+                pagamentos_views, "assinatura_webhook_valida",
                 return_value=True), \
                 patch.object(
-                    views, "sdk",
+                    base, "sdk",
                     MagicMock(**{"payment.return_value.get.return_value":
                                  {"response": {
                                      "status": "approved"}}})), \
-                patch.object(views, "supabase", self.fake_tudo()), \
+                patch.object(base, "supabase", self.fake_tudo()), \
                 patch.object(
                     views.escritas_orm, "atualizar_status_pagamento",
                     side_effect=lambda mp_id, status, fb:
@@ -161,8 +165,8 @@ class SomenteLeituraTests(TrialVencidoBase):
     def test_outra_academia_ativa_nao_e_afetada(self):
         client = Client()
         self.entrar(self.admin_b, self.academia_b, client=client)
-        with patch.object(views, "supabase", self.fake_tudo()), \
-                patch.object(views, "_api_dados",
+        with patch.object(base, "supabase", self.fake_tudo()), \
+                patch.object(base, "_api_dados",
                              side_effect=self.api_dados):
             resposta = client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 200)
@@ -249,7 +253,7 @@ class FlagsLimiteTests(TrialVencidoBase):
         ModuloAcademia.objects.create(
             academia=self.academia_a, modulo="pix_manual",
             ativo=False)
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             r = client.post(
                 reverse("criar_pagamento_pix",
                         args=[aluno.cod_aluno]), {},
@@ -259,7 +263,7 @@ class FlagsLimiteTests(TrialVencidoBase):
         ModuloAcademia.objects.filter(
             academia=self.academia_a,
             modulo="pix_manual").update(ativo=True)
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             r = client.post(
                 reverse("criar_pagamento_pix",
                         args=[aluno.cod_aluno]),
@@ -273,8 +277,8 @@ class FlagsLimiteTests(TrialVencidoBase):
         with patch.dict(
                 plataforma.LIMITES_ALUNOS_ATIVOS_PLANO,
                 {"Essencial": 1}):
-            with patch.object(views, "supabase", self.fake_tudo()), \
-                    patch.object(views, "_api_dados",
+            with patch.object(base, "supabase", self.fake_tudo()), \
+                    patch.object(base, "_api_dados",
                                  side_effect=self.api_dados):
                 r = self.client.post(
                     reverse("cadastrar_aluno"), {
@@ -320,8 +324,8 @@ class FlagsLimiteTests(TrialVencidoBase):
         with patch.dict(
                 plataforma.LIMITES_ALUNOS_ATIVOS_PLANO,
                 {"Essencial": 1}):
-            with patch.object(views, "supabase", self.fake_tudo()), \
-                    patch.object(views, "_api_dados",
+            with patch.object(base, "supabase", self.fake_tudo()), \
+                    patch.object(base, "_api_dados",
                                  side_effect=self.api_dados):
                 self.client.post(
                     reverse("editar_aluno",

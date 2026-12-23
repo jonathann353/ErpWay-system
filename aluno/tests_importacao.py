@@ -17,7 +17,9 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import importacao, onboarding
+from .dominios.academia import importacao
+
+from .dominios.academia import onboarding
 from aluno.models_espelho import (
     AlunoEspelho,
     InstrutorEspelho,

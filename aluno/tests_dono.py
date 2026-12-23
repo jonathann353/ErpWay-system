@@ -17,7 +17,11 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import autenticacao, views_dono
+from aluno import views_dono
+
+from .dominios.contas import autenticacao
+from aluno.dominios.plataforma import base_dono
+from aluno.dominios.core import base
 from aluno.models_plataforma import (
     Academia,
     AuditoriaPlataforma,
@@ -138,7 +142,7 @@ class AcessoTests(AreaDoDonoBase):
 
     def test_sem_tabelas_degrada_sem_500_e_sem_gravar(self):
         self.entrar_como_dono()
-        with patch.object(views_dono, "_plataforma_disponivel",
+        with patch.object(base_dono, "_plataforma_disponivel",
                           return_value=False):
             resposta = self.client.get(reverse("dono_dashboard"))
             self.assertEqual(resposta.status_code, 200)
@@ -697,7 +701,7 @@ class SeparacaoPapeisTests(AreaDoDonoBase):
 
         linha = _linha_usuario(self.dono)
         fake = FakeSupabase({"auth_user": [linha]})
-        with patch.object(views, "supabase", fake):
+        with patch.object(base, "supabase", fake):
             resposta = self.client.post("/", {
                 "username": "jonathan-dono",
                 "password": "segredo-teste-1"})

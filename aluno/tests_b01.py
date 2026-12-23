@@ -17,7 +17,14 @@ from django.db import connection
 from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from aluno import escritas_orm, leituras_orm, tenant, views
+from aluno import views
+
+from .dominios.core import escritas_orm
+
+from .dominios.core import leituras_orm
+
+from .dominios.core import tenant
+from aluno.dominios.core import base
 from aluno.models_espelho import (
     AlunoEspelho,
     AulaExperimentalEspelho,
@@ -286,8 +293,8 @@ class DuasAcademiasBase(TransactionTestCase):
 
 class IsolamentoTests(DuasAcademiasBase):
     def test_dashboard_so_mostra_a_propria_academia(self):
-        with patch.object(views, "supabase", self.fake_tudo()), \
-                patch.object(views, "_api_dados",
+        with patch.object(base, "supabase", self.fake_tudo()), \
+                patch.object(base, "_api_dados",
                              side_effect=self.api_dados):
             resposta = self.client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 200)
@@ -299,8 +306,8 @@ class IsolamentoTests(DuasAcademiasBase):
             float(resposta.context["faturamento_aprovado"]), 100)
 
     def test_relatorio_csv_so_da_propria(self):
-        with patch.object(views, "supabase", self.fake_tudo()), \
-                patch.object(views, "_api_dados",
+        with patch.object(base, "supabase", self.fake_tudo()), \
+                patch.object(base, "_api_dados",
                              side_effect=self.api_dados):
             resposta = self.client.get(reverse("relatorio_csv"))
         corpo = resposta.content.decode()
@@ -312,7 +319,7 @@ class IsolamentoTests(DuasAcademiasBase):
     def test_editar_e_excluir_de_outra_academia_403(self):
         aluno_b = self.dados["b"]["aluno"]
         instrutor_b = self.dados["b"]["instrutor"]
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             r1 = self.client.post(
                 reverse("editar_aluno", args=[aluno_b.cod_aluno]),
                 {"nome": "Invadido"})
@@ -331,7 +338,7 @@ class IsolamentoTests(DuasAcademiasBase):
         self.assertEqual(aluno_b.nome, "MariaB")
 
     def test_relacao_cruzada_recusada_no_cadastro(self):
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.post(
                 reverse("cadastrar_aluno"), {
                     "nome": "Novo", "email": "novo@exemplo.com",
@@ -344,7 +351,7 @@ class IsolamentoTests(DuasAcademiasBase):
             email="novo@exemplo.com").exists())
 
     def test_notificacoes_so_da_propria(self):
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.get(reverse("notificacoes"))
         titulos = [n["titulo"]
                    for n in resposta.json()["itens"]]
@@ -352,7 +359,7 @@ class IsolamentoTests(DuasAcademiasBase):
 
     def test_convite_de_outra_academia_recusado(self):
         aluno_b = self.dados["b"]["aluno"]
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             self.client.post(
                 reverse("enviar_convite_primeiro_acesso",
                         args=["aluno", aluno_b.cod_aluno]), {})
@@ -440,8 +447,8 @@ class RevogacaoTests(DuasAcademiasBase):
         self.assertTrue(AuditoriaPlataforma.objects.filter(
             acao="admin_revogado",
             academia=self.academia_a).exists())
-        with patch.object(views, "supabase", self.fake_tudo()), \
-                patch.object(views, "_api_dados",
+        with patch.object(base, "supabase", self.fake_tudo()), \
+                patch.object(base, "_api_dados",
                              side_effect=self.api_dados):
             resposta = self.client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 403)

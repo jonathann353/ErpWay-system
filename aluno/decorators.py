@@ -1,8 +1,8 @@
-from django.shortcuts import redirect
+"""Compatibilidade (Fase 2): ``decorators`` vive em
+``aluno.dominios.core.decorators``. So reexportacao; codigo
+novo importa do dominio.
+"""
 
-def login_required_custom(view_func):
-    def wrapper(request, *args, **kwargs):
-        if getattr(request.user, 'is_authenticated', False):
-            return view_func(request, *args, **kwargs)
-        return redirect('login')
-    return wrapper
+from .dominios.core.decorators import (  # noqa: F401
+    login_required_custom,
+)

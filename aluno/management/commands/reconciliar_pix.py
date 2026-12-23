@@ -16,8 +16,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 from django.utils import timezone
 
-from aluno import pix as pix_mod
-from aluno.leituras_orm import ALIAS_ERP, orm_configurado
+from aluno.dominios.pagamentos import pix as pix_mod
+from aluno.dominios.core.leituras_orm import ALIAS_ERP, orm_configurado
 from aluno.models_espelho import PagamentoEspelho
 from aluno.models_plataforma import AuditoriaPlataforma
 

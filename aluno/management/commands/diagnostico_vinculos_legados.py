@@ -14,7 +14,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 from django.utils import timezone
 
-from aluno import convites
+from aluno.dominios.contas import convites
 from aluno.models_espelho import AlunoEspelho, InstrutorEspelho
 from aluno.models_plataforma import (
     ConvitePrimeiroAcesso,

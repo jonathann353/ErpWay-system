@@ -18,7 +18,10 @@ from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import convites, views
+from aluno import views
+
+from .dominios.contas import convites
+from aluno.dominios.core import base
 from aluno.models_espelho import (
     AlunoEspelho,
     InstrutorEspelho,
@@ -127,7 +130,7 @@ class DominioEspelhoBase(TransactionTestCase):
             self.aluno.cod_aluno if papel == "aluno"
             else self.instrutor.cod_instrutor)
         dados = {"email": email} if email else {}
-        with patch.object(views, "supabase", self.fake_dominio()):
+        with patch.object(base, "supabase", self.fake_dominio()):
             return self.client.post(
                 reverse("enviar_convite_primeiro_acesso",
                         args=[papel, codigo]), dados)
@@ -307,7 +310,7 @@ class ConviteAlunoInstrutorTests(DominioEspelhoBase):
         self.aluno.save(update_fields=["id_auth"])
         fake = self.fake_dominio()
         fake.dados_por_tabela["aluno"][0]["ID_auth"] = self.admin.pk
-        with patch.object(views, "supabase", fake):
+        with patch.object(base, "supabase", fake):
             self.client.post(
                 reverse("enviar_convite_primeiro_acesso",
                         args=["aluno", self.aluno.cod_aluno]), {})
@@ -316,7 +319,7 @@ class ConviteAlunoInstrutorTests(DominioEspelhoBase):
 
         fake = self.fake_dominio()
         fake.dados_por_tabela["instrutor"][0]["status"] = False
-        with patch.object(views, "supabase", fake):
+        with patch.object(base, "supabase", fake):
             self.client.post(
                 reverse("enviar_convite_primeiro_acesso",
                         args=["instrutor",
@@ -351,7 +354,7 @@ class ConviteAlunoInstrutorTests(DominioEspelhoBase):
         self.emitir()
         token = token_do_email()
         fake = self.fake_dominio()
-        with patch.object(views, "supabase", fake):
+        with patch.object(base, "supabase", fake):
             resposta = self.client.post(
                 reverse("editar_aluno", args=[self.aluno.cod_aluno]),
                 {"nome": "Maria", "sobrenome": "Silva",

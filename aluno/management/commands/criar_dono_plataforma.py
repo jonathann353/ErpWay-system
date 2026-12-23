@@ -22,7 +22,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import validate_email
 
-from aluno import autenticacao
+from aluno.dominios.contas import autenticacao
 
 
 class Command(BaseCommand):

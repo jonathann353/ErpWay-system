@@ -16,8 +16,14 @@ from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import autenticacao, dois_fatores, views
-from aluno import pix as pix_mod
+from aluno import views
+
+from .dominios.contas import autenticacao
+
+from .dominios.plataforma import dois_fatores
+from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.core import base
+from .dominios.pagamentos import pix as pix_mod
 from aluno.models_plataforma import (
     AuditoriaPlataforma,
     DoisFatoresDono,
@@ -194,22 +200,22 @@ class PixFluxoBase(DuasAcademiasBase):
         return linha
 
     def criar_pix(self, supabase, sdk):
-        with patch.object(views, "sdk", sdk), \
-                patch.object(views, "supabase", supabase), \
+        with patch.object(base, "sdk", sdk), \
+                patch.object(base, "supabase", supabase), \
                 patch.object(
-                    views, "_modulo_ativo", return_value=True), \
+                    base, "_modulo_ativo", return_value=True), \
                 patch.object(
-                    views, "plano_atual_do_aluno",
+                    pagamentos_views, "plano_atual_do_aluno",
                     return_value={
                         "Cod_plano": self.dados["a"]["plano"].pk,
                         "valor_mensalidade": 100}), \
                 patch.object(
-                    views, "_linha",
+                    base, "_linha",
                     return_value={
                         "nome": "MariaA", "sobrenome": "Silva",
                         "email": "mariaa@exemplo.com",
                         "academia_id": self.academia_a.pk}), \
-                patch.object(views, "_notificar") as notificar:
+                patch.object(base, "_notificar") as notificar:
             resposta = self.client_aluno.post(
                 reverse("criar_pagamento_pix",
                         args=[self.cod_aluno]),
@@ -222,17 +228,17 @@ class PixFluxoBase(DuasAcademiasBase):
 
     def webhook(self, supabase, sdk, mp_id):
         with patch.object(
-                views, "assinatura_webhook_valida",
+                pagamentos_views, "assinatura_webhook_valida",
                 return_value=True), \
-                patch.object(views, "sdk", sdk), \
-                patch.object(views, "supabase", supabase), \
+                patch.object(base, "sdk", sdk), \
+                patch.object(base, "supabase", supabase), \
                 patch.object(
-                    views, "_linha",
+                    base, "_linha",
                     return_value={
                         "nome": "MariaA", "sobrenome": "Silva",
                         "email": "mariaa@exemplo.com",
                         "academia_id": self.academia_a.pk}), \
-                patch.object(views, "_notificar") as notificar:
+                patch.object(base, "_notificar") as notificar:
             resposta = Client().post(
                 reverse("webhook_mercadopago"),
                 data=json.dumps({"data": {"id": mp_id}}),
@@ -470,7 +476,7 @@ class DoisFatoresDonoTests(DuasAcademiasBase):
     def test_dono_sem_2fa_entra_e_e_convidado(self):
         client, resposta = self.entrar_dono()
         self.assertEqual(resposta.status_code, 302)
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             painel = client.get(reverse("dono_dashboard"))
         self.assertContains(painel, "dois fatores")
 
@@ -489,7 +495,7 @@ class DoisFatoresDonoTests(DuasAcademiasBase):
         certo = self.post_login(client2, {
             "codigo": dois_fatores.codigo_totp(segredo)})
         self.assertEqual(certo.status_code, 302)
-        with patch.object(views, "supabase", self.fake_tudo()):
+        with patch.object(base, "supabase", self.fake_tudo()):
             self.assertEqual(
                 client2.get(reverse("dono_dashboard")).status_code,
                 200)

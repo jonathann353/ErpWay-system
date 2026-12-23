@@ -3,7 +3,7 @@ import json
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from aluno.mercadopago_diag import diagnosticar_conta
+from aluno.dominios.pagamentos.mercadopago_diag import diagnosticar_conta
 
 
 class Command(BaseCommand):

@@ -16,7 +16,12 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import autenticacao, convites, views
+from aluno import views
+
+from .dominios.contas import autenticacao
+
+from .dominios.contas import convites
+from aluno.dominios.core import base
 from aluno.models_plataforma import (
     Academia,
     AuditoriaPlataforma,
@@ -275,7 +280,7 @@ class AceiteConviteTests(AreaDoDonoBase):
             "is_active": True, "is_superuser": False,
             "is_staff": False}
         cliente = Client()
-        with patch.object(views, "supabase",
+        with patch.object(base, "supabase",
                           FakeSupabase({"auth_user": [linha]})):
             resposta = cliente.post("/", {
                 "username": "carla.admin", "password": SENHA_FORTE})
@@ -305,7 +310,7 @@ class AceiteConviteTests(AreaDoDonoBase):
             "is_active": True, "is_superuser": False,
             "is_staff": False}
         cliente = Client()
-        with patch.object(views, "supabase",
+        with patch.object(base, "supabase",
                           FakeSupabase({"auth_user": [linha]})):
             resposta = cliente.post("/", {
                 "username": "carla.admin", "password": SENHA_FORTE})
@@ -330,7 +335,7 @@ class LegadoERouterTests(AreaDoDonoBase):
             "password": self.admin_academia.password,
             "email": "", "is_active": True,
             "is_superuser": True, "is_staff": True}
-        with patch.object(views, "supabase",
+        with patch.object(base, "supabase",
                           FakeSupabase({"auth_user": [linha]})):
             resposta = self.client.post("/", {
                 "username": "admin-academia",

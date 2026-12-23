@@ -28,7 +28,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from . import plataforma
+from .dominios.plataforma import plataforma
 
 
 class DaAcademiaQuerySet(models.QuerySet):
