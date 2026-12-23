@@ -29,7 +29,7 @@
       <div class="quem"><span class="avatar">{{ usuario_nome|first|upper }}</span>
         <span><b>{{ usuario_nome }}</b><span>Dono da plataforma</span></span></div>
       <p>Acesso exclusivo do dono. Cada academia é gerenciada daqui, sem entrar na conta dela.</p>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+      <form method="post" action="{% url 'dono_logout' %}">{% csrf_token %}
         <button class="btn-sair" type="submit">Sair</button></form>
     </div>
   </aside>
@@ -88,7 +88,7 @@
         <span><b>{{ alerta.titulo }}</b><span class="meta">{{ alerta.meta }}</span></span>
         <span class="acoes">
           {% if alerta.tipo == 'convite' %}
-          <form method="post" action="{% url 'plataforma_academia_convite' alerta.resumo.academia.id 'reenviar' %}">
+          <form method="post" action="{% url 'dono_academia_convite' alerta.resumo.academia.id 'reenviar' %}">
             {% csrf_token %}<button class="btn btn-pequeno" type="submit">Reenviar convite</button></form>
           {% endif %}
           <button class="btn btn-pequeno" type="button"
@@ -104,7 +104,7 @@
     <section class="painel" id="academias" aria-label="Academias">
       <h2>Academias</h2>
       <p class="sub">Abra uma academia para editar os dados, revisar a implantação, ajustar configuração e módulos, gerenciar o convite e mudar o status.</p>
-      <form class="ferramentas" method="get" action="{% url 'plataforma_dono' %}#academias">
+      <form class="ferramentas" method="get" action="{% url 'dono_dashboard' %}#academias">
         <input class="busca" type="search" name="q" value="{{ filtros.q }}"
           placeholder="Buscar academia ou responsável" aria-label="Buscar academia ou responsável">
         <select name="status" aria-label="Filtrar por status">
@@ -127,7 +127,7 @@
         </select>
         <button class="btn" type="submit">Filtrar</button>
       </form>
-      <form method="post" action="{% url 'plataforma_academias_csv' %}" style="margin-bottom:14px">
+      <form method="post" action="{% url 'dono_academias_csv' %}" style="margin-bottom:14px">
         {% csrf_token %}
         <input type="hidden" name="q" value="{{ filtros.q }}">
         <input type="hidden" name="status" value="{{ filtros.status }}">
@@ -176,7 +176,7 @@
       <div class="rodape-tabela">
         <span>Mostrando {{ visiveis|length }} de {{ filtrados|length }} academia(s)</span>
         <span>
-          <a class="btn btn-fantasma btn-pequeno" href="{% url 'plataforma_dono' %}#academias">Limpar filtros</a>
+          <a class="btn btn-fantasma btn-pequeno" href="{% url 'dono_dashboard' %}#academias">Limpar filtros</a>
           <button class="btn btn-pequeno" type="button" data-abrir-modal="modal-todas">Ver todas as academias</button>
         </span>
       </div>
@@ -197,14 +197,14 @@
             criado em {{ resumo.convite.criado_em|date:"d/m/Y" }} · expira em {{ resumo.convite.expira_em|date:"d/m/Y" }}
             {% if not resumo.convite.enviado_em %}· envio pendente{% endif %}</span></span>
           <span class="acoes">
-            <form method="post" action="{% url 'plataforma_academia_convite' resumo.academia.id 'reenviar' %}">
+            <form method="post" action="{% url 'dono_academia_convite' resumo.academia.id 'reenviar' %}">
               {% csrf_token %}<button class="btn btn-pequeno" type="submit">Reenviar</button></form>
             <button class="btn btn-fantasma btn-pequeno" type="button"
               data-confirmar="Cancelar convite de {{ resumo.academia.nome }}?"
               data-confirmar-texto="O link do convite atual deixa de funcionar. Você pode gerar um novo depois."
               data-confirmar-botao="Cancelar convite" data-confirmar-perigo="1"
               data-confirmar-motivo="nenhum" data-confirmar-valor=""
-              data-confirmar-url="{% url 'plataforma_academia_convite' resumo.academia.id 'cancelar' %}">Cancelar</button>
+              data-confirmar-url="{% url 'dono_academia_convite' resumo.academia.id 'cancelar' %}">Cancelar</button>
           </span>
         </div>
         {% empty %}
@@ -215,7 +215,7 @@
       <section class="painel" id="auditoria" aria-label="Auditoria">
         <h2>Auditoria</h2>
         <p class="sub">Quem fez o quê na plataforma, e quando. Filtre por academia ou tipo de ação.</p>
-        <form class="filtros-auditoria" method="get" action="{% url 'plataforma_dono' %}#auditoria">
+        <form class="filtros-auditoria" method="get" action="{% url 'dono_dashboard' %}#auditoria">
           <select name="aud_academia" aria-label="Filtrar auditoria por academia">
             <option value="">Todas as academias</option>
             {% for resumo in resumos %}
@@ -279,7 +279,7 @@
       <p>A academia nasce em trial de 14 dias, já configurada, com o convite do responsável criado. Depois de salvar você cai na edição para conferir tudo.</p></span>
       <button class="modal-fechar" type="button" data-fechar-modal aria-label="Fechar">✕</button>
     </div>
-    <form method="post" action="{% url 'plataforma_academia_criar' %}" data-form-academia>
+    <form method="post" action="{% url 'dono_academia_criar' %}" data-form-academia>
       {% csrf_token %}
       <div class="modal-corpo">
         <div class="grade-campos">
@@ -372,7 +372,7 @@
     </div>
     <div class="modal-corpo">
       <form method="post" id="form-academia-{{ academia.id }}"
-        action="{% url 'plataforma_academia_editar' academia.id %}" data-form-academia>
+        action="{% url 'dono_academia_editar' academia.id %}" data-form-academia>
         {% csrf_token %}
         <section class="painel-aba ativo" data-painel="dados">
           <p class="intro-aba">Corrija qualquer informação: nome, slug, documento, responsável, e-mail, telefone e plano. Ao salvar, lista, indicadores e auditoria atualizam na hora.</p>
@@ -459,7 +459,7 @@
           <span><b>{{ item.rotulo }}</b><span class="meta">{{ item.dica }}</span></span>
           <span class="acoes">
             {% if item.manual %}
-            <form method="post" action="{% url 'plataforma_academia_implantacao' academia.id item.chave %}">
+            <form method="post" action="{% url 'dono_academia_implantacao' academia.id item.chave %}">
               {% csrf_token %}
               <button class="btn btn-pequeno" type="submit">{% if item.feito %}Desmarcar{% else %}Marcar{% endif %}</button>
             </form>
@@ -481,7 +481,7 @@
             <span class="tag {% if modulo.tag == 'Atual' %}tag-atual{% endif %}">{{ modulo.tag }}</span></b>
             <p>{{ modulo.descricao }}</p></span>
           <form class="switch" method="post"
-            action="{% url 'plataforma_academia_modulo' academia.id modulo.nome %}">
+            action="{% url 'dono_academia_modulo' academia.id modulo.nome %}">
             {% csrf_token %}
             <input type="hidden" name="ativo" value="{% if modulo.ativo %}1{% else %}0{% endif %}">
             <button type="button" role="switch" data-switch-modulo
@@ -506,7 +506,7 @@
           {% endif %}
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <form method="post" action="{% url 'plataforma_academia_convite' academia.id 'reenviar' %}">
+          <form method="post" action="{% url 'dono_academia_convite' academia.id 'reenviar' %}">
             {% csrf_token %}
             <button class="btn" type="submit" {% if resumo.convite_estado == "aceito" %}disabled{% endif %}>
               {% if resumo.convite_estado == "cancelado" or resumo.convite_estado == "sem_convite" %}Enviar novo convite{% else %}Reenviar convite{% endif %}</button>
@@ -517,7 +517,7 @@
             data-confirmar-texto="O link do convite atual deixa de funcionar. Você pode gerar um novo depois."
             data-confirmar-botao="Cancelar convite" data-confirmar-perigo="1"
             data-confirmar-motivo="nenhum" data-confirmar-valor=""
-            data-confirmar-url="{% url 'plataforma_academia_convite' academia.id 'cancelar' %}">Cancelar convite</button>
+            data-confirmar-url="{% url 'dono_academia_convite' academia.id 'cancelar' %}">Cancelar convite</button>
           {% endif %}
           <button class="btn btn-fantasma" type="button" data-ir-aba="dados">Trocar responsável/e-mail</button>
         </div>
@@ -543,7 +543,7 @@
               data-confirmar-texto="A academia sai do trial e passa a ativa."
               data-confirmar-botao="Converter para ativa" data-confirmar-perigo="0"
               data-confirmar-motivo="opcional" data-confirmar-valor="ativar"
-              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Converter para ativa</button></div>
+              data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Converter para ativa</button></div>
           {% endif %}
           {% if academia.status == "trial" or academia.status == "ativa" %}
           <div class="transicao"><b>Suspender</b>
@@ -553,7 +553,7 @@
               data-confirmar-texto="O acesso fica pausado até você reativar. Nada é apagado."
               data-confirmar-botao="Suspender" data-confirmar-perigo="1"
               data-confirmar-motivo="obrigatorio" data-confirmar-valor="suspender"
-              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Suspender</button></div>
+              data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Suspender</button></div>
           {% endif %}
           {% if academia.status == "suspensa" or academia.status == "cancelada" %}
           <div class="transicao"><b>Reativar</b>
@@ -563,7 +563,7 @@
               data-confirmar-texto="A academia volta a operar."
               data-confirmar-botao="Reativar" data-confirmar-perigo="0"
               data-confirmar-motivo="opcional" data-confirmar-valor="reativar"
-              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Reativar</button></div>
+              data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Reativar</button></div>
           {% endif %}
           {% if academia.status != "cancelada" %}
           <div class="transicao"><b>Cancelar</b>
@@ -573,7 +573,7 @@
               data-confirmar-texto="O cadastro é encerrado. Os dados ficam guardados e auditados."
               data-confirmar-botao="Cancelar academia" data-confirmar-perigo="1"
               data-confirmar-motivo="obrigatorio" data-confirmar-valor="cancelar"
-              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Cancelar</button></div>
+              data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Cancelar</button></div>
           {% endif %}
         </div>
         <p class="nota">Toda mudança de status pede confirmação, registra o motivo na auditoria e não apaga nada.</p>

@@ -10,11 +10,14 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.core.cache import cache
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from aluno import views_dono
+from aluno import autenticacao, views_dono
 from aluno.models_plataforma import (
     Academia,
     AuditoriaPlataforma,
@@ -53,24 +56,29 @@ def sessao(client, usuario, papel):
     client.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
 
 
+@override_settings(PLATFORM_OWNER_USERNAMES=("jonathan-dono",))
 class AreaDoDonoBase(TestCase):
     @classmethod
     def setUpTestData(cls):
         User = get_user_model()
+        # Dono: conta separada, SEM superusuario/staff. O papel vem
+        # da allowlist, nao de privilegio de academia.
         cls.dono = User.objects.create_user(
-            "jonathan", password="x", is_superuser=True, is_staff=True)
+            "jonathan-dono", password="segredo-teste-1")
+        # Admin da academia superusuario: mesmo assim nao e dono.
         cls.admin_academia = User.objects.create_user(
-            "admin-academia", password="x", is_staff=True)
+            "admin-academia", password="segredo-teste-1",
+            is_superuser=True, is_staff=True)
         cls.aluno = User.objects.create_user("aluno", password="x")
         cls.instrutor = User.objects.create_user("instrutor", password="x")
 
     def entrar_como_dono(self):
-        sessao(self.client, self.dono, "admin")
+        sessao(self.client, self.dono, autenticacao.PAPEL_DONO_PLATAFORMA)
 
     def criar_academia(self, **extra):
         dados = dict(DADOS, **extra)
         resposta = self.client.post(
-            reverse("plataforma_academia_criar"), dados)
+            reverse("dono_academia_criar"), dados)
         self.assertEqual(resposta.status_code, 302)
         return Academia.objects.get(nome=dados["nome"])
 
@@ -88,36 +96,41 @@ class AreaDoDonoBase(TestCase):
         payload.update(CONFIG)
         payload.update(config or {})
         return self.client.post(
-            reverse("plataforma_academia_editar", args=[academia.pk]),
+            reverse("dono_academia_editar", args=[academia.pk]),
             payload)
 
 
 class AcessoTests(AreaDoDonoBase):
-    def test_anonimo_cai_no_login(self):
-        resposta = self.client.get(reverse("plataforma_dono"))
+    def test_anonimo_cai_no_login_do_dono(self):
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(resposta.url, "/")
+        self.assertEqual(resposta.url, "/dono/login/")
+        resposta = self.client.post(
+            reverse("dono_academia_criar"), DADOS)
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, "/dono/login/")
+        self.assertEqual(Academia.objects.count(), 0)
 
     def test_aluno_e_instrutor_recebem_403(self):
         for usuario, papel in ((self.aluno, "aluno"),
                                (self.instrutor, "instrutor")):
             sessao(self.client, usuario, papel)
             self.assertEqual(
-                self.client.get(reverse("plataforma_dono")).status_code,
+                self.client.get(reverse("dono_dashboard")).status_code,
                 403)
 
-    def test_admin_de_academia_sem_superusuario_recebe_403(self):
+    def test_admin_de_academia_superusuario_recebe_403(self):
         sessao(self.client, self.admin_academia, "admin")
         self.assertEqual(
-            self.client.get(reverse("plataforma_dono")).status_code, 403)
+            self.client.get(reverse("dono_dashboard")).status_code, 403)
         resposta = self.client.post(
-            reverse("plataforma_academia_criar"), DADOS)
+            reverse("dono_academia_criar"), DADOS)
         self.assertEqual(resposta.status_code, 403)
         self.assertEqual(Academia.objects.count(), 0)
 
     def test_dono_abre_a_area(self):
         self.entrar_como_dono()
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Área do dono")
         self.assertContains(resposta, "bottom-nav")
@@ -127,12 +140,12 @@ class AcessoTests(AreaDoDonoBase):
         self.entrar_como_dono()
         with patch.object(views_dono, "_plataforma_disponivel",
                           return_value=False):
-            resposta = self.client.get(reverse("plataforma_dono"))
+            resposta = self.client.get(reverse("dono_dashboard"))
             self.assertEqual(resposta.status_code, 200)
             self.assertContains(
                 resposta, "ainda não foram aplicadas no banco")
             resposta = self.client.post(
-                reverse("plataforma_academia_criar"), DADOS)
+                reverse("dono_academia_criar"), DADOS)
             self.assertEqual(resposta.status_code, 302)
         self.assertEqual(Academia.objects.count(), 0)
 
@@ -140,11 +153,11 @@ class AcessoTests(AreaDoDonoBase):
         self.entrar_como_dono()
         self.assertEqual(
             self.client.get(
-                reverse("plataforma_academia_criar")).status_code, 405)
+                reverse("dono_academia_criar")).status_code, 405)
         cliente_csrf = Client(enforce_csrf_checks=True)
-        sessao(cliente_csrf, self.dono, "admin")
+        sessao(cliente_csrf, self.dono, autenticacao.PAPEL_DONO_PLATAFORMA)
         resposta = cliente_csrf.post(
-            reverse("plataforma_academia_criar"), DADOS)
+            reverse("dono_academia_criar"), DADOS)
         self.assertEqual(resposta.status_code, 403)
         self.assertEqual(Academia.objects.count(), 0)
 
@@ -174,13 +187,13 @@ class CadastroEdicaoTests(AreaDoDonoBase):
         self.assertIn("academia_criada", acoes)
         self.assertIn("convite_criado", acoes)
         # Cai na edicao para conferir.
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertContains(resposta, f"modal-academia-{academia.pk}")
 
     def test_slug_duplicado_e_recusado_no_cadastro_e_na_edicao(self):
         primeira = self.criar_academia()
         resposta = self.client.post(
-            reverse("plataforma_academia_criar"),
+            reverse("dono_academia_criar"),
             dict(DADOS, nome="Outra", slug=primeira.slug,
                  email_responsavel="outra@exemplo.com"))
         self.assertEqual(resposta.status_code, 302)
@@ -197,7 +210,7 @@ class CadastroEdicaoTests(AreaDoDonoBase):
                                "plano_saas": "Premium"})
         academia.refresh_from_db()
         self.assertEqual(academia.nome, "Academia Norte Prime")
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertContains(resposta, "Academia Norte Prime")
         self.assertContains(resposta, "Premium")
         registro = AuditoriaPlataforma.objects.filter(
@@ -220,7 +233,7 @@ class CadastroEdicaoTests(AreaDoDonoBase):
 
     def test_documento_invalido_nao_grava(self):
         resposta = self.client.post(
-            reverse("plataforma_academia_criar"),
+            reverse("dono_academia_criar"),
             dict(DADOS, documento="123"))
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(Academia.objects.count(), 0)
@@ -260,7 +273,7 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
         outra = self.criar_academia(
             nome="Academia Sul", email_responsavel="sul@exemplo.com")
         self.client.post(
-            reverse("plataforma_academia_modulo",
+            reverse("dono_academia_modulo",
                     args=[self.academia.pk, "baixa_manual"]),
             {"ativo": "1"})
         self.academia.refresh_from_db()
@@ -273,7 +286,7 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
 
     def test_modulo_desconhecido_403(self):
         resposta = self.client.post(
-            reverse("plataforma_academia_modulo",
+            reverse("dono_academia_modulo",
                     args=[self.academia.pk, "modulo_inventado"]),
             {"ativo": "1"})
         self.assertEqual(resposta.status_code, 403)
@@ -281,7 +294,7 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
 
     def _status(self, acao, motivo=""):
         return self.client.post(
-            reverse("plataforma_academia_status",
+            reverse("dono_academia_status",
                     args=[self.academia.pk]),
             {"acao": acao, "motivo": motivo})
 
@@ -322,7 +335,7 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
     def test_convite_reenviar_renova_e_cancelar_revoga(self):
         antigo = ConviteAcademia.objects.get(academia=self.academia)
         self.client.post(reverse(
-            "plataforma_academia_convite",
+            "dono_academia_convite",
             args=[self.academia.pk, "reenviar"]))
         antigo.refresh_from_db()
         self.assertEqual(antigo.status, ConviteAcademia.Status.REVOGADO)
@@ -331,7 +344,7 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
             status=ConviteAcademia.Status.PENDENTE).get()
         self.assertNotEqual(novo.token_hash, antigo.token_hash)
         self.client.post(reverse(
-            "plataforma_academia_convite",
+            "dono_academia_convite",
             args=[self.academia.pk, "cancelar"]))
         novo.refresh_from_db()
         self.assertEqual(novo.status, ConviteAcademia.Status.REVOGADO)
@@ -354,7 +367,7 @@ class ListagemTests(AreaDoDonoBase):
             nome="Academia Leste", email_responsavel="leste@exemplo.com")
 
     def test_tabela_mostra_tres_e_ver_todas_lista_as_demais(self):
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         conteudo = resposta.content.decode()
         self.assertIn("Mostrando 3 de 4", conteudo)
         self.assertIn("modal-todas", conteudo)
@@ -362,25 +375,25 @@ class ListagemTests(AreaDoDonoBase):
 
     def test_filtros_busca_status_plano_e_modulo(self):
         resposta = self.client.get(
-            reverse("plataforma_dono"), {"q": "studio"})
+            reverse("dono_dashboard"), {"q": "studio"})
         self.assertContains(resposta, "Mostrando 1 de 1")
         resposta = self.client.get(
-            reverse("plataforma_dono"), {"plano": "Essencial"})
+            reverse("dono_dashboard"), {"plano": "Essencial"})
         self.assertContains(resposta, "Mostrando 1 de 1")
         self.client.post(
-            reverse("plataforma_academia_modulo",
+            reverse("dono_academia_modulo",
                     args=[self.sul.pk, "boleto_hibrido"]),
             {"ativo": "1"})
         resposta = self.client.get(
-            reverse("plataforma_dono"), {"modulo": "boleto_hibrido"})
+            reverse("dono_dashboard"), {"modulo": "boleto_hibrido"})
         self.assertContains(resposta, "Mostrando 1 de 1")
         resposta = self.client.get(
-            reverse("plataforma_dono"), {"status": "ativa"})
+            reverse("dono_dashboard"), {"status": "ativa"})
         self.assertContains(resposta, "Nenhuma academia encontrada")
 
     def test_csv_respeita_filtro_e_audita(self):
         resposta = self.client.post(
-            reverse("plataforma_academias_csv"), {"plano": "Premium"})
+            reverse("dono_academias_csv"), {"plano": "Premium"})
         self.assertEqual(resposta.status_code, 200)
         self.assertIn("erp-way-academias.csv",
                       resposta["Content-Disposition"])
@@ -399,7 +412,7 @@ class ListagemTests(AreaDoDonoBase):
             expira_em=agora + timedelta(days=1))
         Academia.objects.filter(pk=self.centro.pk).update(
             status=Academia.Status.SUSPENSA)
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertContains(resposta, "Trial vencendo: Academia Norte")
         self.assertContains(resposta, "Convite expirando: Academia Sul")
         self.assertContains(resposta, "Academia suspensa: Studio Centro")
@@ -407,17 +420,223 @@ class ListagemTests(AreaDoDonoBase):
         # criado mas envio pendente nao conta como enviado.
         self.assertContains(resposta, "1/5")
         self.client.post(reverse(
-            "plataforma_academia_implantacao",
+            "dono_academia_implantacao",
             args=[self.norte.pk, "dados"]))
-        resposta = self.client.get(reverse("plataforma_dono"))
+        resposta = self.client.get(reverse("dono_dashboard"))
         self.assertContains(resposta, "2/5")
 
     def test_auditoria_filtravel_por_academia_e_categoria(self):
         resposta = self.client.get(
-            reverse("plataforma_dono"),
+            reverse("dono_dashboard"),
             {"aud_academia": self.sul.pk, "aud_categoria": "cadastro"})
         self.assertContains(resposta, "cadastrou a academia")
         self.assertContains(resposta, "Academia Sul")
         resposta = self.client.get(
-            reverse("plataforma_dono"), {"aud_categoria": "status"})
+            reverse("dono_dashboard"), {"aud_categoria": "status"})
         self.assertContains(resposta, "Nenhum registro para esses filtros")
+
+
+def _linha_usuario(usuario):
+    return {
+        "id": usuario.pk, "username": usuario.username,
+        "password": usuario.password, "email": usuario.email,
+        "is_active": usuario.is_active,
+        "is_superuser": usuario.is_superuser,
+        "is_staff": usuario.is_staff,
+    }
+
+
+class SeparacaoPapeisTests(AreaDoDonoBase):
+    """Dono da plataforma != admin da academia, nos dois sentidos."""
+
+    def setUp(self):
+        cache.clear()
+
+    def _buscar(self, usuario):
+        return patch.object(
+            autenticacao, "buscar_usuario",
+            return_value=_linha_usuario(usuario) if usuario else {})
+
+    def test_login_dono_allowlist_sem_superusuario_entra(self):
+        self.assertFalse(self.dono.is_superuser)
+        self.assertFalse(self.dono.is_staff)
+        with self._buscar(self.dono):
+            resposta = self.client.post(reverse("dono_login"), {
+                "username": "jonathan-dono",
+                "password": "segredo-teste-1"})
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, "/dono/")
+        self.assertEqual(self.client.session["papel"],
+                         autenticacao.PAPEL_DONO_PLATAFORMA)
+        self.assertEqual(
+            self.client.get(reverse("dono_dashboard")).status_code, 200)
+
+    def test_login_dono_recusa_superusuario_fora_da_allowlist(self):
+        with self._buscar(self.admin_academia):
+            resposta = self.client.post(reverse("dono_login"), {
+                "username": "admin-academia",
+                "password": "segredo-teste-1"})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, autenticacao.LOGIN_ERRO_GENERICO)
+        self.assertNotIn("papel", self.client.session)
+
+    def test_login_dono_senha_errada_e_inexistente_mesma_mensagem(self):
+        with self._buscar(self.dono):
+            r1 = self.client.post(reverse("dono_login"), {
+                "username": "jonathan-dono", "password": "errada"})
+        cache.clear()
+        with self._buscar(None):
+            r2 = self.client.post(reverse("dono_login"), {
+                "username": "ninguem", "password": "errada"})
+        self.assertContains(r1, autenticacao.LOGIN_ERRO_GENERICO)
+        self.assertContains(r2, autenticacao.LOGIN_ERRO_GENERICO)
+
+    def test_login_dono_conta_inativa_recusada(self):
+        inativo = get_user_model().objects.create_user(
+            "dono-inativo", password="segredo-teste-1", is_active=False)
+        with override_settings(
+                PLATFORM_OWNER_USERNAMES=("dono-inativo",)), \
+                self._buscar(inativo):
+            resposta = self.client.post(reverse("dono_login"), {
+                "username": "dono-inativo",
+                "password": "segredo-teste-1"})
+        self.assertContains(resposta, autenticacao.LOGIN_ERRO_GENERICO)
+        self.assertNotIn("papel", self.client.session)
+
+    @override_settings(PLATFORM_OWNER_USERNAMES=())
+    def test_allowlist_vazia_ninguem_entra_e_tela_avisa(self):
+        resposta = self.client.get(reverse("dono_login"))
+        self.assertContains(resposta, "Nenhum dono configurado")
+        with self._buscar(self.dono):
+            resposta = self.client.post(reverse("dono_login"), {
+                "username": "jonathan-dono",
+                "password": "segredo-teste-1"})
+        self.assertContains(resposta, autenticacao.LOGIN_ERRO_GENERICO)
+        # Nem sessao forjada com papel de dono passa sem allowlist.
+        sessao(self.client, self.dono,
+               autenticacao.PAPEL_DONO_PLATAFORMA)
+        self.assertEqual(
+            self.client.get(reverse("dono_dashboard")).status_code, 403)
+
+    def test_sessao_academia_nao_abre_dono_nem_acoes(self):
+        for usuario, papel in ((self.admin_academia, "admin"),
+                               (self.instrutor, "instrutor"),
+                               (self.aluno, "aluno")):
+            sessao(self.client, usuario, papel)
+            self.assertEqual(
+                self.client.get(reverse("dono_dashboard")).status_code,
+                403)
+            self.assertEqual(self.client.post(
+                reverse("dono_academia_criar"), DADOS).status_code, 403)
+        self.assertEqual(Academia.objects.count(), 0)
+
+    def test_sessao_dono_nao_abre_areas_da_academia(self):
+        self.entrar_como_dono()
+        for url in ("/dashboard/", "/perfil/1/", "/dashboard/pagamentos/1/",
+                    "/dashboard_instrutor/1/", "/notificacoes/"):
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+
+    def test_plataforma_nao_existe_mais(self):
+        self.assertEqual(self.client.get("/plataforma/").status_code, 404)
+        self.entrar_como_dono()
+        self.assertEqual(self.client.get("/plataforma/").status_code, 404)
+        sessao(self.client, self.admin_academia, "admin")
+        self.assertEqual(self.client.get("/plataforma/").status_code, 404)
+
+    def test_dashboard_admin_sem_atalho_area_do_dono(self):
+        from pathlib import Path
+
+        from django.conf import settings as dj_settings
+        template = (Path(dj_settings.BASE_DIR) / "templates" / "aluno"
+                    / "dashboard.html").read_text(encoding="utf-8")
+        self.assertNotIn("Área do dono", template)
+        self.assertNotIn("dono_dashboard", template)
+        self.assertNotIn("/dono/", template)
+
+    def test_logout_dono_encerra_sessao(self):
+        self.entrar_como_dono()
+        resposta = self.client.post(reverse("dono_logout"))
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, "/dono/login/")
+        self.assertNotIn("papel", self.client.session)
+        resposta = self.client.get(reverse("dono_dashboard"))
+        self.assertEqual(resposta.url, "/dono/login/")
+
+    def test_login_dono_faz_flush_da_sessao_academia(self):
+        sessao(self.client, self.admin_academia, "admin")
+        with self._buscar(self.dono):
+            self.client.post(reverse("dono_login"), {
+                "username": "jonathan-dono",
+                "password": "segredo-teste-1"})
+        self.assertEqual(self.client.session["papel"],
+                         autenticacao.PAPEL_DONO_PLATAFORMA)
+        self.assertEqual(self.client.session["username"], "jonathan-dono")
+
+    def test_conta_dono_nao_entra_pelo_login_academia(self):
+        from aluno import views
+        from aluno.tests import FakeSupabase
+
+        linha = _linha_usuario(self.dono)
+        fake = FakeSupabase({"auth_user": [linha]})
+        with patch.object(views, "supabase", fake):
+            resposta = self.client.post("/", {
+                "username": "jonathan-dono",
+                "password": "segredo-teste-1"})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, views.LOGIN_ERRO_GENERICO)
+        self.assertNotIn("papel", self.client.session)
+
+    def test_cadastro_publico_nao_cria_username_do_dono(self):
+        resposta = self.client.post(reverse("register"), {
+            "username": "jonathan-dono", "email": "x@exemplo.com",
+            "password1": "segredo-teste-1",
+            "password2": "segredo-teste-1"})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Erro ao registrar")
+
+    def test_auditoria_registra_ator_dono(self):
+        self.entrar_como_dono()
+        self.criar_academia()
+        registro = AuditoriaPlataforma.objects.filter(
+            acao="academia_criada").get()
+        self.assertEqual(registro.ator_id, self.dono.pk)
+        self.assertEqual(registro.ator_rotulo, "jonathan-dono")
+
+
+class CriarDonoComandoTests(AreaDoDonoBase):
+    def _rodar(self, senha="Senha-Forte-Dono-2026!", existente=None):
+        criados = []
+        with patch.object(autenticacao, "buscar_usuario",
+                          return_value=existente or {}), \
+                patch.object(autenticacao, "criar_usuario",
+                             side_effect=lambda dados: criados.append(dados)), \
+                patch("aluno.management.commands.criar_dono_plataforma"
+                      ".getpass.getpass", side_effect=[senha, senha]):
+            call_command("criar_dono_plataforma",
+                         username="novo-dono", email="dono@exemplo.com")
+        return criados
+
+    def test_cria_nao_superusuario_e_nao_vaza_senha(self):
+        import io
+        from contextlib import redirect_stdout
+
+        saida = io.StringIO()
+        with redirect_stdout(saida):
+            criados = self._rodar()
+        self.assertEqual(len(criados), 1)
+        dados = criados[0]
+        self.assertFalse(dados["is_superuser"])
+        self.assertFalse(dados["is_staff"])
+        self.assertTrue(dados["is_active"])
+        self.assertNotIn("Senha-Forte-Dono-2026!", dados["password"])
+        self.assertNotIn("Senha-Forte-Dono-2026!", saida.getvalue())
+        self.assertNotIn(dados["password"], saida.getvalue())
+        self.assertIn("ERP_PLATFORM_OWNER_USERNAMES", saida.getvalue())
+
+    def test_recusa_username_existente(self):
+        with self.assertRaises(CommandError):
+            self._rodar(existente={"id": 1, "username": "novo-dono"})
+
+    def test_recusa_senha_fraca(self):
+        with self.assertRaises(CommandError):
+            self._rodar(senha="12345678")

@@ -31,7 +31,7 @@ from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
-from . import escritas_orm, leituras_orm
+from . import autenticacao, escritas_orm, leituras_orm
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -1988,6 +1988,14 @@ def login_view(request):
                                 {"password": novo_hash}
                             ).eq("id", user['id']).execute())
 
+                if senha_ok and autenticacao.eh_dono_plataforma(username):
+                    # Conta do dono da plataforma e separada: nao entra
+                    # pelo login da academia, nem como admin. Mesma
+                    # mensagem unica, sem enumerar.
+                    _login_registrar_falha(request, username)
+                    request.session.flush()
+                    return render(request, 'accounts/login.html', {'error': LOGIN_ERRO_GENERICO})
+
                 if senha_ok:
                     _login_limpar_falhas(request, username)
                     request.session.flush()
@@ -2822,6 +2830,12 @@ def register_view(request):
 
         if password1 != password2:
             messages.error(request, "As senhas não coincidem.")
+            return render(request, "accounts/register.html")
+
+        if autenticacao.eh_dono_plataforma(username):
+            # Username do dono so nasce pelo comando
+            # criar_dono_plataforma, nunca pelo cadastro publico.
+            messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
             return render(request, "accounts/register.html")
 
         try:

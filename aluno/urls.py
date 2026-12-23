@@ -41,14 +41,17 @@ urlpatterns = [
     path('instrutor/editar/<int:cod_instrutor>/', views.editar_instrutor, name='editar_instrutor'),
     path('Aluno/excluir/<int:cod_aluno>/', views.excluir_aluno, name='excluir_aluno'),
     path('instrutor/excluir/<int:cod_instrutor>/', views.excluir_instrutor, name='excluir_instrutor'),
-    # Area do dono da plataforma (so superusuario; sem impersonacao)
-    path('plataforma/', views_dono.dono_dashboard, name='plataforma_dono'),
-    path('plataforma/academias/criar/', views_dono.academia_criar, name='plataforma_academia_criar'),
-    path('plataforma/academias.csv', views_dono.academias_csv, name='plataforma_academias_csv'),
-    path('plataforma/academias/<int:academia_id>/editar/', views_dono.academia_editar, name='plataforma_academia_editar'),
-    path('plataforma/academias/<int:academia_id>/modulos/<str:modulo>/', views_dono.academia_modulo, name='plataforma_academia_modulo'),
-    path('plataforma/academias/<int:academia_id>/status/', views_dono.academia_status, name='plataforma_academia_status'),
-    path('plataforma/academias/<int:academia_id>/convite/<str:acao>/', views_dono.academia_convite, name='plataforma_academia_convite'),
-    path('plataforma/academias/<int:academia_id>/implantacao/<str:item>/', views_dono.academia_implantacao, name='plataforma_academia_implantacao'),
+    # Area do dono da plataforma: papel, login e rotas proprios,
+    # separados do admin da academia (sem impersonacao).
+    path('dono/login/', views_dono.dono_login, name='dono_login'),
+    path('dono/sair/', views_dono.dono_logout, name='dono_logout'),
+    path('dono/', views_dono.dono_dashboard, name='dono_dashboard'),
+    path('dono/academias/criar/', views_dono.academia_criar, name='dono_academia_criar'),
+    path('dono/academias.csv', views_dono.academias_csv, name='dono_academias_csv'),
+    path('dono/academias/<int:academia_id>/editar/', views_dono.academia_editar, name='dono_academia_editar'),
+    path('dono/academias/<int:academia_id>/modulos/<str:modulo>/', views_dono.academia_modulo, name='dono_academia_modulo'),
+    path('dono/academias/<int:academia_id>/status/', views_dono.academia_status, name='dono_academia_status'),
+    path('dono/academias/<int:academia_id>/convite/<str:acao>/', views_dono.academia_convite, name='dono_academia_convite'),
+    path('dono/academias/<int:academia_id>/implantacao/<str:item>/', views_dono.academia_implantacao, name='dono_academia_implantacao'),
 
 ]

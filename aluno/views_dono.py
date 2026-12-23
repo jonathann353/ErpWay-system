@@ -5,10 +5,12 @@ academias, ativa modulos, gerencia convite do responsável pelo
 contrato, muda status e ve a auditoria -- tudo daqui, sem entrar
 na conta de nenhuma academia (sem impersonacao).
 
-Acesso: sessao de admin (o login so marca ``papel=admin`` para
-superusuario) conferida contra ``auth_user.is_superuser`` ativo.
-Aluno, instrutor e admin de academia (sem superusuario) recebem
-403; anonimo cai no login pelo middleware.
+Acesso: papel proprio ``dono_plataforma``, separado do admin da
+academia, com login proprio em ``/dono/login/`` e allowlist de
+usernames no ambiente (``ERP_PLATFORM_OWNER_USERNAMES``).
+``is_superuser``/``is_staff`` nao concedem o papel: admin de
+academia, aluno e instrutor recebem 403, e sessao de academia
+nunca satisfaz a guarda daqui (nem a do dono abre a academia).
 
 As tabelas da plataforma nascem nas migrations 0002/0003, ainda
 nao aplicadas no banco real. Sem alias ``erp`` ou sem as tabelas,
@@ -35,6 +37,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from . import autenticacao
 from .forms_plataforma import (
     MODULOS_PAGAMENTO,
     PLANOS_SAAS,
@@ -106,17 +109,22 @@ def _plataforma_disponivel():
 
 
 def _usuario_dono(request):
-    """Usuario da sessao se for superusuario ativo, senao None.
+    """Usuario da sessao se for dono da plataforma, senao None.
 
-    Sem conseguir conferir no banco (alias nao configurado ou
-    auth_user inacessivel), vale a sessao: o login so marca
-    ``papel=admin`` para superusuario. Com o banco acessivel, a
-    conferencia e obrigatoria -- admin de academia nao entra.
+    Exige papel dono_plataforma na sessao E username na allowlist
+    do ambiente, conferidos a cada pedido. Com o banco acessivel,
+    a conta precisa existir e estar ativa; superusuario nao basta
+    nem e necessario. Sem banco acessivel (alias nao configurado),
+    vale a sessao que o login do dono estabeleceu apos conferir
+    senha e allowlist -- mas a allowlist continua sendo conferida.
     """
-    if request.session.get("papel") != "admin":
+    if request.session.get("papel") != autenticacao.PAPEL_DONO_PLATAFORMA:
         return None
+    username = request.session.get("username")
     user_id = request.session.get("user_id")
-    if not user_id:
+    if not username or not user_id:
+        return None
+    if not autenticacao.eh_dono_plataforma(username):
         return None
     try:
         usuario = (get_user_model().objects.using(_alias())
@@ -124,11 +132,11 @@ def _usuario_dono(request):
     except (DatabaseError, ValueError, TypeError):
         return _usuario_da_sessao(request)
     if usuario is None:
-        # Banco acessivel e conta inexistente: sessao velha.
         if "erp" in settings.DATABASES:
             return None
         return _usuario_da_sessao(request)
-    if usuario.is_superuser and usuario.is_active:
+    if usuario.is_active and autenticacao.eh_dono_plataforma(
+            usuario.username):
         return usuario
     return None
 
@@ -180,11 +188,11 @@ def _indisponivel(request):
         request,
         "As tabelas da plataforma ainda não foram aplicadas no banco. "
         "Nada foi gravado.")
-    return redirect("plataforma_dono")
+    return redirect("dono_dashboard")
 
 
 def _voltar(academia=None, aba=None):
-    destino = reverse("plataforma_dono")
+    destino = reverse("dono_dashboard")
     parametros = []
     if academia is not None:
         parametros.append(f"abrir={academia.pk}")
@@ -319,6 +327,67 @@ def _academias_filtradas(request, fonte):
     filtros = {"q": fonte.get("q") or "", "status": status,
                "plano": plano, "modulo": modulo}
     return resumos, filtrados, filtros
+
+
+@never_cache
+def dono_login(request):
+    """Login proprio do dono da plataforma (/dono/login/).
+
+    Conta separada: so username da allowlist do ambiente, ativo e
+    com senha conferida (hash forte ou legado migrado). Fora da
+    allowlist -- inclusive admin/superusuario de academia -- a
+    recusa e a mesma mensagem unica, sem enumerar. Sem allowlist
+    configurada, ninguem entra e a tela diz isso com honestidade.
+    """
+    if request.session.get("papel") == autenticacao.PAPEL_DONO_PLATAFORMA \
+            and autenticacao.eh_dono_plataforma(
+                request.session.get("username")):
+        return redirect("dono_dashboard")
+
+    contexto = {"allowlist_configurada": autenticacao.allowlist_configurada()}
+    if request.method != "POST":
+        return render(request, "plataforma/login_dono.html", contexto)
+
+    username = (request.POST.get("username") or "").strip()
+    password = request.POST.get("password") or ""
+
+    if autenticacao.login_bloqueado(request, username):
+        request.session.flush()
+        contexto["error"] = autenticacao.LOGIN_BLOQUEIO
+        return render(request, "plataforma/login_dono.html", contexto,
+                      status=429)
+
+    try:
+        usuario = autenticacao.buscar_usuario(username)
+    except Exception:
+        logger.exception("Erro inesperado no login do dono")
+        request.session.flush()
+        contexto["error"] = ("Não foi possível entrar agora. "
+                             "Tente de novo em alguns minutos.")
+        return render(request, "plataforma/login_dono.html", contexto)
+
+    if usuario and autenticacao.eh_dono_plataforma(username) and \
+            autenticacao.conta_ativa(usuario) and \
+            autenticacao.senha_confere_e_migra(usuario, password):
+        autenticacao.login_limpar_falhas(request, username)
+        # Trocar de area limpa qualquer sessao anterior (academia).
+        request.session.flush()
+        request.session["username"] = usuario["username"]
+        request.session["user_id"] = usuario["id"]
+        request.session["papel"] = autenticacao.PAPEL_DONO_PLATAFORMA
+        return redirect("dono_dashboard")
+
+    autenticacao.login_registrar_falha(request, username)
+    request.session.flush()
+    contexto["error"] = autenticacao.LOGIN_ERRO_GENERICO
+    return render(request, "plataforma/login_dono.html", contexto)
+
+
+@require_POST
+def dono_logout(request):
+    """Sair da area do dono limpa a sessao inteira."""
+    request.session.flush()
+    return redirect("dono_login")
 
 
 @never_cache
@@ -477,7 +546,7 @@ def academia_criar(request):
     form = AcademiaForm(request.POST)
     if not form.is_valid():
         messages.error(request, _erros_do_formulario(form))
-        return redirect(f"{reverse('plataforma_dono')}?novo=1")
+        return redirect(f"{reverse('dono_dashboard')}?novo=1")
     dados = form.cleaned_data
     try:
         with transaction.atomic(using=_alias()):
@@ -501,7 +570,7 @@ def academia_criar(request):
     except IntegrityError:
         messages.error(
             request, "Já existe uma academia com esse slug. Ajuste o slug.")
-        return redirect(f"{reverse('plataforma_dono')}?novo=1")
+        return redirect(f"{reverse('dono_dashboard')}?novo=1")
     messages.success(
         request,
         f"Academia {academia.nome} cadastrada em trial de {TRIAL_DIAS} "

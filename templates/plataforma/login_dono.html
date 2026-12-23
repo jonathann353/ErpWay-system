@@ -1,0 +1,44 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dono da plataforma | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-auth-split">
+  <section class="erp-auth-hero">
+    <a class="erp-logo" href="{% url 'dono_login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Plataforma</small></span></a>
+    <h1>Área do dono<br>da <em>plataforma.</em></h1>
+    <p>Cadastro das academias, módulos de cada uma, convites, status e auditoria — sem entrar na conta de nenhuma academia.</p>
+    <div class="erp-auth-stats" aria-hidden="true">
+      <div class="erp-auth-stat"><strong>Academias</strong><small>cadastro e edição</small></div>
+      <div class="erp-auth-stat"><strong>Módulos</strong><small>ativação por academia</small></div>
+      <div class="erp-auth-stat"><strong>Auditoria</strong><small>quem fez o quê</small></div>
+    </div>
+  </section>
+  <section class="erp-auth-card">
+    <h1>Dono da plataforma</h1>
+    <p class="sub">Entre com a sua conta separada de dono. Conta de academia — inclusive admin — não acessa esta área.</p>
+    {% if not allowlist_configurada %}<div class="erp-alert erp-alert-erro">Nenhum dono configurado ainda: defina <strong>ERP_PLATFORM_OWNER_USERNAMES</strong> no .env local com o username da conta do dono e reinicie o servidor.</div>{% endif %}
+    {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
+    {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
+    <form method="POST" action="{% url 'dono_login' %}">
+      {% csrf_token %}
+      <div class="erp-field">
+        <label for="username" class="erp-label">Usuário do dono</label>
+        <input type="text" id="username" name="username" autocomplete="username" class="erp-input" placeholder="Digite o usuário do dono" required>
+      </div>
+      <div class="erp-field">
+        <label for="password" class="erp-label">Senha</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" class="erp-input" placeholder="Digite sua senha" required>
+      </div>
+      <button type="submit" class="erp-btn">Entrar na área do dono &rarr;</button>
+    </form>
+  </section>
+</main>
+<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados.</p></footer>
+</body>
+</html>

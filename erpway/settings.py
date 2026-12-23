@@ -156,6 +156,16 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Trava simples de forca bruta no login (janela em segundos).
 # O cache padrao e por processo; em producao com varios workers,
 # trocar por cache compartilhado (Redis/banco) na Fase 6.
+# Dono da plataforma: papel separado do admin da academia. So os
+# usernames desta allowlist (separados por virgula, somente no .env
+# local) entram em /dono/. Vazia = ninguem entra (fail closed).
+# is_superuser/is_staff nao concedem esse papel.
+PLATFORM_OWNER_USERNAMES = tuple(
+    nome.strip()
+    for nome in os.environ.get("ERP_PLATFORM_OWNER_USERNAMES", "").split(",")
+    if nome.strip()
+)
+
 LOGIN_MAX_TENTATIVAS = int(os.environ.get("DJANGO_LOGIN_MAX_TENTATIVAS", "5"))
 LOGIN_JANELA_SEGUNDOS = int(os.environ.get("DJANGO_LOGIN_JANELA_SEGUNDOS", "900"))
 
