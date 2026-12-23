@@ -31,6 +31,8 @@ Cenarios liberados por esta pre-checagem:
   fatores do dono, B07) pendente.
 - ``pronto_0008``: 0001-0007 aplicadas e so a ``0008``
   (importador/onboarding) pendente.
+- ``pronto_0009``: 0001-0008 aplicadas e so a ``0009``
+  (consentimento/solicitacao LGPD, Fase 6) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -54,12 +56,14 @@ MIGRATIONS_ALUNO = (
     "0006_isolamento_academia",
     "0007_dois_fatores_dono",
     "0008_importacao_onboarding",
+    "0009_lgpd_consentimento_solicitacao",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
 MIGRATIONS_ATE_0005 = MIGRATIONS_ALUNO[:5]
 MIGRATIONS_ATE_0006 = MIGRATIONS_ALUNO[:6]
 MIGRATIONS_ATE_0007 = MIGRATIONS_ALUNO[:7]
+MIGRATIONS_ATE_0008 = MIGRATIONS_ALUNO[:8]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -82,6 +86,8 @@ TABELAS_PLATAFORMA = (
     "plataforma_lote_importacao",
     "plataforma_item_importacao",
     "plataforma_conferencia_cadastro",
+    "plataforma_consentimento_titular",
+    "plataforma_solicitacao_titular",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
@@ -90,7 +96,9 @@ TABELAS_ATE_0004 = TABELAS_PLATAFORMA[:6]
 TABELAS_ATE_0006 = TABELAS_PLATAFORMA[:7]
 TABELA_DOIS_FATORES = TABELAS_PLATAFORMA[7]
 TABELAS_ATE_0007 = TABELAS_PLATAFORMA[:8]
-TABELAS_0008 = TABELAS_PLATAFORMA[8:]
+TABELAS_0008 = TABELAS_PLATAFORMA[8:11]
+TABELAS_0009 = TABELAS_PLATAFORMA[11:]
+TABELAS_ATE_0008 = TABELAS_PLATAFORMA[:11]
 TABELAS_DOMINIO_TENANT = (
     "aluno", "instrutor", "planos", "pagamentos", "notificacoes",
     "aulas_experimentais", "treino", "exercicio",
@@ -132,6 +140,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
     dois_fatores_existe = TABELA_DOIS_FATORES in tabelas
     tabelas_0008_existentes = {
         t for t in TABELAS_0008 if t in tabelas}
+    tabelas_0009_existentes = {
+        t for t in TABELAS_0009 if t in tabelas}
     plataforma_existentes = {
         t for t in TABELAS_PLATAFORMA if t in tabelas}
     base_existentes = {t for t in TABELAS_BASE if t in tabelas}
@@ -169,7 +179,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0007),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0008),
+            set(MIGRATIONS_ATE_0007),
             set(MIGRATIONS_ATE_0006),
             set(MIGRATIONS_ATE_0005),
             set(MIGRATIONS_ATE_0004), set(MIGRATIONS_ATE_0003)):
@@ -208,9 +219,23 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 "sem academia_id"]
         return "ja_aplicadas", []
 
+    if aluno_registradas == set(MIGRATIONS_ATE_0008):
+        if {t for t in TABELAS_ATE_0008 if t in tabelas} != \
+                set(TABELAS_ATE_0008) \
+                or tabelas_0009_existentes:
+            return "parar", [
+                "0001-0008 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0009"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0008 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0009", []
+
     if aluno_registradas == set(MIGRATIONS_ATE_0007):
         if {t for t in TABELAS_ATE_0007 if t in tabelas} != \
-                set(TABELAS_ATE_0007) or tabelas_0008_existentes:
+                set(TABELAS_ATE_0007) or tabelas_0008_existentes \
+                or tabelas_0009_existentes:
             return "parar", [
                 "0001-0007 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0008"]
@@ -230,7 +255,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
     if aluno_registradas == set(MIGRATIONS_ATE_0006):
         if {t for t in TABELAS_ATE_0006 if t in tabelas} != \
                 set(TABELAS_ATE_0006) or dois_fatores_existe \
-                or tabelas_0008_existentes:
+                or tabelas_0008_existentes \
+                or tabelas_0009_existentes:
             return "parar", [
                 "0001-0006 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0007"]
@@ -274,7 +300,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
     if aluno_registradas == set(MIGRATIONS_ATE_0004):
         if len(ate_0004_existentes) != len(TABELAS_ATE_0004) \
                 or primeiro_acesso_existe \
-                or tabelas_0008_existentes:
+                or tabelas_0008_existentes \
+                or tabelas_0009_existentes:
             return "parar", [
                 "0001-0004 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0005"]
@@ -292,7 +319,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
 
     if aluno_registradas == set(MIGRATIONS_ATE_0003):
         if len(base_existentes) != len(TABELAS_BASE) or vinculo_existe \
-                or tabelas_0008_existentes:
+                or tabelas_0008_existentes \
+                or tabelas_0009_existentes:
             return "parar", [
                 "0001-0003 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0004"]
@@ -392,7 +420,7 @@ class Command(BaseCommand):
                 "Valide /dono/ e as telas da academia."))
         elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005",
                          "pronto_0006", "pronto_0007",
-                         "pronto_0008"):
+                         "pronto_0008", "pronto_0009"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

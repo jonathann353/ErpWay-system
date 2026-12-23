@@ -282,6 +282,7 @@ class OnboardingTests(ImportacaoBase):
                 "data_nascimento": "1990-05-10",
                 "telefone": "51977776666",
                 "email": "joao.novo@exemplo.com",
+                "ciencia_privacidade": "on",
             }, self.usuario_aluno)
         self.assertEqual(conferencia.estado, "completado")
         self.aluno.refresh_from_db()
@@ -318,6 +319,7 @@ class OnboardingTests(ImportacaoBase):
                 "data_nascimento": "1990-05-10",
                 "telefone": "51977776666",
                 "email": "joao@exemplo.com",
+                "ciencia_privacidade": "on",
             }, self.usuario_aluno)
         conferencia = onboarding.sinalizar(
             self.academia_a, self.aluno.cod_aluno,
@@ -343,6 +345,7 @@ class OnboardingTests(ImportacaoBase):
                 "nome": "Paula Nova", "telefone": "51988887777",
                 "email": "paula@exemplo.com",
                 "num_confef": "999-G/RS", "funcao": "Musculacao",
+                "ciencia_privacidade": "on",
             }, self.usuario_instrutor)
         self.assertEqual(conferencia.estado, "completado")
         validados, recusados = onboarding.validar_lote_admin(

@@ -14,6 +14,7 @@ from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 
 from ..academia import importacao
+from ..core import lgpd
 from ...models_espelho import AlunoEspelho, InstrutorEspelho
 from ...models_plataforma import (
     AuditoriaPlataforma,
@@ -90,6 +91,12 @@ def completar(academia, papel, codigo, dados, ator):
     Sensivel diferente do confirmado fica pendente; campo
     vazio/placeholder recebe o valor, marcado nao confirmado.
     """
+    # Fase 6: ciencia obrigatoria ao salvar; pular nao e
+    # consentimento e segue livre pelo adiar_lembrete.
+    if not lgpd.ciencia_marcada(dados):
+        raise ErroOnboarding(lgpd.MENSAGEM_CIENCIA)
+    if not lgpd.tabelas_disponiveis():
+        raise ErroOnboarding(lgpd.MENSAGEM_AGUARDA_0009)
     conferencia = obter_ou_criar(academia, papel, codigo)
     if conferencia is None:
         raise ErroOnboarding(
@@ -178,6 +185,11 @@ def completar(academia, papel, codigo, dados, ator):
             conferencia.completado_em = timezone.now()
             conferencia.divergencia = ""
         conferencia.save(using=uso)
+        lgpd.registrar_consentimento(
+            ator,
+            lgpd.ConsentimentoTitular.Origem.ONBOARDING,
+            academia_id=academia.pk if academia else None,
+            papel=papel, cod_registro=codigo, usando=uso)
         _auditar(academia, ator, "cadastro_completado",
                  conferencia,
                  {"papel": papel, "cod_registro": codigo,

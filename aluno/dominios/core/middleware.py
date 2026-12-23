@@ -36,18 +36,22 @@ from ..core import tenant
 from ..contas.autenticacao import PAPEL_DONO_PLATAFORMA
 
 _PUBLICOS = ('/register/', '/webhook/', '/static/', '/favicon.ico',
-             '/dono/login/', '/convite/')
+             '/dono/login/', '/convite/', '/privacidade/',
+             '/termos/', '/healthz/')
 
 # Rotas que o admin vinculado ainda alcanca com a academia
 # suspensa/cancelada: sair, login e o proprio aceite de convite.
 _LIVRES_BLOQUEIO = ('/logout/', '/static/', '/favicon.ico',
-                    '/convite/', '/dono/login/')
+                    '/convite/', '/dono/login/',
+                    '/privacidade/', '/termos/', '/healthz/',
+                    '/meus-dados/')
 
 # B04: no trial vencido (somente leitura) estas escritas seguem
 # livres -- sair, marcar notificacao como lida e o webhook que
 # reconcilia pagamento ja gerado (sem sessao de academia).
 _LIVRES_SOMENTE_LEITURA = ('/logout/', '/notificacoes/lidas/',
-                           '/webhook/', '/convite/', '/dono/')
+                           '/webhook/', '/convite/', '/dono/',
+                           '/meus-dados/')
 _METODOS_ESCRITA = ('POST', 'PUT', 'PATCH', 'DELETE')
 MENSAGEM_SOMENTE_LEITURA = (
     'Período de teste encerrado: a academia está somente leitura. '
@@ -80,7 +84,10 @@ class SimpleUserMiddleware:
                 # Dono so navega na propria area. Os logins ficam
                 # acessiveis para trocar de conta com flush no POST.
                 if not (caminho.startswith('/dono/')
-                        or caminho.startswith(('/static/', '/favicon.ico'))
+                        or caminho.startswith(('/static/', '/favicon.ico',
+                                               '/privacidade/',
+                                               '/termos/',
+                                               '/healthz/'))
                         or caminho == '/'):
                     return render(request, '403.html', status=403)
             elif papel in ('admin', 'instrutor', 'aluno') \
@@ -97,6 +104,14 @@ class SimpleUserMiddleware:
                     return redirect('dono_login')
                 return redirect('login')
 
+        resposta = self._despachar(request, papel, user_id)
+        resposta.headers.setdefault(
+            'Permissions-Policy',
+            'camera=(), microphone=(), geolocation=()')
+        return resposta
+
+    def _despachar(self, request, papel, user_id):
+        caminho = request.path
         if papel in ('admin', 'instrutor', 'aluno') and user_id:
             if request.somente_leitura \
                     and request.method in _METODOS_ESCRITA \

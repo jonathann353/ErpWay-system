@@ -1,0 +1,62 @@
+# ERP Way Systems no Render (Fase 6): arquivo revisavel.
+# Nada aqui executa deploy sozinho: o servico so nasce quando
+# alguem conectar o repositorio e aprovar no painel.
+# Variaveis entram pelo painel (sync: false = valor fora do git).
+services:
+  - type: web
+    name: erpway-system
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: gunicorn erpway.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: DJANGO_DEBUG
+        value: "False"
+      # Segredos e integracoes: preencher no painel, nunca no git.
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: ERP_DB_HOST
+        sync: false
+      - key: ERP_DB_NAME
+        sync: false
+      - key: ERP_DB_USER
+        sync: false
+      - key: ERP_DB_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: MERCADO_PAGO_ACCESS_TOKEN
+        sync: false
+      - key: MERCADO_PAGO_PUBLIC_KEY
+        sync: false
+      - key: MERCADO_PAGO_WEBHOOK_SECRET
+        sync: false
+      - key: MERCADO_PAGO_NOTIFICATION_URL
+        sync: false
+      - key: ERP_PLATFORM_OWNER_USERNAMES
+        sync: false
+      - key: ERP_2FA_ENCRYPTION_KEY
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ERP_EMAIL_HOST
+        sync: false
+      - key: ERP_EMAIL_HOST_USER
+        sync: false
+      - key: ERP_EMAIL_HOST_PASSWORD
+        sync: false
+      - key: ERP_EMAIL_FROM
+        sync: false
+      - key: ERP_PRIVACIDADE_CONTATO_EMAIL
+        sync: false
+      - key: ERP_CONTROLADOR_NOME
+        sync: false

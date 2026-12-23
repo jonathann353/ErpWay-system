@@ -141,7 +141,8 @@ class DominioEspelhoBase(TransactionTestCase):
         return client.post(
             reverse("convite_primeiro_acesso_aceitar", args=[token]),
             {"username": username, "password1": senha,
-             "password2": senha}), client
+             "password2": senha,
+             "ciencia_privacidade": "on"}), client
 
 
 @EMAIL_TESTE
@@ -150,7 +151,8 @@ class CadastroPublicoFechadoTests(DominioEspelhoBase):
         anonimo = Client()
         resposta = anonimo.post(reverse("register"), {
             "username": "atacante", "email": "maria@exemplo.com",
-            "password1": SENHA_FORTE, "password2": SENHA_FORTE})
+            "password1": SENHA_FORTE, "password2": SENHA_FORTE,
+            "ciencia_privacidade": "on"})
         self.assertEqual(resposta.status_code, 410)
         self.assertContains(resposta, "Acesso por convite",
                             status_code=410)

@@ -32,6 +32,7 @@
       <label class="erp-field">Telefone / WhatsApp<input class="erp-input" name="telefone" value="{{ registro.telefone|default:'' }}" inputmode="tel"></label>
       <label class="erp-field">E-mail<input class="erp-input" type="email" name="email" value="{% if '@pendente.erpway.local' not in registro.email %}{{ registro.email|default:'' }}{% endif %}"></label>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+        <label style="display:flex;gap:10px;align-items:flex-start;flex-basis:100%"><input type="checkbox" name="ciencia_privacidade"><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a> (obrigatório para salvar; pular não é consentimento).</span></label>
         <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Salvar cadastro</button>
         <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="pular">Pular por agora</button>
         <a class="erp-btn erp-btn-ghost" href="{{ voltar_url }}">Voltar</a>

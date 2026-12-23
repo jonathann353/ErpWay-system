@@ -1,0 +1,71 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meus dados | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
+  <header class="erp-page-head"><div>
+    <p class="erp-eyebrow">Privacidade</p>
+    <h1>Meus dados</h1>
+    <p class="sub">Exporte os seus dados e acompanhe solicitações, conforme a <a href="{% url 'privacidade' %}">Política de Privacidade</a> (versão {{ versao_textos }}).</p>
+  </div></header>
+  {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
+  {% if not academia %}
+  <section class="erp-panel"><p>Esta área é da academia vinculada. Sua sessão atual não tem academia, então não há dados para exportar por aqui.</p></section>
+  {% elif papel == "admin" %}
+  <section class="erp-panel">
+    <h2>Dados da {{ academia.nome }}</h2>
+    <p>Exportação completa da sua academia, somente dela.</p>
+    <p><a class="erp-btn" href="{% url 'exportar_academia' 'json' %}">Exportar JSON</a>
+       <a class="erp-btn erp-btn-ghost" href="{% url 'exportar_academia' 'csv' %}">Exportar CSV</a></p>
+  </section>
+  <section class="erp-panel">
+    <h2>Solicitações de exclusão pendentes</h2>
+    {% if not lgpd_disponivel %}<p>Aguardando a migration 0009 ser aplicada no passo de migrations. Nada é gravado até lá.</p>
+    {% elif pendentes %}
+      {% for s in pendentes %}
+      <div style="border-top:1px solid var(--line);padding:1rem 0">
+        <p><strong>{{ s.papel }} {{ s.cod_registro }}</strong> · pedida em {{ s.criado_em|date:"d/m/Y H:i" }}{% if s.motivo %} · motivo: {{ s.motivo }}{% endif %}</p>
+        <form method="post" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          {% csrf_token %}
+          <input type="hidden" name="solicitacao_id" value="{{ s.pk }}">
+          <input class="erp-input" name="motivo" placeholder="Motivo da decisão (opcional)" style="flex:1;min-width:220px">
+          <button class="erp-btn" type="submit" name="acao" value="aprovar">Aprovar e anonimizar</button>
+          <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="recusar">Recusar</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% else %}<p>Nenhuma solicitação pendente.</p>{% endif %}
+  </section>
+  {% else %}
+  <section class="erp-panel">
+    <h2>Exportar meus dados</h2>
+    <p>Cadastro, plano, pagamentos, treinos, avaliações e notificações seus, somente da sua academia.</p>
+    <p><a class="erp-btn" href="{% url 'exportar_meus_dados' 'json' %}">Exportar JSON</a>
+       <a class="erp-btn erp-btn-ghost" href="{% url 'exportar_meus_dados' 'csv' %}">Exportar CSV</a></p>
+  </section>
+  <section class="erp-panel">
+    <h2>Solicitar exclusão/anonimização</h2>
+    {% if not lgpd_disponivel %}<p>Aguardando a migration 0009 ser aplicada no passo de migrations. Nada é gravado até lá.</p>
+    {% else %}
+    <p>O pedido vai para a administração da academia decidir. Se aprovado, seus identificadores são anonimizados e o histórico financeiro e de auditoria que precisa ser retido permanece sem o seu nome.</p>
+    <form method="post">
+      {% csrf_token %}
+      <label class="erp-field">Motivo (opcional)<input class="erp-input" name="motivo" maxlength="500"></label>
+      <button class="erp-btn" type="submit" name="acao" value="solicitar_exclusao">Solicitar exclusão</button>
+    </form>
+    {% if solicitacoes %}<h3>Suas solicitações</h3><ul>
+      {% for s in solicitacoes %}<li>{{ s.criado_em|date:"d/m/Y" }} · {{ s.get_status_display }}{% if s.decisao_motivo %} · {{ s.decisao_motivo }}{% endif %}</li>{% endfor %}
+    </ul>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
+</main>
+</body>
+</html>

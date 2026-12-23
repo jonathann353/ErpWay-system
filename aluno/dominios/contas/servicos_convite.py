@@ -29,6 +29,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
+from ..core import lgpd
 from ..core.servicos import Resultado
 from ..contas import autenticacao
 
@@ -184,6 +185,12 @@ def aceitar_convite_responsavel(token, dados_post, ip):
         erros.append("Este usuário não está disponível.")
     if senha != confirmacao:
         erros.append("As senhas não coincidem.")
+    # Fase 6: ciencia de privacidade/termos obrigatoria e
+    # registrada; sem a tabela da 0009, avisa sem fingir.
+    if not lgpd.ciencia_marcada(dados_post):
+        erros.append(lgpd.MENSAGEM_CIENCIA)
+    elif not lgpd.tabelas_disponiveis():
+        erros.append(lgpd.MENSAGEM_AGUARDA_0009)
 
     User = get_user_model()
     alias = convites.alias()
@@ -235,6 +242,12 @@ def aceitar_convite_responsavel(token, dados_post, ip):
                 academia=travado.academia, usuario=usuario,
                 papel=travado.papel, ativo=True)
             travado.aceitar(usuario)
+            lgpd.registrar_consentimento(
+                usuario,
+                lgpd.ConsentimentoTitular.Origem
+                .CONVITE_RESPONSAVEL,
+                academia_id=travado.academia_id,
+                papel=travado.papel, usando=alias)
             AuditoriaPlataforma.registrar(
                 "convite_aceito", academia=travado.academia,
                 ator=usuario, entidade="academia",
@@ -433,6 +446,12 @@ def aceitar_convite_primeiro_acesso(token, dados_post, ip):
         erros.append("Este usuário não está disponível.")
     if senha != confirmacao:
         erros.append("As senhas não coincidem.")
+    # Fase 6: ciencia de privacidade/termos obrigatoria e
+    # registrada; sem a tabela da 0009, avisa sem fingir.
+    if not lgpd.ciencia_marcada(dados_post):
+        erros.append(lgpd.MENSAGEM_CIENCIA)
+    elif not lgpd.tabelas_disponiveis():
+        erros.append(lgpd.MENSAGEM_AGUARDA_0009)
 
     User = get_user_model()
     if not erros:
@@ -504,6 +523,14 @@ def aceitar_convite_primeiro_acesso(token, dados_post, ip):
                     "pelo login da academia ou peça ajuda à "
                     "administração.")
             travado.aceitar(usuario)
+            lgpd.registrar_consentimento(
+                usuario,
+                lgpd.ConsentimentoTitular.Origem
+                .CONVITE_PRIMEIRO_ACESSO,
+                academia_id=travado.academia_id,
+                papel=travado.papel,
+                cod_registro=travado.cod_registro,
+                usando=alias)
             AuditoriaPlataforma.registrar(
                 "convite_primeiro_acesso_aceito",
                 academia_id=travado.academia_id,

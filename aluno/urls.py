@@ -4,14 +4,29 @@ from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import convites_views
 from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
+from .dominios.core import lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
 from .dominios.plataforma import academias as plataforma_academias
 from .dominios.plataforma import views_dono as plataforma_views
 from .dominios.treinos import views as treinos_views
 
 urlpatterns = [
-    # path('politica-privacidade/', views.Politica_Privacidade, name="politica_privacidade"),
-    # path('termo-de-uso/', views.Termo_de_uso, name="termo_de_uso"),
+    # Fase 6: textos legais publicos e saude do sistema.
+    path('privacidade/', lgpd_views.privacidade,
+         name='privacidade'),
+    path('termos/', lgpd_views.termos, name='termos'),
+    path('healthz/', lgpd_views.healthz, name='healthz'),
+    # Direitos do titular: exportar os proprios dados e
+    # solicitar exclusao; admin exporta a academia dele e
+    # decide as solicitacoes dela. Dono nao entra.
+    path('meus-dados/', lgpd_views.meus_dados,
+         name='meus_dados'),
+    path('meus-dados/exportar.<str:formato>',
+         lgpd_views.exportar_meus_dados,
+         name='exportar_meus_dados'),
+    path('meus-dados/academia.<str:formato>',
+         lgpd_views.exportar_academia,
+         name='exportar_academia'),
     path('dashboard/', views_admin.dashboard, name='dashboard'),
     path('Aluno/', views_admin.Aluno, name='aluno'),
     # path('instrutor/', views.instrutor_view, name='instrutor'),

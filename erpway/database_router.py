@@ -29,6 +29,11 @@ MODELS_PLATAFORMA = frozenset({
     "vinculoacademia",
     "auditoriaplataforma",
     "doisfatoresdono",
+    "loteimportacao",
+    "itemimportacao",
+    "conferenciacadastro",
+    "consentimentotitular",
+    "solicitacaotitular",
 })
 
 

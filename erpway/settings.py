@@ -66,6 +66,7 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = os.environ.get(
     "DJANGO_REFERRER_POLICY", "same-origin")
 X_FRAME_OPTIONS = "DENY"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 # Atras de proxy reverso (Render e afins): so confia no cabecalho
 # de protocolo quando o ambiente declara que ha proxy na frente.
 if _env_bool("DJANGO_TRUST_PROXY_HEADERS", False):
@@ -131,6 +132,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Fase 6: estaticos de producao servidos pelo app com
+    # compressao e cache, sem servidor separado.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -223,6 +227,17 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
+# Fase 6: collectstatic comprime (gzip/brotli) e o WhiteNoise
+# serve com cache longo; sem manifesto para o ambiente sem
+# collectstatic (teste/local) nao quebrar a tag static.
+STORAGES = {
+    "default": {"BACKEND":
+        "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND":
+        "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+WHITENOISE_MAX_AGE = int(os.environ.get(
+    "DJANGO_STATIC_MAX_AGE", "31536000" if not DEBUG else "0"))
 
 
 # Default primary key field type
@@ -281,7 +296,7 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
-        "padrao": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+        "padrao": {"()": "erpway.log_format.FormatadorJson"},
     },
     "handlers": {
         "console": {"class": "logging.StreamHandler", "formatter": "padrao"},
@@ -295,3 +310,22 @@ LOGGING = {
         "hpack": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
+
+
+# LGPD operacional (Fase 6): canal e versao dos textos por
+# ambiente; sem contato configurado, a politica manda procurar
+# a academia em vez de inventar um canal.
+ERP_PRIVACIDADE_CONTATO_EMAIL = os.environ.get(
+    "ERP_PRIVACIDADE_CONTATO_EMAIL", "")
+ERP_CONTROLADOR_NOME = os.environ.get(
+    "ERP_CONTROLADOR_NOME", "ERP Way")
+ERP_PRIVACIDADE_VERSAO = os.environ.get(
+    "ERP_PRIVACIDADE_VERSAO", "2026-12-23.1")
+# Retencao (dias) do comando retencao_dados; expurgo so com
+# flag explicita, auditoria nunca e apagada pelo comando.
+ERP_RETENCAO_CONVITES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_CONVITES_DIAS", "365"))
+ERP_RETENCAO_NOTIFICACOES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_NOTIFICACOES_DIAS", "180"))
+ERP_RETENCAO_AUDITORIA_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_AUDITORIA_DIAS", "1825"))

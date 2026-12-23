@@ -1,0 +1,36 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Termos de Uso | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
+  <header class="erp-page-head"><div>
+    <p class="erp-eyebrow">ERP Way Systems</p>
+    <h1>Termos de Uso</h1>
+    <p class="sub">Versão {{ versao_textos }}. Texto operacional do sistema, sujeito a revisão jurídica antes da venda.</p>
+  </div></header>
+  <section class="erp-panel">
+    <h2>O serviço</h2>
+    <p>O ERP Way Systems é a plataforma de gestão da academia: alunos, instrutores, planos, treinos, avaliações, agenda e pagamentos. O acesso é pessoal e por convite da academia; não existe cadastro público. Cada papel vê somente o que é seu: aluno os próprios dados, instrutor os alunos dele, administração a própria academia.</p>
+    <h2>Conta e responsabilidade</h2>
+    <p>Você é responsável por manter sua senha em sigilo e pelos atos feitos com a sua conta. Avise a academia imediatamente se suspeitar de acesso indevido. É proibido tentar acessar dados de outra academia ou de outra pessoa, burlar limites do plano contratado ou usar o sistema para finalidade ilícita.</p>
+    <h2>Pagamentos</h2>
+    <p>A mensalidade é cobrada pela academia, na conta do provedor de pagamento dela. O sistema gera a cobrança Pix pelo valor do plano vigente e registra a confirmação; dúvidas sobre valor, vencimento ou estorno são tratadas com a academia.</p>
+    <h2>Período de teste e assinatura da academia</h2>
+    <p>Academias em período de teste vencido ficam em modo somente leitura até a assinatura ser ativada: os dados continuam visíveis e nada é apagado por isso. Suspensão ou cancelamento da academia pausa a operação sem apagar o histórico, conforme o contrato entre a academia e a plataforma.</p>
+    <h2>Disponibilidade e limites</h2>
+    <p>O sistema é fornecido com manutenção e melhorias contínuas; interrupções programadas são avisadas quando possível. Treinos e avaliações registrados no sistema não substituem orientação profissional presencial de saúde.</p>
+    <h2>Privacidade</h2>
+    <p>O tratamento de dados pessoais segue a <a href="{% url 'privacidade' %}">Política de Privacidade</a>, incluindo exportação dos seus dados e solicitação de exclusão/anonimização em <a href="{% url 'meus_dados' %}">Meus dados</a>.</p>
+    {% if contato_privacidade %}<p>Contato: <a href="mailto:{{ contato_privacidade }}">{{ contato_privacidade }}</a>.</p>{% endif %}
+    <p><a href="{% url 'privacidade' %}">Política de Privacidade</a> · <a href="{% url 'login' %}">Entrar</a></p>
+  </section>
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
+</main>
+</body>
+</html>

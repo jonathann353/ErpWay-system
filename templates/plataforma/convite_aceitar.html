@@ -54,11 +54,12 @@
         <label for="password2" class="erp-label">Confirmar senha</label>
         <input type="password" id="password2" name="password2" autocomplete="new-password" class="erp-input" placeholder="Repita a senha" required>
       </div>
+      <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="ciencia_privacidade" required><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a>.</span></label>
       <button type="submit" class="erp-btn">Aceitar convite e entrar &rarr;</button>
     </form>
     {% endif %}
   </section>
 </main>
-<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados.</p></footer>
+<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
 </body>
 </html>

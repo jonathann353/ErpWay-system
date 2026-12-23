@@ -148,7 +148,8 @@ class AceiteConviteTests(AreaDoDonoBase):
                 confirmacao=None):
         return self.anonimo.post(self.url, {
             "username": username, "password1": senha,
-            "password2": confirmacao if confirmacao is not None else senha})
+            "password2": confirmacao if confirmacao is not None else senha,
+            "ciencia_privacidade": "on"})
 
     def test_aceite_cria_admin_vinculado_e_entra(self):
         resposta = self.anonimo.get(self.url)
@@ -186,7 +187,8 @@ class AceiteConviteTests(AreaDoDonoBase):
         self.assertContains(resposta, "já foi utilizado")
         resposta = outro.post(self.url, {
             "username": "outra.pessoa", "password1": SENHA_FORTE,
-            "password2": SENHA_FORTE})
+            "password2": SENHA_FORTE,
+            "ciencia_privacidade": "on"})
         self.assertContains(resposta, "já foi utilizado")
         self.assertFalse(get_user_model().objects.filter(
             username="outra.pessoa").exists())

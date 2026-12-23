@@ -1,0 +1,38 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Política de Privacidade | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
+  <header class="erp-page-head"><div>
+    <p class="erp-eyebrow">ERP Way Systems</p>
+    <h1>Política de Privacidade</h1>
+    <p class="sub">Versão {{ versao_textos }}. Texto operacional do sistema, sujeito a revisão jurídica antes da venda.</p>
+  </div></header>
+  <section class="erp-panel">
+    <h2>Quem trata os dados</h2>
+    <p>A <strong>academia</strong> é a controladora dos dados dos seus alunos, instrutores e responsáveis: ela decide quem entra, quais planos existem e por quanto tempo guarda cada informação. O <strong>{{ controlador_nome }}</strong>, fornecedor da plataforma, atua como operador: trata os dados somente para fazer o sistema funcionar, seguindo as instruções da academia e esta política.</p>
+    <h2>Dados coletados</h2>
+    <p>Cadastro (nome, documento, e-mail, telefone, data de nascimento), vínculo com a academia e com o instrutor, plano e mensalidade, treinos, exercícios e avaliações físicas, pagamentos Pix (valor, status e identificador do provedor; dados de cartão nunca passam pelo sistema), notificações, registros de auditoria de quem fez o quê e quando, e registros de consentimento e de solicitações do titular.</p>
+    <h2>Finalidades</h2>
+    <p>Operar a academia: cadastro e acesso por convite, treino e avaliação, cobrança da mensalidade, comunicação operacional (convite, vencimento, confirmação de pagamento), segurança, prevenção de fraude e cumprimento de obrigações legais e fiscais. Nenhum dado é vendido. Comunicação de marketing não nasce do aceite desta política e exigiria consentimento próprio e separado.</p>
+    <h2>Com quem compartilha</h2>
+    <p>Somente com fornecedores necessários à operação, como hospedagem e banco de dados, provedor de pagamento escolhido pela academia e serviço de e-mail dos convites, cada um tratando apenas o necessário à sua função. Cada academia enxerga somente os próprios dados; o dono da plataforma não acessa dados de alunos das academias.</p>
+    <h2>Retenção</h2>
+    <p>Dados de cadastro e operação ficam enquanto durar o vínculo com a academia. Histórico financeiro e trilha de auditoria são retidos pelos prazos legais e fiscais aplicáveis, mesmo após anonimização dos identificadores. Convites expirados, notificações antigas e registros operacionais seguem prazos de retenção configuráveis e expurgo controlado, documentados para a academia.</p>
+    <h2>Seus direitos</h2>
+    <p>Você pode confirmar o tratamento, acessar e exportar os seus dados, corrigir dados incompletos ou desatualizados, pedir anonimização ou exclusão do que não precisa ser retido, e se opor a tratamento fora das finalidades acima. Aluno e instrutor fazem isso em <a href="{% url 'meus_dados' %}">Meus dados</a>, dentro do sistema; a solicitação de exclusão é decidida pela administração da academia e o estado fica visível para você.</p>
+    <h2>Contato</h2>
+    {% if contato_privacidade %}<p>Encarregado/canal de privacidade: <a href="mailto:{{ contato_privacidade }}">{{ contato_privacidade }}</a>. A academia também pode ser procurada diretamente pela sua recepção.</p>
+    {% else %}<p>Procure a administração da sua academia ou o canal informado por ela no contrato. O canal direto da plataforma será publicado aqui quando configurado.</p>{% endif %}
+    <p><a href="{% url 'termos' %}">Termos de Uso</a> · <a href="{% url 'login' %}">Entrar</a></p>
+  </section>
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
+</main>
+</body>
+</html>

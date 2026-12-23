@@ -64,6 +64,7 @@ from .models_plataforma import (  # noqa: E402,F401
     Academia,
     AuditoriaPlataforma,
     ConferenciaCadastro,
+    ConsentimentoTitular,
     ConfiguracaoAcademia,
     ConviteAcademia,
     ConvitePrimeiroAcesso,
@@ -71,5 +72,6 @@ from .models_plataforma import (  # noqa: E402,F401
     ItemImportacao,
     LoteImportacao,
     ModuloAcademia,
+    SolicitacaoTitular,
     VinculoAcademia,
 )

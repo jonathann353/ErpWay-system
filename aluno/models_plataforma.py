@@ -845,3 +845,122 @@ class ConferenciaCadastro(models.Model):
     def __str__(self):
         return (f"Conferencia {self.papel} {self.cod_registro} "
                 f"({self.estado})")
+
+
+class ConsentimentoTitular(models.Model):
+    """Ciencia/consentimento registrado (Fase 6, LGPD).
+
+    Nasce no aceite de convite e no onboarding, com versao dos
+    textos, origem, ator e data. Nao e consentimento de
+    marketing: nenhuma comunicacao promocional nasce daqui.
+    Registro nao se edita pela aplicacao; revogar/renovar cria
+    um registro novo, preservando a prova do anterior.
+    """
+
+    class Origem(models.TextChoices):
+        CONVITE_RESPONSAVEL = (
+            "convite_responsavel", "Convite do responsavel")
+        CONVITE_PRIMEIRO_ACESSO = (
+            "convite_primeiro_acesso", "Convite de primeiro acesso")
+        ONBOARDING = "onboarding", "Completar cadastro"
+
+    academia = models.ForeignKey(
+        Academia, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="consentimentos")
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="consentimentos")
+    ator_rotulo = models.CharField(max_length=160, blank=True)
+    papel = models.CharField(max_length=20, blank=True)
+    cod_registro = models.PositiveIntegerField(
+        null=True, blank=True)
+    tipo = models.CharField(
+        max_length=40, default="privacidade_termos")
+    versao = models.CharField(max_length=40)
+    aceito = models.BooleanField(default=True)
+    origem = models.CharField(
+        max_length=40, choices=Origem.choices)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_consentimento_titular"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "-criado_em"],
+                         name="consent_academia_idx"),
+            models.Index(fields=["usuario", "-criado_em"],
+                         name="consent_usuario_idx"),
+        ]
+
+    def __str__(self):
+        return (f"Consentimento {self.tipo} v{self.versao} "
+                f"({self.origem})")
+
+
+class SolicitacaoTitular(models.Model):
+    """Pedido do titular: exclusao/anonimizacao (Fase 6).
+
+    O pedido nao apaga nada sozinho: fica pendente para o admin
+    da academia decidir. Aprovado, o sistema anonimiza os
+    identificadores e preserva o historico financeiro e a
+    trilha de auditoria que precisam ser retidos. Recusado,
+    fica o motivo registrado para o titular consultar.
+    """
+
+    class Tipo(models.TextChoices):
+        EXCLUSAO = (
+            "exclusao_anonimizacao", "Exclusao/anonimizacao")
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        APROVADA = "aprovada", "Aprovada"
+        RECUSADA = "recusada", "Recusada"
+        CONCLUIDA = "concluida", "Concluida"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="solicitacoes_titular")
+    solicitante = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="solicitacoes_titular")
+    papel = models.CharField(max_length=20)
+    cod_registro = models.PositiveIntegerField()
+    tipo = models.CharField(
+        max_length=40, choices=Tipo.choices,
+        default=Tipo.EXCLUSAO)
+    status = models.CharField(
+        max_length=20, choices=Status.choices,
+        default=Status.PENDENTE)
+    motivo = models.TextField(blank=True)
+    decisao_motivo = models.TextField(blank=True)
+    decidido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="solicitacoes_titular_decididas")
+    decidido_em = models.DateTimeField(null=True, blank=True)
+    concluido_em = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_solicitacao_titular"
+        ordering = ["status", "-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "status"],
+                         name="solicit_academia_status_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "papel", "cod_registro", "tipo"],
+                condition=models.Q(status="pendente"),
+                name="solicitacao_titular_pendente_unica"),
+        ]
+
+    def __str__(self):
+        return (f"Solicitacao {self.tipo} {self.papel} "
+                f"{self.cod_registro} ({self.status})")
