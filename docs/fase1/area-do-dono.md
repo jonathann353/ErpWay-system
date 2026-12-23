@@ -63,8 +63,8 @@ Depois, adicione o username a `ERP_PLATFORM_OWNER_USERNAMES` no
 - `POST /dono/academias/criar/` — cadastra em trial de
   14 dias, com configuração padrão, Pix manual ligado (demais
   métodos desligados) e convite do responsável criado. Depois de
-  salvar, a tela reabre no perfil, aba Dados e edição, para
-  conferir e corrigir qualquer informação.
+  salvar, o modal fecha e a academia aparece na lista atualizada;
+  o perfil só abre quando o dono clica para conferir ou editar.
 - `POST /dono/academias/<id>/editar/` — salva dados e
   configuração. Slug é único; documento e telefone são gravados
   só com dígitos; e-mail é normalizado. Trocar responsável ou
@@ -93,7 +93,10 @@ Depois, adicione o username a `ERP_PLATFORM_OWNER_USERNAMES` no
 O perfil da academia é um modal largo com seis abas: Dados e
 edição, Implantação e uso, Configuração, Módulos, Responsável e
 convite e Status. Módulos e status valem na hora; dados e
-configuração, ao salvar.
+configuração, ao salvar. Em qualquer ação bem-sucedida o modal
+fecha e a lista, os KPIs e a auditoria já vêm atualizados, com a
+mensagem de sucesso visível. Erro de validação reabre somente o
+modal/aba correspondente, preservando os valores digitados.
 
 ## Migration 0003 (gerada, não aplicada)
 

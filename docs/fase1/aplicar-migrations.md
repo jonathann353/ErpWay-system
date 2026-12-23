@@ -141,7 +141,7 @@ aplicadas some do `runserver`. No navegador:
 
 1. `/dono/login/` com a conta separada do dono; a área abre sem o
    aviso de tabelas não aplicadas.
-2. Cadastrar uma academia de teste e cair na edição; editar um
+2. Cadastrar uma academia de teste e confirmar que o modal fecha; editar um
    dado errado e conferir o reflexo na lista.
 3. Trocar o e-mail do responsável (convite antigo invalida, novo
    fica pendente), ligar/desligar um módulo e mudar o status com
