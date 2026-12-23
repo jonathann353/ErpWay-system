@@ -5,9 +5,6 @@ Este modulo so reexporta os nomes historicos de
 Nenhuma regra mora aqui.
 """
 
-import requests  # noqa: F401  (nome historico usado em testes)
-import time  # noqa: F401
-
 from .dominios.core import escritas_orm
 
 from .dominios.core import leituras_orm
@@ -15,15 +12,10 @@ from .dominios.core import leituras_orm
 from .dominios.core.base import (  # noqa: F401
     sdk,
     supabase,
-    api,
-    API_TIMEOUT,
-    API_TIMEOUT_RETRY,
-    API_RETRY_ESPERA_SEGUNDOS,
-    _api_get,
-    _api_dados,
-    _api_aluno,
-    _api_treinos_aluno,
-    _log_erro_api,
+    _fallback_linhas,
+    _fallback_aluno,
+    _fallback_treinos_aluno,
+    _log_erro_consulta,
     _paralelo,
     logger,
     FUSO_SP,
@@ -36,7 +28,6 @@ from .dominios.core.base import (  # noqa: F401
     _linhas_supabase,
     _completar,
     _foto_url,
-    _erro_api,
     so_admin,
     so_instrutor,
     _academia_sessao,
@@ -59,7 +50,6 @@ from .dominios.core.base import (  # noqa: F401
     notificacoes,
     notificacoes_lidas,
     formatar_brl,
-    BASE_URL,
 )
 from .dominios.contas.views import (  # noqa: F401
     LOGIN_ERRO_GENERICO,

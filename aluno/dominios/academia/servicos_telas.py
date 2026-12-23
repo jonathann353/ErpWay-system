@@ -14,9 +14,9 @@ from dateutil import parser
 
 from ..core import base, escritas_orm, leituras_orm
 from ..core.base import (
-    BASE_URL, _api_aluno, _api_treinos_aluno, _completar, _foto_url,
-    _hoje_sp, _log_erro_api, _parse_data, formatar_brl, limpar_none,
-    status_bool, status_texto,
+    _completar, _fallback_aluno, _fallback_treinos_aluno, _foto_url,
+    _hoje_sp, _log_erro_consulta, _parse_data, formatar_brl,
+    limpar_none, status_bool, status_texto,
 )
 from ..pagamentos.servicos import (
     consultar_planos_supabase, plano_atual_do_aluno,
@@ -58,21 +58,20 @@ def dados_perfil(cod_aluno):
 
     erros = []
 
-    # Buscas independentes em paralelo pelo ORM; a API Flask so
-    # entra como fallback sem ORM ou em erro de leitura.
+    # Buscas independentes em paralelo pelo ORM; o Supabase
+    # direto so entra como fallback sem ORM ou em erro.
     _buscas = base._paralelo(
         aluno=lambda: leituras_orm.aluno_por_id(
-            cod_aluno, lambda: _api_aluno(cod_aluno)),
+            cod_aluno, lambda: _fallback_aluno(cod_aluno)),
         instrutores=lambda: leituras_orm.instrutores(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/instrutor')),
+            lambda: base._fallback_linhas('instrutor')),
         treinos=lambda: leituras_orm.treinos_do_aluno_com_exercicios(
-            cod_aluno, lambda: _api_treinos_aluno(cod_aluno)),
+            cod_aluno, lambda: _fallback_treinos_aluno(cod_aluno)),
         avaliacoes=lambda: leituras_orm.avaliacoes_do_aluno(
             cod_aluno,
-            lambda: base._api_dados(
-                f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}',
-                chave='avaliacoes', vazio_404=True)),
+            lambda: base._fallback_linhas(
+                'avaliacao_fisica', {'cod_aluno': cod_aluno},
+                ordem=('data_avaliacao', True))),
         pagamentos=lambda: leituras_orm.pagamentos_do_aluno(
             cod_aluno,
             lambda: base.supabase.table('pagamentos').select("*")
@@ -87,7 +86,7 @@ def dados_perfil(cod_aluno):
             raise _buscas['aluno']
         aluno = _buscas['aluno'] or {}
     except Exception as e:
-        _log_erro_api(f'Erro ao buscar aluno {cod_aluno}', e)
+        _log_erro_consulta(f'Erro ao buscar aluno {cod_aluno}', e)
         erros.append('Nao foi possivel carregar os dados do aluno agora.')
 
     try:
@@ -100,18 +99,18 @@ def dados_perfil(cod_aluno):
             and instrutor.get('cod_instrutor') is not None
         }
     except Exception as e:
-        _log_erro_api('Erro ao buscar instrutores', e)
+        _log_erro_consulta('Erro ao buscar instrutores', e)
         erros.append('Nao foi possivel carregar os instrutores agora.')
 
     cod_instrutor = None  # Define fora do if para evitar UnboundLocalError
 
     if aluno:
-        # Completa campos que /busca/aluno nao devolve e mapeia nomes
+        # Completa campos e mapeia nomes
         # que a tela le (cpf, foto_url, data_cadastro, documento Pix).
         linha_aluno = base._linhas_supabase('aluno', 'cod_aluno', [cod_aluno]).get(cod_aluno, {})
         _completar(aluno, linha_aluno, ('documento', 'foto', 'foto_url', 'data_cadastro',
                                         'criado_em', 'created_at', 'Cod_plano', 'status'))
-        # Cod_plano da tabela manda: a API pode devolver valor antigo.
+        # Cod_plano da tabela manda sobre qualquer valor antigo.
         if linha_aluno.get('Cod_plano') not in (None, ''):
             aluno['Cod_plano'] = linha_aluno.get('Cod_plano')
         aluno['status'] = status_texto(aluno.get('status'))
@@ -173,7 +172,7 @@ def dados_perfil(cod_aluno):
 
                         exercicios = treino_data.get('exercicios', [])
                         for ex in exercicios:
-                            # API Flask/tabela exercicio usam 'exercicio' e
+                            # A tabela exercicio usa 'exercicio' e
                             # 'repeticao'; aceita tambem os nomes antigos.
                             nome_ex = (ex.get('exercicio') or ex.get('nome_exercicio')
                                        or ex.get('nome') or '')
@@ -215,7 +214,7 @@ def dados_perfil(cod_aluno):
                                     logger.exception('Erro ao sincronizar conclusao do treino %s', treino['cod_treino'])
                         treinos.append(treino)
         except Exception as e:
-            _log_erro_api(f'Erro ao buscar treinos do aluno {cod_aluno}', e)
+            _log_erro_consulta(f'Erro ao buscar treinos do aluno {cod_aluno}', e)
             erros.append('Nao foi possivel carregar os treinos agora.')
 
     try:
@@ -235,7 +234,7 @@ def dados_perfil(cod_aluno):
             avaliacoes = sorted(avaliacoes, key=lambda x: x.data_avaliacao, reverse=True)
             ultima_avaliacao = avaliacoes[0] if avaliacoes else None
     except Exception as e:
-        _log_erro_api(f'Erro ao buscar avaliacoes do aluno {cod_aluno}', e)
+        _log_erro_consulta(f'Erro ao buscar avaliacoes do aluno {cod_aluno}', e)
         erros.append('Nao foi possivel carregar as avaliacoes agora.')
 
     # 🔥 Buscar pagamentos no Supabase
@@ -410,13 +409,12 @@ def dados_dashboard_instrutor(cod_instrutor):
             .order('data_avaliacao', desc=True).execute().data or [])
 
     # Buscas independentes em paralelo. O nome do instrutor vem da
-    # tabela (1 linha), nao mais da lista inteira da API no Render.
+    # tabela (1 linha), nao mais da lista inteira de instrutores.
     _buscas = base._paralelo(
         alunos=lambda: leituras_orm.alunos_do_instrutor(
             cod_instrutor,
-            lambda: base._api_dados(
-                f'{BASE_URL}/alunos/do/instrutor/{cod_instrutor}',
-                chave='alunos', vazio_404=True)),
+            lambda: base._fallback_linhas(
+                'aluno', {'Cod_instrutor': cod_instrutor})),
         instrutor=lambda: base._linhas_supabase('instrutor', 'cod_instrutor', [cod_instrutor]),
         treinos=_treinos_instrutor,
         avaliacoes=_avaliacoes_instrutor,
@@ -434,7 +432,7 @@ def dados_dashboard_instrutor(cod_instrutor):
             raise _buscas['alunos']
         alunos = _buscas['alunos'] or []
     except Exception as e:
-        _log_erro_api(f'Erro ao buscar alunos do instrutor {cod_instrutor}', e)
+        _log_erro_consulta(f'Erro ao buscar alunos do instrutor {cod_instrutor}', e)
         return {
             'cod_instrutor': cod_instrutor,
             'instrutor_nome': 'Nome não disponível',

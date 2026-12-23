@@ -1,7 +1,7 @@
 """Testes de fumaca da Fase 0.
 
 Cobrem as rotas e regras que nao podem regredir na modularizacao, sempre
-com mocks: nenhum teste chama Supabase, Mercado Pago ou a API Flask real.
+com mocks: nenhum teste chama Supabase nem Mercado Pago real.
 """
 
 import json
@@ -398,48 +398,39 @@ class PlataformaFundacaoTests(SimpleTestCase):
                          [registro_a])
 
 
-class ColdStartApiTests(SimpleTestCase):
-    """Primeiro acesso com a API Flask acordando no Render."""
+class AposentadoriaApiFlaskTests(SimpleTestCase):
+    """Fase 4: ERP sem cliente, URL nem chave da antiga API."""
 
-    def test_get_repete_uma_vez_apos_timeout_e_devolve_sucesso(self):
-        resposta_ok = SimpleNamespace(status_code=200,
-                                      json=lambda: {"dados": []})
-        with patch.object(views.requests, "get",
-                          side_effect=[views.requests.exceptions.ReadTimeout(),
-                                       resposta_ok]) as get_mock, \
-                patch.object(views.time, "sleep") as sleep_mock:
-            resposta = views._api_get("https://api.exemplo/listar/aluno")
-        self.assertIs(resposta, resposta_ok)
-        self.assertEqual(get_mock.call_count, 2)
-        self.assertEqual(get_mock.call_args_list[0].kwargs["timeout"],
-                         views.API_TIMEOUT)
-        self.assertEqual(get_mock.call_args_list[1].kwargs["timeout"],
-                         views.API_TIMEOUT_RETRY)
-        sleep_mock.assert_called_once_with(views.API_RETRY_ESPERA_SEGUNDOS)
+    def test_sem_cliente_url_nem_chave_da_api_antiga(self):
+        self.assertFalse(hasattr(settings, "API_" + "FLASK_KEY"))
+        for modulo in (base, views):
+            for nome in ("api", "BASE_URL", "_api_" + "get",
+                         "_api_" + "dados", "_api_" + "aluno",
+                         "_api_" + "treinos_aluno",
+                         "API_" + "TIMEOUT",
+                         "API_" + "TIMEOUT_RETRY"):
+                self.assertFalse(hasattr(modulo, nome), nome)
 
-    def test_get_nao_repete_erro_que_nao_e_timeout_nem_conexao(self):
-        with patch.object(views.requests, "get",
-                          side_effect=views.requests.exceptions.InvalidURL("x")) as get_mock, \
-                patch.object(views.time, "sleep") as sleep_mock:
-            with self.assertRaises(views.requests.exceptions.InvalidURL):
-                views._api_get("https://api.exemplo/listar/aluno")
-        self.assertEqual(get_mock.call_count, 1)
-        sleep_mock.assert_not_called()
+    def test_codigo_sem_chamada_para_o_servico_antigo(self):
+        from pathlib import Path
 
-    def test_timeout_persistente_sobe_apos_duas_tentativas(self):
-        with patch.object(views.requests, "get",
-                          side_effect=views.requests.exceptions.ReadTimeout()) as get_mock, \
-                patch.object(views.time, "sleep"):
-            with self.assertRaises(views.requests.exceptions.ReadTimeout):
-                views._api_get("https://api.exemplo/listar/aluno")
-        self.assertEqual(get_mock.call_count, 2)
+        raiz = Path(settings.BASE_DIR)
+        ofensores = []
+        for pasta in ("aluno", "erpway"):
+            for arquivo in (raiz / pasta).rglob("*.py"):
+                texto = arquivo.read_text(encoding="utf-8")
+                if ("api-" + "flask-academia" in texto
+                        or "API_" + "FLASK" in texto
+                        or "X-" + "API-Key" in texto):
+                    ofensores.append(str(arquivo.relative_to(raiz)))
+        self.assertEqual(ofensores, [])
 
-    def test_dashboard_abre_sem_500_com_api_fora(self):
+    def test_dashboard_abre_sem_500_com_consultas_fora(self):
         sessao(self.client, "admin")
-        timeout = views.requests.exceptions.ReadTimeout()
+        erro = RuntimeError("banco fora")
         buscas = {
-            "alunos": timeout,
-            "instrutores": timeout,
+            "alunos": erro,
+            "instrutores": erro,
             "pagamentos": [],
             "avaliacoes": [],
             "agenda": [],
@@ -450,23 +441,48 @@ class ColdStartApiTests(SimpleTestCase):
             resposta = self.client.get("/dashboard/")
         self.assertEqual(resposta.status_code, 200)
 
-    def test_escrita_nao_usa_retry_de_leitura(self):
-        # Sem ORM, cadastro de aluno cai para o POST direto na sessao
-        # api, sem passar pelo _api_get: timeout em escrita nao pode
-        # repetir sozinho.
+    def test_fallback_treinos_formato_das_telas(self):
+        fake = FakeSupabase({
+            "treino": [{
+                "cod_treino": 7, "cod_aluno": 5,
+                "tipo_treino": "Peito", "academia_id": 3}],
+            "exercicio": [{
+                "cod_exercicio": 9, "cod_treino": 7,
+                "exercicio": "Supino", "concluido": True,
+                "academia_id": 3}],
+        })
+        with patch.object(base, "supabase", fake):
+            dados = base._fallback_treinos_aluno(5)
+        self.assertEqual(dados[0]["academia_id"], 3)
+        self.assertEqual(dados[0]["treino"]["cod_treino"], 7)
+        self.assertEqual(
+            dados[0]["treino"]["exercicios"][0]["exercicio"],
+            "Supino")
+
+    def test_escrita_sem_orm_usa_fallback_uma_vez_so(self):
+        # Sem ORM, cadastro cai para o insert direto no Supabase;
+        # falha nao repete sozinha (nao duplica aluno).
         sessao(self.client, "admin")
-        with patch.object(views.api, "post",
-                          side_effect=views.requests.exceptions.ReadTimeout()) as post_mock, \
+        chamadas = []
+
+        class QueryQueFalha(FakeQuery):
+            def execute(self):
+                chamadas.append(self.inserido)
+                raise RuntimeError("banco fora")
+
+        class SupabaseQueFalha:
+            def table(self, nome):
+                return QueryQueFalha()
+
+        with patch.object(base, "supabase", SupabaseQueFalha()), \
                 patch.object(base, "_linha",
-                             return_value={"cod_instrutor": 1}), \
-                patch.object(base, "_api_get") as get_mock:
+                             return_value={"cod_instrutor": 1}):
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Teste", "email": "teste@exemplo.com",
                 "Cod_instrutor": "1",
             })
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(post_mock.call_count, 1)
-        get_mock.assert_not_called()
+        self.assertEqual(len(chamadas), 1)
 
 
 class ConexaoOrmEModelsEspelhoTests(SimpleTestCase):

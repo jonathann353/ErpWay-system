@@ -1,6 +1,6 @@
 """Base compartilhada dos dominios (Fase 2).
 
-Clientes externos (Supabase, Mercado Pago, API Flask), helpers
+Clientes externos (Supabase, Mercado Pago), helpers
 de leitura, formatadores, guardas de papel/tenant e
 notificacoes. Papel e permissao, nao app: as guardas vivem
 aqui e cada dominio as aplica nas suas views.
@@ -17,7 +17,6 @@ import csv
 import base64
 import io
 import re
-import time
 import unicodedata
 import contextvars
 import matplotlib
@@ -32,7 +31,6 @@ from datetime import datetime, timedelta, date
 from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.http import HttpResponseForbidden
-import requests
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from django.shortcuts import get_object_or_404, redirect, render
@@ -70,90 +68,68 @@ sdk = mercadopago.SDK(settings.MERCADO_PAGO_ACCESS_TOKEN)
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SECRET_KEY)
 
 
-api = requests.Session()
+def _fallback_linhas(tabela, filtros=None, ordem=None):
+    """Fallback de leitura direto no Supabase (Fase 4).
 
-
-# Timeout de leitura generoso para o cold start do Render, mas com
-# teto: pagina nao pode ficar pendurada esperando a API acordar.
-API_TIMEOUT = (3.05, 12)
-
-
-# Cold start: a primeira tentativa acorda a API no Render e pode
-# estourar o timeout; a segunda, depois de uma espera curta, pega a
-# API ja acordada. Teto total aproximado: 12 + 2 + 18 = 32s, e as
-# buscas da tela rodam em paralelo, entao nao soma por chamada.
-API_TIMEOUT_RETRY = (3.05, 18)
-
-
-API_RETRY_ESPERA_SEGUNDOS = 2
-
-
-def _api_get(url):
-    """GET idempotente na API Flask, com uma nova tentativa.
-
-    So leitura repete: timeout/erro de conexao na primeira tentativa
-    espera um pouco e tenta de novo com timeout maior, para absorver
-    o cold start sem exigir recarregar a pagina. Escrita nunca passa
-    por aqui. Se a segunda tentativa tambem falhar, a excecao sobe
-    para o chamador degradar a tela como ja fazia.
+    So roda sem ORM configurado ou se a leitura ORM falhar.
+    Le a linha inteira, como o ORM; o pos-filtro de tenant de
+    leituras_orm continua valendo sobre o resultado (B05).
+    Erro sobe para a degradacao que cada tela ja tinha.
     """
-    try:
-        return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
-                            timeout=API_TIMEOUT)
-    except (requests.exceptions.Timeout,
-            requests.exceptions.ConnectionError) as erro:
-        logger.warning('API Flask nao respondeu na primeira tentativa '
-                       '(%s); tentando de novo apos o cold start',
-                       type(erro).__name__)
-        time.sleep(API_RETRY_ESPERA_SEGUNDOS)
-        return requests.get(url, headers={"X-API-Key": settings.API_FLASK_KEY},
-                            timeout=API_TIMEOUT_RETRY)
+    query = supabase.table(tabela).select('*')
+    for coluna, valor in (filtros or {}).items():
+        query = query.eq(coluna, valor)
+    if ordem:
+        coluna, descendente = ordem
+        query = query.order(coluna, desc=descendente)
+    return query.execute().data or []
 
 
-def _api_dados(url, chave='dados', vazio_404=False):
-    """Fallback de leitura na API Flask, ja no formato das telas.
-
-    So roda sem ORM configurado ou se a leitura ORM falhar. Erro
-    HTTP vira excecao para a degradacao que cada view ja tinha;
-    404 de colecao vazia devolve lista vazia quando pedido.
-    """
-    response = _api_get(url)
-    if vazio_404 and response.status_code == 404:
-        return []
-    response.raise_for_status()
-    dados = response.json()
-    if chave is None:
-        return dados
-    return dados.get(chave, []) if isinstance(dados, dict) else []
-
-
-def _api_aluno(cod_aluno):
-    linhas = _api_dados(
-        f'https://api-flask-academia.onrender.com/busca/aluno/{cod_aluno}')
+def _fallback_aluno(cod_aluno):
+    linhas = _fallback_linhas('aluno', {'cod_aluno': cod_aluno})
     return linhas[0] if linhas else {}
 
 
-def _api_treinos_aluno(cod_aluno):
-    dados = _api_dados(
-        f'https://api-flask-academia.onrender.com/detalhes/treino/aluno/{cod_aluno}',
-        chave=None, vazio_404=True)
-    return dados if isinstance(dados, list) else []
+def _fallback_treinos_aluno(cod_aluno):
+    """Treinos com exercicios no formato das telas, via Supabase.
+
+    Mesmo formato da leitura ORM; academia_id tambem no nivel
+    do item para o pos-filtro de tenant enxergar o dono.
+    Aluno sem treino devolve lista vazia, nunca erro.
+    """
+    treinos = _fallback_linhas(
+        'treino', {'cod_aluno': cod_aluno},
+        ordem=('data_inicio', True))
+    if not treinos:
+        return []
+    exercicios = (supabase.table('exercicio').select('*')
+                  .in_('cod_treino',
+                       [t.get('cod_treino') for t in treinos])
+                  .execute().data or [])
+    por_treino = {}
+    for exercicio in exercicios:
+        por_treino.setdefault(
+            exercicio.get('cod_treino'), []).append(exercicio)
+    return [
+        {'academia_id': treino.get('academia_id'),
+         'treino': {**treino,
+                    'exercicios': por_treino.get(
+                        treino.get('cod_treino'), [])}}
+        for treino in treinos
+    ]
 
 
-def _log_erro_api(mensagem, erro):
-    """Falha esperada da API vira uma linha; erro inesperado mantem traceback."""
-    if isinstance(erro, requests.exceptions.RequestException):
-        logger.warning('%s (%s)', mensagem, type(erro).__name__)
-    else:
-        logger.exception(mensagem)
+def _log_erro_consulta(mensagem, erro):
+    """Falha de consulta vira uma linha de log, sem dado pessoal."""
+    logger.warning('%s (%s)', mensagem, type(erro).__name__)
 
 
 def _paralelo(**tarefas):
     """Executa buscas independentes ao mesmo tempo.
 
-    Antes cada tela somava os tempos: API alunos + API instrutores +
-    Supabase pagamentos + ... em fila. Em paralelo o tempo da pagina
-    vira o da chamada mais lenta, nao a soma de todas. Excecao de uma
+    Antes cada tela somava os tempos de cada busca em fila. Em
+    paralelo o tempo da pagina vira o da chamada mais lenta, nao
+    a soma de todas. Excecao de uma
     tarefa nao derruba as outras: volta como valor para o chamador
     tratar com a degradacao que ja existia.
     """
@@ -227,7 +203,7 @@ def nome_completo(nome, sobrenome=None):
 def status_bool(valor):
     """Status canonico: boolean na tabela aluno/instrutor.
 
-    Aceita os formatos que ja circularam entre banco, API Flask e
+    Aceita os formatos que ja circularam entre banco e
     formularios: boolean, 1/0 e textos como 'Ativo', 'true', 'False'.
     Retorna None para valor desconhecido, sem inventar status.
     """
@@ -259,8 +235,8 @@ def _linhas_supabase(tabela, coluna, ids):
     """Mapa {codigo: linha} pelo ORM, com fallback Supabase.
 
     Nome historico mantido para os chamadores. Usado quando uma tela
-    precisa completar campos; com ORM as linhas ja vem completas da
-    tabela, sem depender da API Flask acordar.
+    precisa completar campos; com ORM as linhas ja vem completas
+    da tabela.
     """
     ids = [i for i in dict.fromkeys(ids or []) if i is not None]
     if not ids:
@@ -289,19 +265,6 @@ def _completar(registro, linha, campos):
 def _foto_url(registro):
     foto = limpar_none(registro.get('foto_url') or registro.get('foto') or registro.get('url_foto'))
     return foto if foto.startswith(('http://', 'https://', '/')) else ''
-
-
-def _erro_api(response, padrao):
-    """Mensagem amigavel da API, sem HTML cru nem detalhe interno."""
-    try:
-        dados = response.json()
-        if isinstance(dados, dict):
-            msg = limpar_none(dados.get('erro') or dados.get('message') or dados.get('mensagem'))
-            if msg and '<' not in msg and len(msg) <= 200:
-                return msg
-    except Exception:
-        pass
-    return padrao
 
 
 def so_admin(request):
@@ -363,9 +326,7 @@ def _modulo_ativo(request, nome):
 
 
 def _alunos_ativos_agora():
-    alunos = leituras_orm.alunos(
-        lambda: _api_dados(
-            'https://api-flask-academia.onrender.com/listar/aluno'))
+    alunos = leituras_orm.alunos(lambda: _fallback_linhas('aluno'))
     return sum(1 for aluno in alunos
                if status_bool(aluno.get('status')) is True)
 
@@ -532,7 +493,3 @@ def formatar_brl(valor):
     texto = f"{numero:,.2f}"  # 1,234.56
     return texto.replace(',', 'X').replace('.', ',').replace('X', '.')
 
-
-##################instrutor########################
-# URL base da API Flask hospedada no Render
-BASE_URL = 'https://api-flask-academia.onrender.com'

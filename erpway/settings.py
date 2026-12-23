@@ -21,7 +21,6 @@ MERCADO_PAGO_WEBHOOK_SECRET = os.environ.get("MERCADO_PAGO_WEBHOOK_SECRET", "")
 MERCADO_PAGO_NOTIFICATION_URL = os.environ.get("MERCADO_PAGO_NOTIFICATION_URL", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
-API_FLASK_KEY = os.environ.get("API_FLASK_KEY", "")
 
 
 # SECURITY WARNING: don't run with debug turned on in production!

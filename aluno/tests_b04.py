@@ -65,9 +65,7 @@ class TrialVencidoBase(DuasAcademiasBase):
 
 class SomenteLeituraTests(TrialVencidoBase):
     def test_admin_le_com_banner_e_nao_escreve(self):
-        with patch.object(base, "supabase", self.fake_tudo()), \
-                patch.object(base, "_api_dados",
-                             side_effect=self.api_dados):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.get(reverse("dashboard"))
             self.assertEqual(resposta.status_code, 200)
             self.assertContains(
@@ -165,9 +163,7 @@ class SomenteLeituraTests(TrialVencidoBase):
     def test_outra_academia_ativa_nao_e_afetada(self):
         client = Client()
         self.entrar(self.admin_b, self.academia_b, client=client)
-        with patch.object(base, "supabase", self.fake_tudo()), \
-                patch.object(base, "_api_dados",
-                             side_effect=self.api_dados):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 200)
         self.assertNotContains(
@@ -277,9 +273,7 @@ class FlagsLimiteTests(TrialVencidoBase):
         with patch.dict(
                 plataforma.LIMITES_ALUNOS_ATIVOS_PLANO,
                 {"Essencial": 1}):
-            with patch.object(base, "supabase", self.fake_tudo()), \
-                    patch.object(base, "_api_dados",
-                                 side_effect=self.api_dados):
+            with patch.object(base, "supabase", self.fake_tudo()):
                 r = self.client.post(
                     reverse("cadastrar_aluno"), {
                         "nome": "Novo",
@@ -324,9 +318,7 @@ class FlagsLimiteTests(TrialVencidoBase):
         with patch.dict(
                 plataforma.LIMITES_ALUNOS_ATIVOS_PLANO,
                 {"Essencial": 1}):
-            with patch.object(base, "supabase", self.fake_tudo()), \
-                    patch.object(base, "_api_dados",
-                                 side_effect=self.api_dados):
+            with patch.object(base, "supabase", self.fake_tudo()):
                 self.client.post(
                     reverse("editar_aluno",
                             args=[reserva.cod_aluno]),

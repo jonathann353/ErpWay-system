@@ -14,8 +14,8 @@ from django.db import IntegrityError
 
 from ..core import base, escritas_orm, leituras_orm
 from ..core.base import (
-    API_TIMEOUT, _completar, _erro_api, _foto_url, _log_erro_api,
-    _nome_pessoa, _parse_data, api, limpar_none, nome_completo,
+    _completar, _foto_url, _log_erro_consulta,
+    _nome_pessoa, _parse_data, limpar_none, nome_completo,
     status_bool, status_texto,
 )
 from ..core.servicos import ErroDominio, Resultado
@@ -334,24 +334,16 @@ def cadastrar_aluno(contexto, dados_post):
         if aluno['status']:
             _exigir_limite_alunos(contexto)
 
-        def fallback_api(dados):
-            response = api.post(
-                'https://api-flask-academia.onrender.com/inserir/aluno',
-                json=dados, timeout=API_TIMEOUT)
-            if response.status_code != 201:
-                raise RuntimeError(_erro_api(
-                    response, 'Erro desconhecido ao cadastrar aluno.'))
-            try:
-                corpo = response.json() or {}
-            except Exception:
-                corpo = {}
-            if isinstance(corpo, dict):
-                return (corpo.get('cod_aluno') or corpo.get('id')
-                        or (corpo.get('aluno') or {}).get('cod_aluno'))
-            return None
+        def fallback_supabase(dados):
+            # Fase 4: sem ORM, insere direto na tabela; a PK
+            # volta na linha criada pelo PostgREST.
+            resposta = base.supabase.table('aluno').insert(
+                dados).execute()
+            linhas = resposta.data or []
+            return linhas[0].get('cod_aluno') if linhas else None
 
         try:
-            cod_aluno = escritas_orm.criar_aluno(aluno, fallback_api)
+            cod_aluno = escritas_orm.criar_aluno(aluno, fallback_supabase)
             _notificar(contexto, [('instrutor', aluno.get('Cod_instrutor'))],
                        'aluno_novo', 'Novo aluno vinculado a você',
                        f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
@@ -369,8 +361,7 @@ def cadastrar_aluno(contexto, dados_post):
 def dados_graficos():
     try:
         alunos = leituras_orm.alunos(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/aluno'))
+            lambda: base._fallback_linhas('aluno'))
         ativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is True)
         inativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is False)
         labels = ['Ativos', 'Inativos']
@@ -388,15 +379,13 @@ def dados_dashboard():
     dados_api = []
     mapa_instrutores = {}
 
-    # Buscas independentes em paralelo pelo ORM; API Flask/Supabase
+    # Buscas independentes em paralelo pelo ORM; Supabase direto
     # so como fallback sem ORM ou em erro de leitura.
     _buscas = base._paralelo(
         alunos=lambda: leituras_orm.alunos(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/aluno')),
+            lambda: base._fallback_linhas('aluno')),
         instrutores=lambda: leituras_orm.instrutores(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/instrutor')),
+            lambda: base._fallback_linhas('instrutor')),
         pagamentos=_todos_pagamentos_dashboard,
         avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
             lambda: base.supabase.table("avaliacao_fisica")
@@ -413,7 +402,7 @@ def dados_dashboard():
         dados_api = _buscas['alunos'] or []
     except Exception as e:
         dados_api = []
-        _log_erro_api('Erro ao listar alunos', e)
+        _log_erro_consulta('Erro ao listar alunos', e)
         erros.append('Nao foi possivel carregar os alunos agora.')
 
     instrutores = []
@@ -439,7 +428,7 @@ def dados_dashboard():
             if instrutor.get('cod_instrutor') is not None
         }
     except Exception as e:
-        _log_erro_api('Erro ao listar instrutores', e)
+        _log_erro_consulta('Erro ao listar instrutores', e)
         erros.append('Nao foi possivel carregar os instrutores agora.')
 
     # --- Processa os alunos ---

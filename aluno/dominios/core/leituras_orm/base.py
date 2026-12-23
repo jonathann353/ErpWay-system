@@ -56,7 +56,7 @@ def _normalizar_linha(linha, contexto=None):
     normalizada = {}
     for chave, valor in dict(linha).items():
         # FK do model espelho volta com o nome da coluna que as
-        # telas e a API Flask ja usavam (inclusive maiusculas).
+        # telas ja usavam (inclusive maiusculas).
         chave = {
             "aluno_id": "aluno",
             "cod_instrutor_id": (

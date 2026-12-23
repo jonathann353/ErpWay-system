@@ -36,14 +36,12 @@ def linhas_relatorio_csv(contexto):
         'Relatórios estão desativados nesta academia.')
     try:
         alunos = leituras_orm.alunos(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/aluno'))
+            lambda: base._fallback_linhas('aluno'))
     except Exception:
         alunos = []
     try:
         instrutores = leituras_orm.instrutores(
-            lambda: base._api_dados(
-                'https://api-flask-academia.onrender.com/listar/instrutor'))
+            lambda: base._fallback_linhas('instrutor'))
     except Exception:
         instrutores = []
     mapa = {i.get('cod_instrutor'): i.get('nome') for i in instrutores}

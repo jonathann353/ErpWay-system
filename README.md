@@ -9,9 +9,9 @@ cada papel — admin, instrutor e aluno — e cada papel vendo só o que
 
 > Estado atual: projeto em evolução, ainda não é produto de
 > produção. O banco atual é de teste, com dados fictícios; a
-> modularização está na Fase 1 (banco único via ORM), depois da
-> Fase 0 de rede de segurança já mergeada. O desenho da fase e o
-> inventário de schema estão em [`docs/fase1/`](docs/fase1/).
+> modularização avançou até a Fase 4 (API Flask aposentada no
+> ERP), depois da Fase 0 de rede de segurança já mergeada. Os
+> desenhos das fases estão em [`docs/`](docs/).
 
 ## O que funciona hoje
 
@@ -33,29 +33,31 @@ cada papel — admin, instrutor e aluno — e cada papel vendo só o que
 
 ## Arquitetura
 
-- **Backend:** Python e Django 5.2 (`aluno/` concentra as regras e
-  telas hoje; o fatiamento em apps por domínio é a Fase 2).
+- **Backend:** Python e Django 5.2, com views e serviços por
+  domínio em `aluno/dominios/` (core, contas, academia,
+  treinos, pagamentos, plataforma); papel é permissão, não app.
 - **Frontend:** templates Django, CSS próprio (tema grafite/preto
   com amarelo da marca, responsivo) e JavaScript.
-- **Banco:** PostgreSQL no Supabase. Hoje o Django acessa parte das
-  tabelas direto pelo cliente Supabase e aluno/instrutor/treino
-  passam por uma API Flask separada, autenticada por chave
-  compartilhada (`X-API-Key`). A Fase 1 troca o acesso direto por
-  ORM; a API Flask aposenta na Fase 4, rota a rota.
+- **Banco:** PostgreSQL no Supabase, acessado pelo ORM do
+  Django (alias `erp`). Sem ORM configurado, o fallback é o
+  cliente Supabase direto nas mesmas tabelas. A antiga API
+  Flask foi aposentada no ERP na Fase 4: nenhuma chamada,
+  URL ou chave restou no código (ver
+  [`docs/fase4/aposentadoria-api-flask.md`](docs/fase4/aposentadoria-api-flask.md)).
 - **Pagamentos:** Mercado Pago (Pix com QR, cancelamento de Pix
   pendente e webhook assinado). Outros métodos estão desenhados
   atrás de feature flags, ainda não implementados.
 - **Relatórios:** ReportLab e matplotlib.
 - **Testes:** `unittest` do Django, sempre com mocks — nenhum teste
-  chama Supabase, Mercado Pago ou a API real.
+  chama Supabase nem Mercado Pago de verdade.
 
 Não há JWT, chatbot com IA, Channels/Redis nem Pytest neste
 repositório; versões antigas deste README prometiam isso por engano.
 
 ## Como executar localmente
 
-Pré-requisitos: Python 3.12+, um projeto no Supabase com as tabelas
-do sistema e a API Flask no ar (ou os testes, que usam mocks).
+Pré-requisitos: Python 3.12+ e um projeto no Supabase com as
+tabelas do sistema (ou os testes, que usam mocks).
 
 ```bash
 git clone https://github.com/jonathann353/ErpWay-system.git
@@ -98,7 +100,7 @@ propria (ver
 ## Testes
 
 ```bash
-python manage.py test aluno --settings=erpway.test_settings
+python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos --settings=erpway.test_settings
 python manage.py check --settings=erpway.test_settings
 ```
 

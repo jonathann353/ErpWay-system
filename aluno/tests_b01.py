@@ -1,7 +1,7 @@
 """Testes B01+B03+B05: isolamento, revogacao e fallback.
 
 Duas academias completas com dados espelho no SQLite efemero,
-Supabase/API falsos: nenhum teste toca banco real nem servico
+Supabase falso: nenhum teste toca banco real nem servico
 externo. A matriz prova que a academia A nao le, edita, exclui,
 cobra, notifica, relata nem convida dados da academia B.
 """
@@ -281,21 +281,10 @@ class DuasAcademiasBase(TransactionTestCase):
             "academia_id": None})
         return FakeSupabase(dados)
 
-    def api_dados(self, url, chave="dados", vazio_404=False):
-        if "listar/aluno" in url:
-            return (self.linhas("a")["aluno"]
-                    + self.linhas("b")["aluno"])
-        if "listar/instrutor" in url:
-            return (self.linhas("a")["instrutor"]
-                    + self.linhas("b")["instrutor"])
-        return []
-
 
 class IsolamentoTests(DuasAcademiasBase):
     def test_dashboard_so_mostra_a_propria_academia(self):
-        with patch.object(base, "supabase", self.fake_tudo()), \
-                patch.object(base, "_api_dados",
-                             side_effect=self.api_dados):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "MariaA")
@@ -306,9 +295,7 @@ class IsolamentoTests(DuasAcademiasBase):
             float(resposta.context["faturamento_aprovado"]), 100)
 
     def test_relatorio_csv_so_da_propria(self):
-        with patch.object(base, "supabase", self.fake_tudo()), \
-                patch.object(base, "_api_dados",
-                             side_effect=self.api_dados):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.get(reverse("relatorio_csv"))
         corpo = resposta.content.decode()
         self.assertIn("MariaA", corpo)
@@ -447,9 +434,7 @@ class RevogacaoTests(DuasAcademiasBase):
         self.assertTrue(AuditoriaPlataforma.objects.filter(
             acao="admin_revogado",
             academia=self.academia_a).exists())
-        with patch.object(base, "supabase", self.fake_tudo()), \
-                patch.object(base, "_api_dados",
-                             side_effect=self.api_dados):
+        with patch.object(base, "supabase", self.fake_tudo()):
             resposta = self.client.get(reverse("dashboard"))
         self.assertEqual(resposta.status_code, 403)
         self.assertContains(

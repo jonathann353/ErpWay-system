@@ -1,7 +1,7 @@
 """Settings somente para testes automatizados.
 
 Nao usa credenciais nem servicos reais: os testes substituem Supabase,
-Mercado Pago e a API Flask por mocks. Rode com:
+Mercado Pago por mocks. Rode com:
     python manage.py test --settings=erpway.test_settings
 """
 
@@ -15,7 +15,6 @@ os.environ.setdefault("MERCADO_PAGO_PUBLIC_KEY", "TEST-test-only")
 os.environ.setdefault("MERCADO_PAGO_WEBHOOK_SECRET", "test-webhook-secret")
 os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
 os.environ.setdefault("SUPABASE_SECRET_KEY", "test-only")
-os.environ.setdefault("API_FLASK_KEY", "test-only")
 
 from .settings import *  # noqa: F401,F403,E402
 

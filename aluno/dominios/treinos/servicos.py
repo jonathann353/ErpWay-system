@@ -10,7 +10,6 @@ import json
 import logging
 import re
 import unicodedata
-import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -19,9 +18,8 @@ from django.db import IntegrityError
 
 from ..core import base, escritas_orm, leituras_orm
 from ..core.base import (
-    API_TIMEOUT, BASE_URL, FUSO_SP, _api_treinos_aluno, _erro_api,
-    _hoje_sp, _log_erro_api, _parse_data, api, nome_completo,
-    status_bool,
+    FUSO_SP, _fallback_treinos_aluno, _hoje_sp,
+    _log_erro_consulta, _parse_data, nome_completo, status_bool,
 )
 from ..core.servicos import ErroDominio, Resultado
 
@@ -245,10 +243,10 @@ def treinos_do_aluno(cod_aluno):
 
     try:
         data = leituras_orm.treinos_do_aluno_com_exercicios(
-            cod_aluno, lambda: _api_treinos_aluno(cod_aluno))
+            cod_aluno, lambda: _fallback_treinos_aluno(cod_aluno))
         return data
     except Exception as erro:
-        _log_erro_api(f'Erro ao consultar treinos do aluno {cod_aluno}', erro)
+        _log_erro_consulta(f'Erro ao consultar treinos do aluno {cod_aluno}', erro)
         raise ErroDominio("Erro ao consultar treinos.", dados={"erro": "Não foi possível consultar os treinos agora."})
 
 
@@ -283,18 +281,17 @@ def marcar_exercicio(contexto, cod_exercicio, cod_aluno, status):
         if status_bool(linha_exercicio.get('concluido')) is True:
             return Resultado(mensagem='Exercício já concluído. Conclusão não pode ser desmarcada.', dados={'nivel': 'info'})
 
-        def fallback_api():
-            url_api = f"https://api-flask-academia.onrender.com/atualizar/exercicio/{cod_exercicio}"
-            response = api.put(
-                url_api, json={'concluido': True}, timeout=API_TIMEOUT)
-            if response.status_code != 200:
-                raise RuntimeError(_erro_api(
-                    response, 'Não foi possível atualizar o exercício.'))
-            return 1
+        def fallback_supabase():
+            # So liga concluido (definitivo); nunca desmarca.
+            resposta = (base.supabase.table('exercicio')
+                        .update({'concluido': True})
+                        .eq('cod_exercicio', cod_exercicio)
+                        .execute())
+            return len(resposta.data or [])
 
         try:
             escritas_orm.marcar_exercicio_concluido(
-                cod_exercicio, cod_aluno, fallback_api)
+                cod_exercicio, cod_aluno, fallback_supabase)
             conclusao = _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status)
             linha_aluno = base._linha('aluno', 'cod_aluno', cod_aluno)
             nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
@@ -357,18 +354,13 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             if avaliacao["peso"] <= 0 or avaliacao["altura"] <= 0:
                 raise ErroDominio('Peso e altura precisam ser maiores que zero.')
 
-            def fallback_api(dados):
-                # A rota antiga recebe o instrutor na URL, nao no corpo.
-                corpo = {chave: valor for chave, valor in dados.items()
-                         if chave != "cod_instrutor"}
-                url = f"https://api-flask-academia.onrender.com/avaliacao/do/instrutor/{cod_instrutor}"
-                response = api.post(url, json=corpo, timeout=API_TIMEOUT)
-                if response.status_code != 201:
-                    raise RuntimeError(_erro_api(
-                        response, 'Não foi possível salvar a avaliação.'))
-                return None
+            def fallback_supabase(dados):
+                resposta = (base.supabase.table('avaliacao_fisica')
+                            .insert(dados).execute())
+                linhas = resposta.data or []
+                return linhas[0].get('id') if linhas else None
 
-            escritas_orm.salvar_avaliacao(avaliacao, fallback_api)
+            escritas_orm.salvar_avaliacao(avaliacao, fallback_supabase)
             _notificar(contexto, [('aluno', int(cod_aluno)), ('admin', None)],
                        'avaliacao_nova', 'Nova avaliação física registrada',
                        'Sua avaliação física foi registrada. Confira sua evolução no perfil.',
@@ -386,9 +378,9 @@ def avaliacoes_do_aluno(cod_aluno):
     try:
         lista_avaliacoes = leituras_orm.avaliacoes_do_aluno(
             cod_aluno,
-            lambda: base._api_dados(
-                f'https://api-flask-academia.onrender.com/avaliacoes/do/aluno/{cod_aluno}',
-                chave='avaliacoes', vazio_404=True))
+            lambda: base._fallback_linhas(
+                'avaliacao_fisica', {'cod_aluno': cod_aluno},
+                ordem=('data_avaliacao', True)))
         avaliacoes = []
         for item in lista_avaliacoes or []:
             avaliacao = SimpleNamespace(**item)
@@ -451,30 +443,19 @@ def adicionar_treino(contexto, dados, cod_instrutor,
             "dia_semana": dia_semana
         }
 
-        def fallback_api(dados):
-            # Rota antiga espera a PK gerada no cliente; so aqui o
-            # sorteio continua. No ORM quem gera e a sequence.
-            cod = data.get('cod_treino') or int(uuid.uuid4().int % 1000000)
-            response = api.post(
-                f"{BASE_URL}/criar/treino/aluno",
-                json={**dados, "cod_treino": cod}, timeout=API_TIMEOUT)
-            if response.status_code not in [200, 201]:
-                logger.warning('API recusou criar treino: status %s',
-                               response.status_code)
-                raise RuntimeError(_erro_api(
-                    response,
-                    'Não foi possível criar o treino. Confira os dados e tente novamente.'))
-            # Carimbo de criacao para o grafico da semana.
-            try:
-                base.supabase.table('treino').update(
-                    {'criado_em': datetime.now(FUSO_SP).isoformat()}
-                ).eq('cod_treino', cod).execute()
-            except Exception:
-                pass
-            return cod
+        def fallback_supabase(dados):
+            # Fase 4: PK da sequence da tabela, como no ORM;
+            # carimbo de criacao para o grafico da semana.
+            registro = {chave: valor for chave, valor in dados.items()
+                        if chave != 'cod_treino'}
+            registro['criado_em'] = datetime.now(FUSO_SP).isoformat()
+            resposta = (base.supabase.table('treino')
+                        .insert(registro).execute())
+            linhas = resposta.data or []
+            return linhas[0].get('cod_treino') if linhas else None
 
         cod_treino = escritas_orm.criar_treino(
-            treino_payload, fallback_api)
+            treino_payload, fallback_supabase)
 
         _notificar(contexto, [('aluno', int(cod_aluno)), ('admin', None)],
                    'treino_novo', 'Novo treino para você',
@@ -534,20 +515,12 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
             if not payloads[-1]["exercicio"]:
                 raise ErroDominio("O campo exercicio é obrigatório.")
 
-        def fallback_api(itens):
-            for payload in itens:
-                response = api.post(
-                    f"{BASE_URL}/criar/exercicio/treino",
-                    json=payload, timeout=API_TIMEOUT)
-                if response.status_code not in [200, 201]:
-                    logger.warning('API recusou criar exercicio: status %s',
-                                   response.status_code)
-                    raise RuntimeError(_erro_api(
-                        response,
-                        'Não foi possível criar o exercício. Confira os dados e tente novamente.'))
+        def fallback_supabase(itens):
+            # Um insert em lote: nao grava metade se falhar.
+            base.supabase.table('exercicio').insert(itens).execute()
             return len(itens)
 
-        escritas_orm.criar_exercicios(payloads, fallback_api)
+        escritas_orm.criar_exercicios(payloads, fallback_supabase)
 
         linha_treino = base._linha('treino', 'cod_treino', exercicios[0].get('cod_treino'))
         _notificar(contexto, [('aluno', linha_treino.get('cod_aluno')), ('admin', None)],
