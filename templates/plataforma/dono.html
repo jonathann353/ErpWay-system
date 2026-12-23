@@ -24,6 +24,7 @@
         <span class="side-count">{{ convites_pendentes|length }}</span></a>
       <a class="side-item" data-nav="auditoria" href="#auditoria">Auditoria</a>
       <a class="side-item" href="#assinatura">Assinatura do sistema</a>
+      <a class="side-item" href="{% url 'dono_dois_fatores' %}">Dois fatores{% if dois_fatores_ativo %} (ativo){% endif %}</a>
     </nav>
     <div class="side-user">
       <div class="quem"><span class="avatar">{{ usuario_nome|first|upper }}</span>
@@ -45,6 +46,15 @@
           {% if not disponivel %}disabled{% endif %}>+ Cadastrar academia</button>
       </div>
     </header>
+
+    {% if disponivel and dois_fatores_disponivel and not dois_fatores_ativo %}
+    <div class="aviso" role="alert">
+      <b>Proteja a conta do dono com dois fatores.</b>
+      Ative o código do aplicativo autenticador em
+      <a href="{% url 'dono_dois_fatores' %}">Dois fatores</a>:
+      o login passa a pedir senha e código.
+    </div>
+    {% endif %}
 
     {% if not disponivel %}
     <div class="aviso" role="alert">

@@ -38,6 +38,7 @@ from django.db import IntegrityError, connections
 from django.utils import timezone
 from django.utils.text import slugify
 
+from . import pix as pix_mod
 from . import tenant
 from .leituras_orm import (
     ALIAS_ERP, _filtrar_tenant, coluna_tenant_existe, orm_configurado)
@@ -55,7 +56,7 @@ from .models_espelho import (
 
 logger = logging.getLogger(__name__)
 
-STATUS_APROVADO = ("approved", "aprovado")
+STATUS_APROVADO = pix_mod.STATUS_APROVADO
 
 
 def _conexao_disponivel():
@@ -290,28 +291,161 @@ def registrar_pagamento(registro, fallback_supabase):
 
 
 def atualizar_status_pagamento(mp_payment_id, status, fallback_supabase):
-    """Atualiza status pelo id do Mercado Pago; retorna linhas.
+    """Transicao de estado do Pix; retorna True se mudou (B06).
 
-    Aprovado carimba ``data_pagamento``; os demais status nao
-    apagam um carimbo existente. Repetir a mesma atualizacao (o
-    Mercado Pago reenvia webhook) leva ao mesmo estado.
+    Maquina de estados de ``aluno/pix.py``: a atualizacao e
+    condicional ao status atual (``status__in`` origens
+    permitidas), entao webhook repetido/concorrente muda uma
+    vez so, terminal nunca regride e aprovado nunca volta a
+    pendente. Aprovado carimba ``data_pagamento``; os demais
+    status nao apagam carimbo existente. O fallback recebe
+    ``_status_atuais`` para aplicar a mesma condicao no Supabase.
     """
-    dados = {"status": status}
+    destino = pix_mod.normalizar_status(status)
+    origens = pix_mod.origens_permitidas(destino)
+    if not origens:
+        return False
+    agora = timezone.now()
+    dados = {"status": destino, "_status_atuais": list(origens),
+             "atualizado_em": agora.isoformat()}
+    if destino in STATUS_APROVADO:
+        dados["data_pagamento"] = agora.isoformat()
+
+    def escrita():
+        campos = {"status": destino, "atualizado_em": agora}
+        if destino in STATUS_APROVADO:
+            campos["data_pagamento"] = agora
+        linhas = _filtrar_tenant(
+            PagamentoEspelho.objects.using(ALIAS_ERP)).filter(
+            mp_payment_id=str(mp_payment_id),
+            status__in=origens).update(**campos)
+        return bool(linhas)
+
+    resultado = _escrever(
+        "pagamento (status)", escrita,
+        lambda: fallback_supabase(dados), idempotente=True)
+    if isinstance(resultado, bool):
+        return resultado
+    # Fallback Supabase devolve a resposta do PostgREST: mudou
+    # somente se alguma linha casou a condicao de status.
+    linhas = getattr(resultado, "data", None)
+    if isinstance(linhas, list):
+        return bool(linhas)
+    return bool(resultado)
+
+
+def _linha_pagamento_dict(pagamento):
+    return {
+        "id": pagamento.id,
+        "aluno": pagamento.aluno_id,
+        "email": pagamento.email,
+        "valor": pagamento.valor,
+        "status": pagamento.status,
+        "mp_payment_id": pagamento.mp_payment_id,
+        "qr_code": pagamento.qr_code,
+        "qr_code_base64": pagamento.qr_code_base64,
+        "criado_em": pagamento.criado_em,
+        "academia_id": getattr(pagamento, "academia_id", None),
+    }
+
+
+def registrar_intencao_pix(registro, fallback_supabase):
+    """Registra a intencao antes do provedor (B06).
+
+    ``mp_payment_id`` da intencao e deterministico
+    (``intencao:<referencia>``) e unico: clique duplo/retry
+    encontra a mesma linha em vez de criar outro Pix. Retorna
+    ``(linha_dict, criada)``. Falha de insercao ambigua nao cai
+    para o fallback (duplicaria a intencao); duplicidade da
+    chave unica devolve a linha vencedora.
+    """
+    registro = _carimbar(dict(registro))
 
     def escrita():
         agora = timezone.now()
-        campos = {"status": status, "atualizado_em": agora}
-        if str(status or "").lower() in STATUS_APROVADO:
-            campos["data_pagamento"] = agora
-            dados["data_pagamento"] = agora.isoformat()
-        dados["atualizado_em"] = agora.isoformat()
-        return _filtrar_tenant(
-            PagamentoEspelho.objects.using(ALIAS_ERP)).filter(
-            mp_payment_id=str(mp_payment_id)).update(**campos)
+        padroes = {
+            "aluno_id": registro["aluno"],
+            "email": registro["email"],
+            "valor": _decimal(registro["valor"]),
+            "status": pix_mod.STATUS_INTENCAO,
+            "qr_code": None,
+            "qr_code_base64": None,
+            "criado_em": agora,
+            "atualizado_em": agora,
+            "data_pagamento": None,
+            "academia_id": registro.get("academia_id"),
+        }
+        try:
+            pagamento, criada = PagamentoEspelho.objects.using(
+                ALIAS_ERP).get_or_create(
+                    mp_payment_id=str(registro["mp_payment_id"]),
+                    defaults=padroes)
+        except IntegrityError:
+            pagamento = PagamentoEspelho.objects.using(ALIAS_ERP).get(
+                mp_payment_id=str(registro["mp_payment_id"]))
+            criada = False
+        return _linha_pagamento_dict(pagamento), criada
 
     return _escrever(
-        "pagamento (status)", escrita,
-        lambda: fallback_supabase(dados), idempotente=True)
+        "pagamento (intencao Pix)", escrita,
+        lambda: fallback_supabase(registro))
+
+
+def concluir_intencao_pix(referencia, registro, fallback_supabase):
+    """Troca a intencao pelo Pix real do provedor (B06).
+
+    Atualizacao condicional (so a linha ainda em intencao): se
+    o webhook chegou antes e ja criou/completou o registro,
+    devolve False sem sobrescrever status nem QR.
+    """
+    registro = _carimbar(dict(registro))
+    mp_intencao = pix_mod.mp_id_intencao(referencia)
+
+    def escrita():
+        agora = timezone.now()
+        linhas = _filtrar_tenant(
+            PagamentoEspelho.objects.using(ALIAS_ERP)).filter(
+            mp_payment_id=mp_intencao,
+            status=pix_mod.STATUS_INTENCAO).update(
+            mp_payment_id=str(registro["mp_payment_id"]),
+            status=pix_mod.normalizar_status(
+                registro.get("status") or "pending"),
+            qr_code=registro.get("qr_code"),
+            qr_code_base64=registro.get("qr_code_base64"),
+            atualizado_em=agora)
+        return bool(linhas)
+
+    resultado = _escrever(
+        "pagamento (conclusao da intencao)", escrita,
+        lambda: fallback_supabase(registro), idempotente=True)
+    if isinstance(resultado, bool):
+        return resultado
+    linhas = getattr(resultado, "data", None)
+    return bool(linhas) if isinstance(linhas, list) else bool(resultado)
+
+
+def liberar_intencao_pix(referencia, fallback_supabase):
+    """Apaga intencao que nunca virou Pix (provedor recusou).
+
+    So apaga linha ainda em intencao, sem QR: nada pagavel
+    existiu. Idempotente.
+    """
+    mp_intencao = pix_mod.mp_id_intencao(referencia)
+
+    def escrita():
+        apagadas, _ = _filtrar_tenant(
+            PagamentoEspelho.objects.using(ALIAS_ERP)).filter(
+            mp_payment_id=mp_intencao,
+            status=pix_mod.STATUS_INTENCAO).delete()
+        return bool(apagadas)
+
+    resultado = _escrever(
+        "pagamento (liberar intencao)", escrita,
+        lambda: fallback_supabase(mp_intencao), idempotente=True)
+    if isinstance(resultado, bool):
+        return resultado
+    linhas = getattr(resultado, "data", None)
+    return bool(linhas) if isinstance(linhas, list) else bool(resultado)
 
 
 def atualizar_senha_usuario(user_id, novo_hash, fallback_supabase):

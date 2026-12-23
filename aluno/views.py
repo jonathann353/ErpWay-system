@@ -33,6 +33,7 @@ from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
 from . import autenticacao, convites, escritas_orm, leituras_orm, tenant
+from . import pix as pix_mod
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -3235,16 +3236,30 @@ def listar_instrutores(request):
     return redirect('dashboard')
 
 
-# --- Cancelamento de Pix pendente -----------------------------------
+# --- Pix manual idempotente (B06) ----------------------------------
 # Regra: aluno so cancela o proprio Pix ainda pendente; aprovado nao
-# cancela. Ao gerar um Pix novo, os pendentes antigos do aluno sao
-# cancelados antes, para nao acumular QR pagavel da mesma mensalidade.
-STATUS_PIX_PENDENTE = ('pending', 'in_process')
-STATUS_PIX_CANCELADO = ('cancelled', 'canceled', 'cancelado')
+# cancela nem regride. A mensalidade da competencia tem referencia
+# deterministica (aluno/pix.py): clique duplo devolve o pendente
+# existente, intencao registrada antes do provedor e a trava, e
+# pendente antigo so sai com cancelamento confirmado (fail-closed).
+STATUS_PIX_PENDENTE = pix_mod.STATUS_PENDENTES
+STATUS_PIX_CANCELADO = pix_mod.STATUS_CANCELADO
+
+
+def _atualizar_status_supabase(mp_payment_id, dados):
+    """Fallback Supabase com a mesma condicao de estado do ORM."""
+    dados = dict(dados)
+    atuais = dados.pop('_status_atuais', [])
+    query = supabase.table('pagamentos').update(dados).eq(
+        'mp_payment_id', str(mp_payment_id))
+    if atuais:
+        query = query.in_('status', atuais)
+    return query.execute()
+
 
 def _cancelar_pix_no_mercado_pago(mp_payment_id):
     """Cancela no Mercado Pago. Retorna (ok, status_final)."""
-    if not mp_payment_id:
+    if not mp_payment_id or str(mp_payment_id).startswith('intencao:'):
         return True, 'cancelled'
     try:
         resp = sdk.payment().update(str(mp_payment_id), {"status": "cancelled"})
@@ -3252,7 +3267,7 @@ def _cancelar_pix_no_mercado_pago(mp_payment_id):
         logger.exception('Falha ao cancelar Pix %s no Mercado Pago', mp_payment_id)
         return False, None
     corpo = (resp or {}).get('response') or {}
-    status = str(corpo.get('status') or '').lower()
+    status = pix_mod.normalizar_status(corpo.get('status'))
     if status in STATUS_PIX_CANCELADO:
         return True, 'cancelled'
     # Recusa pode ser porque ja foi pago/cancelado: confere o estado
@@ -3261,7 +3276,7 @@ def _cancelar_pix_no_mercado_pago(mp_payment_id):
         atual = (sdk.payment().get(str(mp_payment_id)) or {}).get('response') or {}
     except Exception:
         atual = {}
-    status_atual = str(atual.get('status') or '').lower()
+    status_atual = pix_mod.normalizar_status(atual.get('status'))
     if status_atual in STATUS_PIX_CANCELADO:
         return True, 'cancelled'
     if status_atual:
@@ -3270,57 +3285,64 @@ def _cancelar_pix_no_mercado_pago(mp_payment_id):
                    json.dumps(resumir_erro_mp(resp), ensure_ascii=False))
     return False, status or None
 
+
 def _cancelar_pix_local(pagamento):
     """Cancela MP + registro local. Retorna (ok, status_final)."""
-    ok, status_final = _cancelar_pix_no_mercado_pago(pagamento.get('mp_payment_id'))
+    ok, status_final = _cancelar_pix_no_mercado_pago(
+        pagamento.get('mp_payment_id'))
     if not ok:
-        # Sincroniza o estado real (ex.: aprovado) sem fingir cancelado.
+        # Sincroniza o estado real (ex.: aprovado) sem fingir
+        # cancelado; a maquina de estados impede regressao.
         if status_final:
             try:
                 escritas_orm.atualizar_status_pagamento(
                     pagamento.get('mp_payment_id'), status_final,
-                    lambda dados_supabase: supabase.table('pagamentos')
-                    .update(dados_supabase)
-                    .eq('mp_payment_id',
-                        str(pagamento.get('mp_payment_id'))).execute())
+                    lambda dados: _atualizar_status_supabase(
+                        pagamento.get('mp_payment_id'), dados))
             except Exception:
-                logger.exception('Falha ao sincronizar status do Pix %s', pagamento.get('mp_payment_id'))
+                logger.exception(
+                    'Falha ao sincronizar status do Pix %s',
+                    pagamento.get('mp_payment_id'))
         return False, status_final
     try:
         escritas_orm.atualizar_status_pagamento(
             pagamento.get('mp_payment_id'), "cancelled",
-            lambda dados_supabase: supabase.table('pagamentos')
-            .update(dados_supabase)
-            .eq('mp_payment_id',
-                str(pagamento.get('mp_payment_id'))).execute())
+            lambda dados: _atualizar_status_supabase(
+                pagamento.get('mp_payment_id'), dados))
     except Exception:
-        logger.exception('Pix cancelado no MP mas nao no registro local %s', pagamento.get('mp_payment_id'))
+        logger.exception(
+            'Pix cancelado no MP mas nao no registro local %s',
+            pagamento.get('mp_payment_id'))
         return False, 'cancelled'
     return True, 'cancelled'
 
-def _cancelar_pix_pendentes_do_aluno(cod_aluno):
-    """Cancela pendentes antigos antes de gerar novo.
 
-    Retorna (ok, motivo). Se algum ja estiver aprovado no Mercado
-    Pago, nao gera outro: a mensalidade ja foi paga.
+def _pagamentos_do_aluno(cod_aluno):
+    return leituras_orm.pagamentos_do_aluno(
+        cod_aluno,
+        lambda: supabase.table('pagamentos').select('*')
+        .eq('aluno', cod_aluno).execute().data or [])
+
+
+def _cancelar_pix_pendentes(pagamentos):
+    """Cancela pendentes antigos, fail-closed (B06).
+
+    Retorna (ok, motivo): leitura/cancelamento sem confirmacao
+    nao libera gerar outro QR pagavel; aprovado no provedor
+    significa mensalidade paga.
     """
-    try:
-        todos = leituras_orm.pagamentos_do_aluno(
-            cod_aluno,
-            lambda: supabase.table('pagamentos').select('*')
-            .eq('aluno', cod_aluno).execute().data or [])
-        pendentes = [pg for pg in todos
-                     if str(pg.get('status') or '').lower() in STATUS_PIX_PENDENTE]
-    except Exception:
-        logger.exception('Falha ao buscar Pix pendentes do aluno %s', cod_aluno)
-        return True, None  # nao trava a geracao por falha de leitura
-    for pagamento in pendentes:
+    for pagamento in pagamentos:
+        if not pix_mod.eh_pendente(pagamento.get('status')):
+            continue
+        if not pagamento.get('mp_payment_id'):
+            return False, 'erro'
         ok, status_final = _cancelar_pix_local(pagamento)
-        if not ok and status_final in ('approved', 'aprovado'):
+        if not ok and pix_mod.eh_aprovado(status_final):
             return False, 'aprovado'
         if not ok:
             return False, 'erro'
     return True, None
+
 
 def cancelar_pagamento_pix(request, cod_aluno, mp_payment_id):
     if not pode_agir_como_aluno(request, cod_aluno):
@@ -3337,14 +3359,14 @@ def cancelar_pagamento_pix(request, cod_aluno, mp_payment_id):
         pagamento = None
     if not pagamento or pagamento.get('aluno') != cod_aluno:
         return JsonResponse({'error': 'Pix não encontrado.'}, status=404)
-    status_atual = str(pagamento.get('status') or '').lower()
+    status_atual = pix_mod.normalizar_status(pagamento.get('status'))
     if status_atual in STATUS_PIX_CANCELADO:
         return JsonResponse({'status': 'cancelled', 'mensagem': 'Este Pix já estava cancelado.'})
     if status_atual not in STATUS_PIX_PENDENTE:
         return JsonResponse({'error': 'Só é possível cancelar um Pix pendente. Pagamento aprovado não é cancelado.'}, status=400)
     ok, status_final = _cancelar_pix_local(pagamento)
     if not ok:
-        if status_final in ('approved', 'aprovado'):
+        if pix_mod.eh_aprovado(status_final):
             return JsonResponse({'error': 'Este Pix já foi aprovado e não pode ser cancelado.', 'status': status_final}, status=400)
         return JsonResponse({'error': 'Não foi possível cancelar o Pix agora. Tente de novo em alguns minutos.'}, status=502)
     linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
@@ -3356,6 +3378,35 @@ def cancelar_pagamento_pix(request, cod_aluno, mp_payment_id):
     return JsonResponse({'status': 'cancelled', 'mensagem': 'Pix cancelado. Você pode gerar um novo quando quiser.'})
 
 
+def _resposta_pix(request, quer_json, cod_aluno, valor, status,
+                  mp_payment_id, qr_code, qr_code_base64):
+    if quer_json:
+        return JsonResponse({
+            'qr_code': qr_code,
+            'qr_code_base64': qr_code_base64,
+            'status': status,
+            'valor': valor,
+            'valor_fmt': formatar_brl(valor),
+            'mp_payment_id': mp_payment_id,
+        })
+    return render(request, 'pagamento_qrcode.html', {
+        'qr_code': qr_code,
+        'qr_code_base64': qr_code_base64,
+        'status': status,
+        'valor': valor,
+        'valor_fmt': formatar_brl(valor),
+        'cod_aluno': cod_aluno,
+        'mp_payment_id': mp_payment_id,
+    })
+
+
+def _erro_pix(request, quer_json, cod_aluno, mensagem, status=400):
+    if quer_json:
+        return JsonResponse({'error': mensagem}, status=status)
+    messages.error(request, mensagem)
+    return redirect('perfil', cod_aluno=cod_aluno)
+
+
 def criar_pagamento_pix(request, cod_aluno):
 
     if not pode_agir_como_aluno(request, cod_aluno):
@@ -3363,266 +3414,453 @@ def criar_pagamento_pix(request, cod_aluno):
 
     quer_json = request.headers.get('X-Requested-With') == 'fetch'
 
-    if request.method == 'POST':
-        if not _modulo_ativo(request, 'pix_manual'):
-            mensagem = (
-                'Pagamento por Pix está desativado nesta academia. '
-                'Fale com a administração para pagar a mensalidade.')
-            if quer_json:
-                return JsonResponse({'error': mensagem}, status=403)
-            messages.error(request, mensagem)
-            return redirect('perfil', cod_aluno=cod_aluno)
-        nome = request.POST.get('nome')
-        email = request.POST.get('email')
-        documento_tipo = request.POST.get('identificationType')
-        documento_numero = request.POST.get('identificationNumber')
-        # Mesma fonte do card Faturamento: plano vigente do aluno
-        # (aluno.Cod_plano -> planos.valor_mensal), lido do banco agora.
-        # Nunca pagamento anterior, valor do POST ou cache.
-        plano = plano_atual_do_aluno(cod_aluno)
-        if not plano.get('Cod_plano'):
-            if quer_json:
-                return JsonResponse({'error': 'Aluno sem plano definido. Fale com a academia.'}, status=400)
-            messages.error(request, 'Aluno sem plano definido. Fale com a academia.')
-            return redirect('perfil', cod_aluno=cod_aluno)
-        valor = plano.get('valor_mensalidade')
+    if request.method != 'POST':
+        return redirect('perfil', cod_aluno=cod_aluno)
+
+    if not _modulo_ativo(request, 'pix_manual'):
+        return _erro_pix(
+            request, quer_json, cod_aluno,
+            'Pagamento por Pix está desativado nesta academia. '
+            'Fale com a administração para pagar a mensalidade.',
+            status=403)
+    nome = request.POST.get('nome')
+    email = request.POST.get('email')
+    documento_tipo = request.POST.get('identificationType')
+    documento_numero = request.POST.get('identificationNumber')
+    # Mesma fonte do card Faturamento: plano vigente do aluno
+    # (aluno.Cod_plano -> planos.valor_mensal), lido do banco agora.
+    # Nunca pagamento anterior, valor do POST ou cache.
+    plano = plano_atual_do_aluno(cod_aluno)
+    if not plano.get('Cod_plano'):
+        return _erro_pix(request, quer_json, cod_aluno,
+                         'Aluno sem plano definido. Fale com a academia.')
+    try:
+        valor = round(float(plano.get('valor_mensalidade')), 2)
+    except (TypeError, ValueError):
+        valor = 0
+    if valor <= 0:
+        return _erro_pix(request, quer_json, cod_aluno,
+                         'Valor do plano não definido. Fale com a academia.')
+
+    # Payload minimo valido do Pix (POST /v1/payments): normaliza
+    # pagador e falha com mensagem clara sem chamar o provedor.
+    linha_aluno_pix = _linha('aluno', 'cod_aluno', cod_aluno)
+    email = (email or linha_aluno_pix.get('email') or '').strip().lower()
+    nome = (nome or nome_completo(linha_aluno_pix.get('nome'),
+                                  linha_aluno_pix.get('sobrenome'))
+            or '').strip()
+    documento = re.sub(r'\D', '', documento_numero or '')
+    if len(documento) == 11:
+        documento_tipo = 'CPF'
+    elif len(documento) == 14:
+        documento_tipo = 'CNPJ'
+    erro_dados = None
+    if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+        erro_dados = 'Confira o e-mail para gerar o Pix.'
+    elif len(documento) not in (11, 14):
+        erro_dados = 'Confira o CPF/CNPJ para gerar o Pix (só números, 11 ou 14 dígitos).'
+    elif len(documento) == 11 and not cpf_valido(documento):
+        erro_dados = 'Confira o CPF para gerar o Pix (dígitos verificadores inválidos).'
+    elif not nome:
+        erro_dados = 'Confira o nome para gerar o Pix.'
+    if erro_dados:
+        return _erro_pix(request, quer_json, cod_aluno, erro_dados)
+
+    # B06: estado atual da mensalidade decide antes do provedor.
+    # Leitura sem confirmacao nao gera QR novo (fail-closed).
+    academia_id = tenant.academia_id() if tenant.ativo() else \
+        linha_aluno_pix.get('academia_id')
+    competencia = pix_mod.competencia_atual()
+    try:
+        todos = _pagamentos_do_aluno(cod_aluno)
+    except Exception:
+        logger.exception(
+            'Falha ao ler pagamentos do aluno %s', cod_aluno)
+        return _erro_pix(
+            request, quer_json, cod_aluno,
+            'Não foi possível conferir o Pix atual. '
+            'Tente de novo em alguns minutos.', status=502)
+
+    def _da_competencia(pagamento):
+        return (pix_mod.mesma_competencia(pagamento, competencia)
+                and pix_mod.centavos(pagamento.get('valor'))
+                == pix_mod.centavos(valor))
+
+    if any(pix_mod.eh_aprovado(pg.get('status'))
+           and _da_competencia(pg) for pg in todos):
+        return _erro_pix(
+            request, quer_json, cod_aluno,
+            'Sua mensalidade já consta como paga. '
+            'Se precisar de ajuda, fale com a academia.')
+
+    # Clique duplo/retry: pendente valido da mesma mensalidade e
+    # devolvido como esta, sem chamar o provedor nem notificar.
+    pendente_atual = next(
+        (pg for pg in todos
+         if pix_mod.eh_pendente(pg.get('status'))
+         and _da_competencia(pg) and pg.get('qr_code')
+         and pg.get('mp_payment_id')), None)
+    if pendente_atual:
+        return _resposta_pix(
+            request, quer_json, cod_aluno, valor,
+            pendente_atual.get('status') or 'pending',
+            str(pendente_atual['mp_payment_id']),
+            pendente_atual['qr_code'],
+            pendente_atual.get('qr_code_base64') or '')
+
+    # Pendentes de outra competencia/valor so saem com
+    # cancelamento confirmado no provedor.
+    ok_cancelamento, motivo = _cancelar_pix_pendentes(todos)
+    if not ok_cancelamento:
+        mensagem = (
+            'Sua mensalidade já consta como paga. '
+            'Se precisar de ajuda, fale com a academia.'
+            if motivo == 'aprovado' else
+            'Não foi possível cancelar o Pix pendente anterior. '
+            'Tente de novo em alguns minutos.')
+        return _erro_pix(request, quer_json, cod_aluno, mensagem)
+
+    geracao = sum(
+        1 for pg in todos
+        if _da_competencia(pg)
+        and pix_mod.normalizar_status(pg.get('status')) in (
+            pix_mod.STATUS_CANCELADO + pix_mod.STATUS_EXPIRADO
+            + pix_mod.STATUS_RECUSADO))
+    referencia = pix_mod.referencia(
+        academia_id, cod_aluno, competencia,
+        plano.get('Cod_plano'), valor, geracao=geracao)
+    registro_intencao = {
+        'aluno': cod_aluno,
+        'email': email,
+        'valor': valor,
+        'status': pix_mod.STATUS_INTENCAO,
+        'mp_payment_id': pix_mod.mp_id_intencao(referencia),
+        'qr_code': None,
+        'qr_code_base64': None,
+    }
+
+    def _intencao_supabase(registro):
         try:
-            valor = float(valor)
-        except (TypeError, ValueError):
-            valor = 0
-        if valor <= 0:
-            if quer_json:
-                return JsonResponse({'error': 'Valor do plano não definido. Fale com a academia.'}, status=400)
-            messages.error(request, 'Valor do plano não definido. Fale com a academia.')
-            return redirect('perfil', cod_aluno=cod_aluno)
-
-        valor = round(float(valor), 2)
-
-        # Payload minimo valido do Pix (POST /v1/payments). O 400
-        # "not_found" vinha de campo invalido/vazio no pagador:
-        # last_name vazio, documento com espacos/formatacao e tipo
-        # divergente do tamanho, e-mail sem validar. Normaliza tudo
-        # antes e falha com mensagem clara sem chamar o Mercado Pago.
-        linha_aluno_pix = _linha('aluno', 'cod_aluno', cod_aluno)
-        email = (email or linha_aluno_pix.get('email') or '').strip().lower()
-        nome = (nome or nome_completo(linha_aluno_pix.get('nome'),
-                                      linha_aluno_pix.get('sobrenome')) or '').strip()
-        documento = re.sub(r'\D', '', documento_numero or '')
-        if len(documento) == 11:
-            documento_tipo = 'CPF'
-        elif len(documento) == 14:
-            documento_tipo = 'CNPJ'
-        erro_dados = None
-        if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
-            erro_dados = 'Confira o e-mail para gerar o Pix.'
-        elif len(documento) not in (11, 14):
-            erro_dados = 'Confira o CPF/CNPJ para gerar o Pix (só números, 11 ou 14 dígitos).'
-        elif len(documento) == 11 and not cpf_valido(documento):
-            erro_dados = 'Confira o CPF para gerar o Pix (dígitos verificadores inválidos).'
-        elif not nome:
-            erro_dados = 'Confira o nome para gerar o Pix.'
-        if erro_dados:
-            if quer_json:
-                return JsonResponse({'error': erro_dados}, status=400)
-            messages.error(request, erro_dados)
-            return redirect('perfil', cod_aluno=cod_aluno)
-
-        # Nao acumula Pix pendente: cancela os antigos do aluno
-        # antes de gerar o novo da mesma mensalidade.
-        ok_cancelamento, motivo_cancelamento = _cancelar_pix_pendentes_do_aluno(cod_aluno)
-        if not ok_cancelamento:
-            if motivo_cancelamento == 'aprovado':
-                mensagem = 'Sua mensalidade já consta como paga. Se precisar de ajuda, fale com a academia.'
-            else:
-                mensagem = 'Não foi possível cancelar o Pix pendente anterior. Tente de novo em alguns minutos.'
-            if quer_json:
-                return JsonResponse({'error': mensagem}, status=400)
-            messages.error(request, mensagem)
-            return redirect('perfil', cod_aluno=cod_aluno)
-
-        partes_nome = nome.split()
-        payer = {
-            "email": email,
-            "first_name": partes_nome[0],
-            "identification": {"type": documento_tipo, "number": documento},
-        }
-        if len(partes_nome) > 1:
-            payer["last_name"] = ' '.join(partes_nome[1:])
-        pagamento_data = {
-            "transaction_amount": valor,
-            "description": "Mensalidade Academia",
-            "payment_method_id": "pix",
-            "external_reference": f"mensalidade-{cod_aluno}-{uuid.uuid4().hex[:16]}",
-            "payer": payer,
-        }
-        # notification_url so com URL publica HTTPS configurada;
-        # localhost/tunel invalido faz o Mercado Pago recusar.
-        url_notificacao = getattr(settings, 'MERCADO_PAGO_NOTIFICATION_URL', '') or ''
-        if url_notificacao.startswith('https://'):
-            pagamento_data["notification_url"] = url_notificacao
-
-        try:
-            try:
-                from mercadopago.config import RequestOptions
-                opcoes = RequestOptions()
-                opcoes.custom_headers = {'x-idempotency-key': str(uuid.uuid4())}
-                pagamento_response = sdk.payment().create(pagamento_data, opcoes)
-            except ImportError:
-                pagamento_response = sdk.payment().create(pagamento_data)
+            resposta = supabase.table('pagamentos').insert(
+                registro).execute()
+            linhas = resposta.data or []
+            return (linhas[0] if linhas else registro), True
         except Exception:
-            logger.exception('Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
-            pagamento_response = {}
-        pagamento = (pagamento_response or {}).get("response") or {}
-        transacao = ((pagamento.get("point_of_interaction") or {})
-                     .get("transaction_data") or {})
+            existente = (supabase.table('pagamentos').select('*')
+                         .eq('mp_payment_id',
+                             registro['mp_payment_id'])
+                         .limit(1).execute().data or [])
+            if existente:
+                return existente[0], False
+            raise
 
-        if pagamento.get('id') and transacao.get('qr_code'):
-            qr_code = transacao["qr_code"]
-            qr_code_base64 = transacao.get("qr_code_base64") or ''
-            status = pagamento.get("status") or 'pending'
-            mp_payment_id = str(pagamento["id"])
+    try:
+        intencao, criada = escritas_orm.registrar_intencao_pix(
+            registro_intencao, _intencao_supabase)
+    except Exception:
+        logger.exception(
+            'Falha ao registrar intencao Pix do aluno %s', cod_aluno)
+        return _erro_pix(
+            request, quer_json, cod_aluno,
+            'Não foi possível gerar o Pix agora. '
+            'Tente de novo em alguns minutos.', status=502)
+    if not criada:
+        # Outra requisicao da mesma mensalidade esta gerando (ou
+        # ja gerou): nunca um segundo QR.
+        if pix_mod.eh_pendente(intencao.get('status')) \
+                and intencao.get('qr_code'):
+            return _resposta_pix(
+                request, quer_json, cod_aluno, valor,
+                intencao.get('status') or 'pending',
+                str(intencao.get('mp_payment_id')),
+                intencao['qr_code'],
+                intencao.get('qr_code_base64') or '')
+        return _erro_pix(
+            request, quer_json, cod_aluno,
+            'A geração do Pix já está em andamento. '
+            'Aguarde alguns segundos e tente de novo.', status=409)
 
-            # Registra o pendente com o mesmo valor gerado. Se o
-            # registro falhar, o QR ja existe no Mercado Pago: nao
-            # mostrar erro junto de QR valido; loga para reconciliar
-            # pelo webhook/mp_payment_id.
-            registro = {
-                "aluno": cod_aluno,
-                "email": email,
-                "valor": valor,
-                "status": status,
-                "mp_payment_id": mp_payment_id,
-                "qr_code": qr_code,
-                "qr_code_base64": qr_code_base64,
-            }
-            for _tentativa in (1, 2):
+    partes_nome = nome.split()
+    payer = {
+        "email": email,
+        "first_name": partes_nome[0],
+        "identification": {"type": documento_tipo, "number": documento},
+    }
+    if len(partes_nome) > 1:
+        payer["last_name"] = ' '.join(partes_nome[1:])
+    pagamento_data = {
+        "transaction_amount": valor,
+        "description": "Mensalidade Academia",
+        "payment_method_id": "pix",
+        "external_reference": referencia,
+        "payer": payer,
+    }
+    url_notificacao = getattr(
+        settings, 'MERCADO_PAGO_NOTIFICATION_URL', '') or ''
+    if url_notificacao.startswith('https://'):
+        pagamento_data["notification_url"] = url_notificacao
+
+    try:
+        try:
+            from mercadopago.config import RequestOptions
+            opcoes = RequestOptions()
+            opcoes.custom_headers = {
+                'x-idempotency-key':
+                    pix_mod.chave_idempotencia(referencia)}
+            pagamento_response = sdk.payment().create(
+                pagamento_data, opcoes)
+        except ImportError:
+            pagamento_response = sdk.payment().create(pagamento_data)
+    except Exception:
+        logger.exception(
+            'Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
+        pagamento_response = {}
+    pagamento = (pagamento_response or {}).get("response") or {}
+    transacao = ((pagamento.get("point_of_interaction") or {})
+                 .get("transaction_data") or {})
+
+    if pagamento.get('id') and transacao.get('qr_code'):
+        qr_code = transacao["qr_code"]
+        qr_code_base64 = transacao.get("qr_code_base64") or ''
+        status = pix_mod.normalizar_status(
+            pagamento.get("status") or 'pending')
+        mp_payment_id = str(pagamento["id"])
+        registro = {
+            "aluno": cod_aluno,
+            "email": email,
+            "valor": valor,
+            "status": status,
+            "mp_payment_id": mp_payment_id,
+            "qr_code": qr_code,
+            "qr_code_base64": qr_code_base64,
+        }
+
+        def _concluir_supabase(registro_final):
+            return (supabase.table('pagamentos')
+                    .update({
+                        'mp_payment_id': registro_final['mp_payment_id'],
+                        'status': registro_final['status'],
+                        'qr_code': registro_final['qr_code'],
+                        'qr_code_base64':
+                            registro_final['qr_code_base64'],
+                    })
+                    .eq('mp_payment_id',
+                        pix_mod.mp_id_intencao(referencia))
+                    .eq('status', pix_mod.STATUS_INTENCAO)
+                    .execute())
+
+        concluiu = False
+        try:
+            concluiu = escritas_orm.concluir_intencao_pix(
+                referencia, registro, _concluir_supabase)
+        except Exception:
+            # QR valido com conclusao local falha fica reconciliavel
+            # pela referencia deterministica no webhook; nao mostrar
+            # erro junto de QR valido nem gerar outro.
+            logger.exception(
+                'Pix gerado mas intencao nao concluida '
+                '(aluno %s, mp %s)', cod_aluno,
+                pix_mod.mascarar_id(mp_payment_id))
+        if concluiu:
+            linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
+            nome_aluno = nome_completo(
+                linha_aluno.get('nome'),
+                linha_aluno.get('sobrenome')) or 'Aluno'
+            _notificar(
+                request, [('admin', None)],
+                'pagamento_pix', 'Pix de mensalidade gerado',
+                f"{nome_aluno} gerou um Pix de "
+                f"R$ {formatar_brl(valor)} (status {status}).",
+                'pagamento', None)
+        return _resposta_pix(
+            request, quer_json, cod_aluno, valor, status,
+            mp_payment_id, qr_code, qr_code_base64)
+
+    # Provedor recusou: libera a intencao para nova tentativa.
+    try:
+        escritas_orm.liberar_intencao_pix(
+            referencia,
+            lambda mp_intencao: supabase.table('pagamentos').delete()
+            .eq('mp_payment_id', mp_intencao)
+            .eq('status', pix_mod.STATUS_INTENCAO).execute())
+    except Exception:
+        logger.exception(
+            'Falha ao liberar intencao Pix do aluno %s', cod_aluno)
+    resumo_erro = resumir_erro_mp(pagamento_response)
+    causa = ' '.join(
+        str(c.get('description') or c.get('code') or '')
+        for c in resumo_erro['causes'])
+    logger.warning(
+        'Mercado Pago nao criou o Pix do aluno %s: %s credencial=%s '
+        'valor=%s documento=%s/%s digitos notification_url=%s',
+        cod_aluno, json.dumps(resumo_erro, ensure_ascii=False),
+        tipo_credencial(settings.MERCADO_PAGO_ACCESS_TOKEN), valor,
+        documento_tipo, len(documento),
+        'sim' if 'notification_url' in pagamento_data else 'nao')
+    detalhe = (causa or str(pagamento.get('message') or '')).lower()
+    if 'not_found' in detalhe:
+        mensagem = ('O Mercado Pago não conseguiu gerar o Pix. '
+                    'Confira se a conta recebedora tem chave Pix '
+                    'cadastrada e tente de novo em alguns minutos.')
+    elif 'payer' in detalhe or 'email' in detalhe \
+            or 'identification' in detalhe:
+        mensagem = 'Confira nome, e-mail e CPF/CNPJ e tente gerar o Pix de novo.'
+    else:
+        mensagem = 'Não foi possível gerar o Pix agora. Tente de novo em alguns minutos.'
+    return _erro_pix(request, quer_json, cod_aluno, mensagem)
+
+
+def _auditar_divergencia_pix(academia_id, payment_id, motivo):
+    """Pendencia de reconciliacao sem dado pessoal (B06)."""
+    logger.warning(
+        'Webhook Pix divergente (mp %s): %s',
+        pix_mod.mascarar_id(payment_id), motivo)
+    try:
+        from .models_plataforma import AuditoriaPlataforma
+
+        AuditoriaPlataforma.registrar(
+            'pix_webhook_divergente', academia_id=academia_id,
+            entidade='pagamento',
+            entidade_id=pix_mod.mascarar_id(payment_id),
+            detalhes={'motivo': motivo},
+            ator_rotulo='Mercado Pago')
+    except Exception:
+        logger.exception('Falha ao auditar divergencia Pix')
+
+
+@csrf_exempt
+def webhook_mercadopago(request):
+    if request.method != 'POST':
+        return JsonResponse({"message": "Only POST allowed"}, status=400)
+    try:
+        data = json.loads(request.body)
+        payment_id = data.get('data', {}).get('id')
+        if not payment_id:
+            return JsonResponse(
+                {"error": "ID do pagamento ausente"}, status=400)
+        payment_id = str(payment_id)
+        if not assinatura_webhook_valida(request, payment_id):
+            return JsonResponse(
+                {"error": "Assinatura inválida"}, status=401)
+        # Nunca aprovar pelo payload: estado e valor vem da
+        # consulta verificada ao provedor.
+        resposta = (sdk.payment().get(payment_id) or {}).get(
+            'response') or {}
+        status = pix_mod.normalizar_status(resposta.get('status'))
+        if not status:
+            return JsonResponse(
+                {"error": "Status não encontrado"}, status=400)
+        pag = leituras_orm.pagamento_por_mp_payment_id(
+            payment_id,
+            lambda: (supabase.table('pagamentos').select('*')
+                     .eq('mp_payment_id', payment_id).limit(1)
+                     .execute().data or [{}])[0] or {})
+
+        if not pag:
+            # Orfao: QR nasceu no provedor e o registro local
+            # falhou. Reconcilia pela referencia deterministica,
+            # conferindo aluno/tenant/valor verificados.
+            referencia = pix_mod.interpretar_referencia(
+                resposta.get('external_reference'))
+            if referencia is None:
+                # Sem referencia nossa, so reconcilia se ja
+                # existir linha local com esse id (transicao
+                # condicional); orfao desconhecido nao aprova.
+                mudou = escritas_orm.atualizar_status_pagamento(
+                    payment_id, status,
+                    lambda dados: _atualizar_status_supabase(
+                        payment_id, dados))
+                if mudou:
+                    return JsonResponse({"status": "updated"})
+                _auditar_divergencia_pix(
+                    None, payment_id, 'referencia_desconhecida')
+                return JsonResponse({"status": "ignored"})
+            academia_id = referencia['academia_id']
+            valor_provedor = resposta.get('transaction_amount')
+            if pix_mod.centavos(valor_provedor) != pix_mod.centavos(
+                    referencia['valor']):
+                _auditar_divergencia_pix(
+                    academia_id, payment_id, 'valor_divergente')
+                return JsonResponse({"status": "divergent"})
+            with tenant.escopo(academia_id):
+                linha_aluno = _linha(
+                    'aluno', 'cod_aluno', referencia['cod_aluno'])
+                if not linha_aluno:
+                    _auditar_divergencia_pix(
+                        academia_id, payment_id, 'aluno_fora_do_tenant')
+                    return JsonResponse({"status": "divergent"})
+                transacao = (
+                    (resposta.get('point_of_interaction') or {})
+                    .get('transaction_data') or {})
+                registro = {
+                    'aluno': referencia['cod_aluno'],
+                    'email': ((resposta.get('payer') or {})
+                              .get('email')
+                              or linha_aluno.get('email') or ''),
+                    'valor': float(referencia['valor']),
+                    'status': 'pending',
+                    'mp_payment_id': payment_id,
+                    'qr_code': transacao.get('qr_code'),
+                    'qr_code_base64':
+                        transacao.get('qr_code_base64') or '',
+                }
+                # Conclui a intencao se ela existir; senao registra
+                # idempotente pelo mp_payment_id unico.
+                concluiu = False
                 try:
+                    concluiu = escritas_orm.concluir_intencao_pix(
+                        resposta.get('external_reference'), registro,
+                        lambda registro_final: (
+                            supabase.table('pagamentos').update({
+                                'mp_payment_id': payment_id,
+                                'status': 'pending',
+                                'qr_code': registro['qr_code'],
+                                'qr_code_base64':
+                                    registro['qr_code_base64'],
+                            })
+                            .eq('mp_payment_id', pix_mod.mp_id_intencao(
+                                resposta.get('external_reference')))
+                            .eq('status', pix_mod.STATUS_INTENCAO)
+                            .execute()))
+                except Exception:
+                    logger.exception(
+                        'Falha ao concluir intencao no webhook')
+                if not concluiu:
                     escritas_orm.registrar_pagamento(
                         registro,
                         lambda registro_supabase: supabase
                         .table('pagamentos').insert(registro_supabase)
                         .execute())
-                    break
-                except Exception:
-                    logger.exception(
-                        'Pix gerado mas nao registrado (aluno %s, mp %s, tentativa %s)',
-                        cod_aluno, mp_payment_id, _tentativa)
-            linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno)
-            nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
-            _notificar(request, [('admin', None)],
-                       'pagamento_pix', 'Pix de mensalidade gerado',
-                       f"{nome_aluno} gerou um Pix de R$ {formatar_brl(valor)} (status {status}).",
-                       'pagamento', None)
+                pag = {'aluno': referencia['cod_aluno'],
+                       'academia_id': academia_id, 'status': 'pending'}
 
-            if quer_json:
-                return JsonResponse({
-                    'qr_code': qr_code,
-                    'qr_code_base64': qr_code_base64,
-                    'status': status,
-                    'valor': valor,
-                    'valor_fmt': formatar_brl(valor),
-                    'mp_payment_id': mp_payment_id,
-                })
-
-            return render(request, 'pagamento_qrcode.html', {
-                'qr_code': qr_code,
-                'qr_code_base64': qr_code_base64,
-                'status': status,
-                'valor': valor,
-                'valor_fmt': formatar_brl(valor),
-                'cod_aluno': cod_aluno,
-                'mp_payment_id': mp_payment_id
-            })
-
-        # Log estruturado e seguro para colar: status/error/message/
-        # causes completos, tipo da credencial e formato do payload,
-        # sem token, sem documento e sem codigo Pix.
-        resumo_erro = resumir_erro_mp(pagamento_response)
-        causa = ' '.join(str(c.get('description') or c.get('code') or '')
-                         for c in resumo_erro['causes'])
-        logger.warning(
-            'Mercado Pago nao criou o Pix do aluno %s: %s credencial=%s '
-            'valor=%s documento=%s/%s digitos notification_url=%s',
-            cod_aluno, json.dumps(resumo_erro, ensure_ascii=False),
-            tipo_credencial(settings.MERCADO_PAGO_ACCESS_TOKEN), valor,
-            documento_tipo, len(documento),
-            'sim' if 'notification_url' in pagamento_data else 'nao')
-        # Tela recebe mensagem amigavel, sem codigo cru do Mercado
-        # Pago; o detalhe tecnico fica so no log acima, sem segredo.
-        detalhe = (causa or str(pagamento.get('message') or '')).lower()
-        if 'not_found' in detalhe:
-            mensagem = ('O Mercado Pago não conseguiu gerar o Pix. '
-                        'Confira se a conta recebedora tem chave Pix cadastrada '
-                        'e tente de novo em alguns minutos.')
-        elif 'payer' in detalhe or 'email' in detalhe or 'identification' in detalhe:
-            mensagem = 'Confira nome, e-mail e CPF/CNPJ e tente gerar o Pix de novo.'
-        else:
-            mensagem = 'Não foi possível gerar o Pix agora. Tente de novo em alguns minutos.'
-        if quer_json:
-            return JsonResponse({'error': mensagem}, status=400)
-        messages.error(request, mensagem)
-        return redirect('perfil', cod_aluno=cod_aluno)
-
-    return redirect('perfil', cod_aluno=cod_aluno)
-
-
-@csrf_exempt
-def webhook_mercadopago(request):
-    if request.method == 'POST':
-        try:
-            data = json.loads(request.body)
-            payment_id = data.get('data', {}).get('id')
-            if not payment_id:
-                return JsonResponse(
-                    {"error": "ID do pagamento ausente"}, status=400)
-            payment_id = str(payment_id)
-            if not assinatura_webhook_valida(request, payment_id):
-                return JsonResponse(
-                    {"error": "Assinatura inválida"}, status=401)
-            pagamento = sdk.payment().get(payment_id)
-            status = pagamento["response"].get("status")
-            if not status:
-                return JsonResponse(
-                    {"error": "Status não encontrado"}, status=400)
-            # Sem sessao: o tenant nasce do proprio pagamento.
-            pag = leituras_orm.pagamento_por_mp_payment_id(
-                payment_id,
-                lambda: (supabase.table('pagamentos').select('*')
-                         .eq('mp_payment_id', payment_id).limit(1)
-                         .execute().data or [{}])[0] or {})
-            with tenant.escopo(pag.get('academia_id')):
-                escritas_orm.atualizar_status_pagamento(
-                    payment_id, status,
-                    lambda dados_supabase: supabase.table('pagamentos')
-                    .update(dados_supabase)
-                    .eq("mp_payment_id", payment_id).execute())
-                if pag and str(pag.get('status') or '') != str(status):
-                    linha_aluno = _linha(
-                        'aluno', 'cod_aluno', pag.get('aluno'))
-                    nome_aluno = nome_completo(
-                        linha_aluno.get('nome'),
-                        linha_aluno.get('sobrenome')) or 'Aluno'
-                    aprovado = str(status).lower() in (
-                        'approved', 'aprovado')
-                    _notificar(
-                        request, [('admin', None)],
-                        'pagamento_aprovado' if aprovado
-                        else 'pagamento_status',
-                        'Pagamento aprovado' if aprovado
-                        else 'Status do pagamento atualizado',
-                        f"Mensalidade de {nome_aluno}: "
-                        f"status {status}.",
-                        'pagamento', None,
-                        ator=('sistema', None, 'Mercado Pago'))
-            return JsonResponse({"status": "updated"})
-        except Exception:
-            logger.exception(
-                "Erro inesperado no webhook do Mercado Pago")
-            return JsonResponse(
-                {"error": "Erro interno ao processar o webhook."},
-                status=500)
-    return JsonResponse({"message": "Only POST allowed"}, status=400)
-
+        with tenant.escopo(pag.get('academia_id')):
+            mudou = escritas_orm.atualizar_status_pagamento(
+                payment_id, status,
+                lambda dados: _atualizar_status_supabase(
+                    payment_id, dados))
+            if mudou:
+                linha_aluno = _linha(
+                    'aluno', 'cod_aluno', pag.get('aluno'))
+                nome_aluno = nome_completo(
+                    linha_aluno.get('nome'),
+                    linha_aluno.get('sobrenome')) or 'Aluno'
+                aprovado = pix_mod.eh_aprovado(status)
+                _notificar(
+                    request, [('admin', None)],
+                    'pagamento_aprovado' if aprovado
+                    else 'pagamento_status',
+                    'Pagamento aprovado' if aprovado
+                    else 'Status do pagamento atualizado',
+                    f"Mensalidade de {nome_aluno}: status {status}.",
+                    'pagamento', None,
+                    ator=('sistema', None, 'Mercado Pago'))
+        return JsonResponse({"status": "updated"})
+    except Exception:
+        logger.exception("Erro inesperado no webhook do Mercado Pago")
+        return JsonResponse(
+            {"error": "Erro interno ao processar o webhook."},
+            status=500)
 
 def listar_pagamentos(request, cod_aluno):
     if not pode_agir_como_aluno(request, cod_aluno):
@@ -3665,12 +3903,11 @@ def atualizar_status_pagamento(request, payment_id):
                      .execute().data or [{}])[0] or {})
         if not pag:
             return render(request, '403.html', status=403)
-        escritas_orm.atualizar_status_pagamento(
+        mudou = escritas_orm.atualizar_status_pagamento(
             payment_id, status,
-            lambda dados_supabase: supabase.table('pagamentos')
-            .update(dados_supabase)
-            .eq("mp_payment_id", payment_id).execute())
-        if pag.get('aluno'):
+            lambda dados: _atualizar_status_supabase(
+                payment_id, dados))
+        if mudou and pag.get('aluno'):
             _notificar(request, [('admin', None)],
                        'pagamento_status', 'Status do pagamento atualizado',
                        f"Mensalidade do aluno {pag.get('aluno')}: status {status}.",

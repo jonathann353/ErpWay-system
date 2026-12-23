@@ -59,6 +59,8 @@ urlpatterns = [
     # separados do admin da academia (sem impersonacao).
     path('dono/login/', views_dono.dono_login, name='dono_login'),
     path('dono/sair/', views_dono.dono_logout, name='dono_logout'),
+    path('dono/dois-fatores/', views_dono.dono_dois_fatores,
+         name='dono_dois_fatores'),
     path('dono/', views_dono.dono_dashboard, name='dono_dashboard'),
     path('dono/academias/criar/', views_dono.academia_criar, name='dono_academia_criar'),
     path('dono/academias.csv', views_dono.academias_csv, name='dono_academias_csv'),

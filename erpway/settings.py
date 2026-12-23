@@ -31,7 +31,85 @@ ALLOWED_HOSTS = [
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
     if host.strip()
 ]
-CSRF_TRUSTED_ORIGINS = []
+CSRF_TRUSTED_ORIGINS = [
+    origem.strip()
+    for origem in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origem.strip()
+]
+
+# Producao (B07): com DEBUG desligado, cookies so via HTTPS,
+# HSTS e redirecionamento para HTTPS ligam por padrao. Local em
+# HTTP continua funcionando com DJANGO_DEBUG=True; cada trava
+# pode ser ajustada por ambiente sem tocar no codigo.
+def _env_bool(nome, padrao):
+    bruto = os.environ.get(nome)
+    if bruto is None or bruto.strip() == "":
+        return padrao
+    return bruto.strip().lower() in {"1", "true", "yes", "on"}
+
+
+_HTTPS = _env_bool("DJANGO_HTTPS", not DEBUG)
+SESSION_COOKIE_SECURE = _env_bool("DJANGO_SESSION_COOKIE_SECURE", _HTTPS)
+CSRF_COOKIE_SECURE = _env_bool("DJANGO_CSRF_COOKIE_SECURE", _HTTPS)
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = os.environ.get(
+    "DJANGO_SESSION_COOKIE_SAMESITE", "Lax")
+CSRF_COOKIE_SAMESITE = os.environ.get(
+    "DJANGO_CSRF_COOKIE_SAMESITE", "Lax")
+SECURE_SSL_REDIRECT = _env_bool("DJANGO_SECURE_SSL_REDIRECT", _HTTPS)
+SECURE_HSTS_SECONDS = int(os.environ.get(
+    "DJANGO_HSTS_SECONDS", "31536000" if _HTTPS else "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool(
+    "DJANGO_HSTS_INCLUDE_SUBDOMAINS", _HTTPS)
+SECURE_HSTS_PRELOAD = _env_bool("DJANGO_HSTS_PRELOAD", False)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = os.environ.get(
+    "DJANGO_REFERRER_POLICY", "same-origin")
+X_FRAME_OPTIONS = "DENY"
+# Atras de proxy reverso (Render e afins): so confia no cabecalho
+# de protocolo quando o ambiente declara que ha proxy na frente.
+if _env_bool("DJANGO_TRUST_PROXY_HEADERS", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = _env_bool("DJANGO_USE_X_FORWARDED_HOST", False)
+
+# Sessao: expiracao e renovacao configuraveis. Padrao de 12 horas
+# com renovacao a cada pedido (uso continuo nao cai no meio do
+# expediente; sessao esquecida expira).
+SESSION_COOKIE_AGE = int(os.environ.get(
+    "DJANGO_SESSION_COOKIE_AGE", str(12 * 60 * 60)))
+SESSION_SAVE_EVERY_REQUEST = _env_bool(
+    "DJANGO_SESSION_SAVE_EVERY_REQUEST", True)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = _env_bool(
+    "DJANGO_SESSION_EXPIRE_AT_BROWSER_CLOSE", False)
+
+# Cache compartilhado (B07): com REDIS_URL no ambiente, trava de
+# forca bruta e rate limits valem para todos os workers. Sem
+# Redis, o cache e por processo (declarado): producao com varios
+# workers deve preencher REDIS_URL.
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": os.environ.get("DJANGO_CACHE_KEY_PREFIX", "erpway"),
+        }
+    }
+    CACHE_COMPARTILHADO = True
+else:
+    CACHES = {
+        "default": {
+            "BACKEND":
+                "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "erpway-local",
+        }
+    }
+    CACHE_COMPARTILHADO = False
+
+# Chave que cifra o segredo TOTP do dono (B07). Somente no .env;
+# sem ela, a ativacao do 2FA e recusada com motivo honesto.
+ERP_2FA_ENCRYPTION_KEY = os.environ.get("ERP_2FA_ENCRYPTION_KEY", "")
 
 # Tunel de desenvolvimento (ngrok): so libera os dominios do tunel quando
 # DJANGO_ALLOW_TUNNEL=1 estiver no ambiente local. Sem a variavel, nada muda
@@ -155,8 +233,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
 # Trava simples de forca bruta no login (janela em segundos).
-# O cache padrao e por processo; em producao com varios workers,
-# trocar por cache compartilhado (Redis/banco) na Fase 6.
+# Com REDIS_URL o contador e compartilhado entre workers (B07);
+# sem Redis, vale por processo.
 # Dono da plataforma: papel separado do admin da academia. So os
 # usernames desta allowlist (separados por virgula, somente no .env
 # local) entram em /dono/. Vazia = ninguem entra (fail closed).

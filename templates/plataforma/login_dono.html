@@ -25,6 +25,17 @@
     {% if not allowlist_configurada %}<div class="erp-alert erp-alert-erro">Nenhum dono configurado ainda: defina <strong>ERP_PLATFORM_OWNER_USERNAMES</strong> no .env local com o username da conta do dono e reinicie o servidor.</div>{% endif %}
     {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
     {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
+    {% if dois_fatores %}
+    <form method="POST" action="{% url 'dono_login' %}">
+      {% csrf_token %}
+      <p class="sub">Senha conferida para <strong>{{ username_pendente }}</strong>. Digite o código do aplicativo autenticador ou um código de recuperação.</p>
+      <div class="erp-field">
+        <label for="codigo" class="erp-label">Código de dois fatores</label>
+        <input type="text" id="codigo" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" placeholder="000000" required autofocus>
+      </div>
+      <button type="submit" class="erp-btn">Confirmar e entrar &rarr;</button>
+    </form>
+    {% else %}
     <form method="POST" action="{% url 'dono_login' %}">
       {% csrf_token %}
       <div class="erp-field">
@@ -37,6 +48,7 @@
       </div>
       <button type="submit" class="erp-btn">Entrar na área do dono &rarr;</button>
     </form>
+    {% endif %}
   </section>
 </main>
 <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados.</p></footer>

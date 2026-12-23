@@ -28,6 +28,7 @@ MODELS_PLATAFORMA = frozenset({
     "conviteprimeiroacesso",
     "vinculoacademia",
     "auditoriaplataforma",
+    "doisfatoresdono",
 })
 
 

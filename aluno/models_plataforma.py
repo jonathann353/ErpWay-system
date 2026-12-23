@@ -626,3 +626,44 @@ class ConvitePrimeiroAcesso(models.Model):
             self.status = self.Status.REVOGADO
             self.save(update_fields=["status"])
         return self
+
+
+class DoisFatoresDono(models.Model):
+    """Dois fatores (TOTP) da conta do dono da plataforma (B07).
+
+    Um registro por conta de dono. O segredo TOTP fica cifrado
+    com chave do ambiente (``aluno/dois_fatores.py``) e os
+    codigos de recuperacao, somente como hash de uso unico.
+    Registro inativo e ativacao em andamento (segredo gerado,
+    codigo ainda nao confirmado): login nao pede codigo ate
+    ``ativo`` virar True. A tabela nasce na migration 0007,
+    aplicada em passo separado; sem ela, o login do dono segue
+    como antes e a ativacao avisa que aguarda a migration.
+    """
+
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="dois_fatores_dono")
+    segredo_cifrado = models.TextField()
+    ativo = models.BooleanField(default=False)
+    codigos_recuperacao = models.JSONField(default=list, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    ativado_em = models.DateTimeField(null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "plataforma_dois_fatores_dono"
+        ordering = ["usuario_id"]
+
+    def __str__(self):
+        estado = "ativo" if self.ativo else "pendente"
+        return f"2FA do dono {self.usuario_id} ({estado})"
+
+    @classmethod
+    def do_usuario(cls, usuario_id, using=None):
+        if not usuario_id:
+            return None
+        consulta = cls.objects.all()
+        if using:
+            consulta = consulta.using(using)
+        return consulta.filter(usuario_id=usuario_id).first()

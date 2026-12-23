@@ -44,3 +44,11 @@ ERP_ORM_CONFIGURADO = False
 # tabelas nascem no SQLite efemero; o comportamento do router e
 # provado por testes unitarios proprios.
 DATABASE_ROUTERS = []
+
+# Testes rodam em HTTP: as travas de producao (B07) sao provadas
+# por testes proprios com ambiente simulado, nao no cliente HTTP.
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_SSL_REDIRECT = False
+SECURE_HSTS_SECONDS = 0
+ERP_2FA_ENCRYPTION_KEY = "chave-de-teste-2fa"

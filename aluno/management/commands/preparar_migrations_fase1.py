@@ -27,6 +27,8 @@ Cenarios liberados por esta pre-checagem:
   no alias ``erp`` aplica a 0005 e a 0006 em sequencia.
 - ``pronto_0006``: 0001-0005 aplicadas, tabelas presentes e so
   a ``0006`` (academia_id no dominio, B01) pendente.
+- ``pronto_0007``: 0001-0006 aplicadas e so a ``0007`` (dois
+  fatores do dono, B07) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -48,10 +50,12 @@ MIGRATIONS_ALUNO = (
     "0004_vinculo_academia",
     "0005_convite_primeiro_acesso",
     "0006_isolamento_academia",
+    "0007_dois_fatores_dono",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
 MIGRATIONS_ATE_0005 = MIGRATIONS_ALUNO[:5]
+MIGRATIONS_ATE_0006 = MIGRATIONS_ALUNO[:6]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -70,11 +74,14 @@ TABELAS_PLATAFORMA = (
     "plataforma_auditoria",
     "plataforma_vinculo_academia",
     "plataforma_convite_primeiro_acesso",
+    "plataforma_dois_fatores_dono",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
 TABELA_PRIMEIRO_ACESSO = TABELAS_PLATAFORMA[6]
 TABELAS_ATE_0004 = TABELAS_PLATAFORMA[:6]
+TABELAS_ATE_0006 = TABELAS_PLATAFORMA[:7]
+TABELA_DOIS_FATORES = TABELAS_PLATAFORMA[7]
 TABELAS_DOMINIO_TENANT = (
     "aluno", "instrutor", "planos", "pagamentos", "notificacoes",
     "aulas_experimentais", "treino", "exercicio",
@@ -113,6 +120,7 @@ def classificar(registros, tabelas, colunas, migrations_internas):
     internas_registradas = registros & migrations_internas
     aluno_registradas = {
         nome for app, nome in registros if app == "aluno"}
+    dois_fatores_existe = TABELA_DOIS_FATORES in tabelas
     plataforma_existentes = {
         t for t in TABELAS_PLATAFORMA if t in tabelas}
     base_existentes = {t for t in TABELAS_BASE if t in tabelas}
@@ -150,7 +158,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0005),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0006),
+            set(MIGRATIONS_ATE_0005),
             set(MIGRATIONS_ATE_0004), set(MIGRATIONS_ATE_0003)):
         motivos.append(
             "registros aluno parciais: "
@@ -187,8 +196,28 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 "sem academia_id"]
         return "ja_aplicadas", []
 
+    if aluno_registradas == set(MIGRATIONS_ATE_0006):
+        if {t for t in TABELAS_ATE_0006 if t in tabelas} != \
+                set(TABELAS_ATE_0006) or dois_fatores_existe:
+            return "parar", [
+                "0001-0006 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0007"]
+        sem_tenant = [
+            t for t in TABELAS_DOMINIO_TENANT
+            if "academia_id" not in colunas.get(t, {})]
+        if sem_tenant:
+            return "parar", [
+                "0006 registrada, mas academia_id ausente em: "
+                + ", ".join(sem_tenant)]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0006 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0007", []
+
     if aluno_registradas == set(MIGRATIONS_ATE_0005):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+        if {t for t in TABELAS_ATE_0006 if t in tabelas} != \
+                set(TABELAS_ATE_0006) or dois_fatores_existe:
             return "parar", [
                 "0001-0005 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0006"]
@@ -328,7 +357,7 @@ class Command(BaseCommand):
                 "Migrations ja aplicadas; nenhum migrate necessario. "
                 "Valide /dono/ e as telas da academia."))
         elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005",
-                         "pronto_0006"):
+                         "pronto_0006", "pronto_0007"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

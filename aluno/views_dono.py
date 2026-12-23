@@ -19,7 +19,8 @@ demonstracao. O convite e enviado por e-mail (link de uso unico,
 so o hash no banco) quando SMTP esta configurado e a tabela de
 vinculo da 0004 ja existe; senao fica envio pendente com o
 motivo. O aceite cria a conta admin vinculada a academia.
-2FA da conta do dono e etapa seguinte.
+2FA TOTP da conta do dono (B07): ativacao na area do dono,
+login em duas etapas quando ativo, recuperacao de uso unico.
 """
 
 import csv
@@ -39,7 +40,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import autenticacao, convites, plataforma
+from . import autenticacao, convites, dois_fatores, plataforma
 from .forms_plataforma import (
     MODULOS_PAGAMENTO,
     PLANOS_SAAS,
@@ -53,6 +54,7 @@ from .models_plataforma import (
     AuditoriaPlataforma,
     ConfiguracaoAcademia,
     ConviteAcademia,
+    DoisFatoresDono,
     ModuloAcademia,
     VinculoAcademia,
 )
@@ -375,6 +377,55 @@ def _academias_filtradas(request, fonte):
     return resumos, filtrados, filtros
 
 
+# --- Dois fatores do dono (B07) ------------------------------------
+# Sem a tabela da migration 0007, login segue como antes e a
+# ativacao avisa que aguarda a migration. Dono sem 2FA ativo
+# continua entrando e e convidado a ativar na area dele.
+
+def _dois_fatores_do_usuario(usuario_id):
+    """(registro_ou_None, tabela_existe)."""
+    try:
+        return DoisFatoresDono.do_usuario(
+            usuario_id, using=_alias()), True
+    except DatabaseError:
+        return None, False
+
+
+def _dois_fatores_ativo(usuario_id):
+    registro, _existe = _dois_fatores_do_usuario(usuario_id)
+    return registro if registro is not None and registro.ativo else None
+
+
+def _codigo_dois_fatores_confere(registro, codigo):
+    """TOTP ou codigo de recuperacao (uso unico, consumido)."""
+    try:
+        segredo = dois_fatores.decifrar_segredo(
+            registro.segredo_cifrado)
+    except Exception:
+        logger.exception("Segredo 2FA do dono nao decifra")
+        return False
+    if dois_fatores.codigo_confere(segredo, codigo):
+        return True
+    confere, restantes = dois_fatores.consumir_codigo_recuperacao(
+        registro.codigos_recuperacao, codigo)
+    if confere:
+        registro.codigos_recuperacao = restantes
+        registro.save(update_fields=[
+            "codigos_recuperacao", "atualizado_em"])
+    return confere
+
+
+def _concluir_login_dono(request, usuario):
+    autenticacao.login_limpar_falhas(request, usuario["username"])
+    autenticacao.login_limpar_falhas(
+        request, usuario["username"], area="dono-2fa")
+    request.session.flush()
+    request.session["username"] = usuario["username"]
+    request.session["user_id"] = usuario["id"]
+    request.session["papel"] = autenticacao.PAPEL_DONO_PLATAFORMA
+    return redirect("dono_dashboard")
+
+
 @never_cache
 def dono_login(request):
     """Login proprio do dono da plataforma (/dono/login/).
@@ -391,7 +442,37 @@ def dono_login(request):
         return redirect("dono_dashboard")
 
     contexto = {"allowlist_configurada": autenticacao.allowlist_configurada()}
+    pendente = request.session.get("dono_2fa_pendente") or {}
+    if pendente.get("username"):
+        contexto["dois_fatores"] = True
+        contexto["username_pendente"] = pendente["username"]
     if request.method != "POST":
+        return render(request, "plataforma/login_dono.html", contexto)
+
+    if pendente.get("username") and "codigo" in request.POST:
+        username = pendente["username"]
+        codigo = request.POST.get("codigo") or ""
+        if autenticacao.login_bloqueado(
+                request, username, area="dono-2fa"):
+            request.session.flush()
+            contexto["error"] = autenticacao.LOGIN_BLOQUEIO
+            contexto.pop("dois_fatores", None)
+            return render(request, "plataforma/login_dono.html",
+                          contexto, status=429)
+        try:
+            usuario = autenticacao.buscar_usuario(username)
+        except Exception:
+            usuario = None
+        registro = _dois_fatores_ativo(
+            usuario["id"]) if usuario else None
+        if usuario and registro is not None and \
+                autenticacao.eh_dono_plataforma(username) and \
+                autenticacao.conta_ativa(usuario) and \
+                _codigo_dois_fatores_confere(registro, codigo):
+            return _concluir_login_dono(request, usuario)
+        autenticacao.login_registrar_falha(
+            request, username, area="dono-2fa")
+        contexto["error"] = "Código inválido. Confira o aplicativo autenticador ou use um código de recuperação."
         return render(request, "plataforma/login_dono.html", contexto)
 
     username = (request.POST.get("username") or "").strip()
@@ -416,12 +497,18 @@ def dono_login(request):
             autenticacao.conta_ativa(usuario) and \
             autenticacao.senha_confere_e_migra(usuario, password):
         autenticacao.login_limpar_falhas(request, username)
+        if _dois_fatores_ativo(usuario["id"]) is not None:
+            # Senha conferiu; falta o segundo fator. A sessao
+            # pendente nao abre a area do dono.
+            request.session.flush()
+            request.session["dono_2fa_pendente"] = {
+                "username": usuario["username"]}
+            contexto["dois_fatores"] = True
+            contexto["username_pendente"] = usuario["username"]
+            return render(request, "plataforma/login_dono.html",
+                          contexto)
         # Trocar de area limpa qualquer sessao anterior (academia).
-        request.session.flush()
-        request.session["username"] = usuario["username"]
-        request.session["user_id"] = usuario["id"]
-        request.session["papel"] = autenticacao.PAPEL_DONO_PLATAFORMA
-        return redirect("dono_dashboard")
+        return _concluir_login_dono(request, usuario)
 
     autenticacao.login_registrar_falha(request, username)
     request.session.flush()
@@ -442,8 +529,13 @@ def dono_dashboard(request):
     if recusa is not None:
         return recusa
     disponivel = _plataforma_disponivel()
+    registro_2fa, tabela_2fa = _dois_fatores_do_usuario(
+        getattr(usuario, "pk", None))
     contexto = {
         "usuario_nome": usuario.username,
+        "dois_fatores_ativo": bool(
+            registro_2fa is not None and registro_2fa.ativo),
+        "dois_fatores_disponivel": tabela_2fa,
         "disponivel": disponivel,
         "planos": PLANOS_SAAS,
         "modulos_opcoes": MODULOS_PAGAMENTO,
@@ -1034,3 +1126,126 @@ def academias_csv(request):
         _auditar(request, usuario, "exportacao_csv", None,
                  {"filtros": filtros, "linhas": len(filtrados)})
     return resposta
+
+
+@never_cache
+def dono_dois_fatores(request):
+    """Ativar/confirmar/desativar o 2FA da conta do dono (B07).
+
+    Ativacao mostra QR e segredo uma unica vez e so liga depois
+    da confirmacao por codigo; os codigos de recuperacao tambem
+    aparecem uma unica vez (no banco, so hash). Desativar exige
+    senha atual + codigo valido. Sem a chave de cifra no
+    ambiente ou sem a tabela da migration 0007, nada grava e a
+    tela diz o motivo.
+    """
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    registro, tabela_existe = _dois_fatores_do_usuario(
+        getattr(usuario, "pk", None))
+    contexto = {
+        "usuario_nome": usuario.username,
+        "tabela_existe": tabela_existe,
+        "chave_configurada": dois_fatores.chave_configurada(),
+        "ativo": bool(registro is not None and registro.ativo),
+        "pendente": bool(registro is not None and not registro.ativo),
+        "segredo": "",
+        "qr": "",
+        "codigos_recuperacao": [],
+        "erro": "",
+    }
+    if request.method != "POST":
+        return render(request, "plataforma/dois_fatores.html", contexto)
+    if not tabela_existe:
+        contexto["erro"] = (
+            "A tabela de dois fatores ainda não foi aplicada "
+            "(migration 0007). Nada foi gravado.")
+        return render(request, "plataforma/dois_fatores.html", contexto)
+    acao = request.POST.get("acao") or ""
+
+    if acao == "iniciar":
+        if contexto["ativo"]:
+            contexto["erro"] = "Os dois fatores já estão ativos."
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        if not dois_fatores.chave_configurada():
+            contexto["erro"] = (
+                "Defina ERP_2FA_ENCRYPTION_KEY no .env e reinicie "
+                "o servidor para ativar os dois fatores.")
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        segredo = dois_fatores.gerar_segredo()
+        codigos = dois_fatores.gerar_codigos_recuperacao()
+        DoisFatoresDono.objects.using(_alias()).update_or_create(
+            usuario_id=usuario.pk,
+            defaults={
+                "segredo_cifrado":
+                    dois_fatores.cifrar_segredo(segredo),
+                "ativo": False,
+                "codigos_recuperacao": [
+                    dois_fatores.hash_codigo_recuperacao(codigo)
+                    for codigo in codigos],
+                "ativado_em": None,
+            })
+        _auditar(request, usuario, "dois_fatores_iniciado")
+        contexto.update({
+            "pendente": True,
+            "segredo": segredo,
+            "qr": dois_fatores.qr_svg_data_uri(
+                usuario.username, segredo),
+            "codigos_recuperacao": codigos,
+        })
+        return render(request, "plataforma/dois_fatores.html", contexto)
+
+    if acao == "confirmar":
+        codigo = request.POST.get("codigo") or ""
+        if registro is None or registro.ativo:
+            contexto["erro"] = "Nenhuma ativação pendente."
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        try:
+            segredo = dois_fatores.decifrar_segredo(
+                registro.segredo_cifrado)
+        except Exception:
+            segredo = ""
+        if not dois_fatores.codigo_confere(segredo, codigo):
+            contexto["erro"] = (
+                "Código inválido. Confira o aplicativo "
+                "autenticador e tente de novo.")
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        registro.ativo = True
+        registro.ativado_em = timezone.now()
+        registro.save(update_fields=[
+            "ativo", "ativado_em", "atualizado_em"])
+        _auditar(request, usuario, "dois_fatores_ativado")
+        messages.success(
+            request, "Dois fatores ativados para a conta do dono.")
+        return redirect("dono_dois_fatores")
+
+    if acao == "desativar":
+        password = request.POST.get("password") or ""
+        codigo = request.POST.get("codigo") or ""
+        conta = autenticacao.buscar_usuario(usuario.username)
+        if registro is None or not registro.ativo:
+            contexto["erro"] = "Os dois fatores não estão ativos."
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        if not conta or not autenticacao.senha_confere_e_migra(
+                conta, password):
+            contexto["erro"] = "Senha atual inválida."
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        if not _codigo_dois_fatores_confere(registro, codigo):
+            contexto["erro"] = "Código inválido."
+            return render(
+                request, "plataforma/dois_fatores.html", contexto)
+        registro.delete()
+        _auditar(request, usuario, "dois_fatores_desativado")
+        messages.success(
+            request, "Dois fatores desativados para a conta do dono.")
+        return redirect("dono_dois_fatores")
+
+    contexto["erro"] = "Ação desconhecida."
+    return render(request, "plataforma/dois_fatores.html", contexto)

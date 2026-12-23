@@ -180,7 +180,7 @@ class PixTests(SimpleTestCase):
                     return_value={"nome": "Aluno", "sobrenome": "Teste",
                                   "email": "aluno@example.com"}), \
                 patch.object(
-                    views, "_cancelar_pix_pendentes_do_aluno",
+                    views, "_cancelar_pix_pendentes",
                     return_value=(True, None)), \
                 patch.object(views, "_notificar"):
             resposta = self.client.post(
@@ -199,7 +199,15 @@ class PixTests(SimpleTestCase):
         payload = sdk.payment.return_value.create.call_args.args[0]
         self.assertEqual(payload["transaction_amount"], 350.0)
         self.assertEqual(resposta.json()["valor"], 350.0)
-        self.assertEqual(supabase.queries["pagamentos"].inserido["valor"], 350.0)
+        # B06: referencia deterministica e chave de idempotencia
+        # estavel no provedor; valor vem do plano, nao do POST.
+        self.assertTrue(payload["external_reference"].startswith(
+            "erpway-v1-"))
+        self.assertTrue(payload["external_reference"].endswith(
+            "-35000"))
+        opcoes = sdk.payment.return_value.create.call_args.args[1]
+        cabecalhos = opcoes.custom_headers
+        self.assertIn("x-idempotency-key", cabecalhos)
 
     def test_cancelar_pix_aprovado_e_recusado_sem_chamar_mercado_pago(self):
         sessao(self.client, "aluno", cod_aluno=5)
