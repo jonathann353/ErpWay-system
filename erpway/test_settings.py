@@ -21,6 +21,16 @@ from .settings import *  # noqa: F401,F403,E402
 
 DEBUG = False
 ALLOWED_HOSTS = ["testserver", "127.0.0.1", "localhost"]
+
+# E-mail de convite nasce nao configurado nos testes (envio
+# pendente honesto); quem prova o envio liga o backend em memoria
+# com override_settings. Nenhum e-mail real sai da suite.
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_HOST = ""
+EMAIL_HOST_USER = ""
+EMAIL_HOST_PASSWORD = ""
+DEFAULT_FROM_EMAIL = ""
+ERP_BASE_URL = ""
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 

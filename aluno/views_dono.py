@@ -12,12 +12,14 @@ usernames no ambiente (``ERP_PLATFORM_OWNER_USERNAMES``).
 academia, aluno e instrutor recebem 403, e sessao de academia
 nunca satisfaz a guarda daqui (nem a do dono abre a academia).
 
-As tabelas da plataforma nascem nas migrations 0002/0003, ainda
-nao aplicadas no banco real. Sem alias ``erp`` ou sem as tabelas,
-a tela abre com aviso honesto e nenhuma acao grava -- sem 500 e
-sem dado de demonstracao. Envio do e-mail de convite e 2FA sao
-etapas seguintes: o convite e criado (so o hash do token fica no
-banco) e a tela diz que o envio esta pendente.
+As tabelas da plataforma nascem nas migrations 0002/0003/0004.
+Sem alias ``erp`` ou sem as tabelas base, a tela abre com aviso
+honesto e nenhuma acao grava -- sem 500 e sem dado de
+demonstracao. O convite e enviado por e-mail (link de uso unico,
+so o hash no banco) quando SMTP esta configurado e a tabela de
+vinculo da 0004 ja existe; senao fica envio pendente com o
+motivo. O aceite cria a conta admin vinculada a academia.
+2FA da conta do dono e etapa seguinte.
 """
 
 import csv
@@ -37,7 +39,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import autenticacao
+from . import autenticacao, convites
 from .forms_plataforma import (
     MODULOS_PAGAMENTO,
     PLANOS_SAAS,
@@ -70,7 +72,8 @@ CATEGORIAS_AUDITORIA = {
     "cadastro": ("academia_criada",),
     "edicao": ("academia_editada", "responsavel_trocado"),
     "convite": ("convite_criado", "convite_reemitido",
-                "convite_cancelado"),
+                "convite_cancelado", "convite_enviado",
+                "convite_envio_falhou", "convite_aceito"),
     "modulo": ("modulo_ativado", "modulo_desativado"),
     "configuracao": ("configuracao_atualizada",),
     "status": ("status_alterado",),
@@ -84,6 +87,9 @@ ACOES_ROTULOS = {
     "convite_criado": "criou o convite do responsável",
     "convite_reemitido": "reemitiu o convite do responsável",
     "convite_cancelado": "cancelou o convite do responsável",
+    "convite_enviado": "enviou o convite por e-mail",
+    "convite_envio_falhou": "não conseguiu enviar o convite por e-mail",
+    "convite_aceito": "aceitou o convite e assumiu a academia",
     "configuracao_atualizada": "atualizou a configuração",
     "modulo_ativado": "ativou um módulo",
     "modulo_desativado": "desativou um módulo",
@@ -249,7 +255,17 @@ def _convite_estado(convite, agora):
     return "expirado", "Expirado"
 
 
-def _checklist(academia, modulos, convite, agora):
+def _motivo_envio(convite, estado, motivo_codigo):
+    """Rotulo honesto do envio pendente, ou '' se ja saiu/aceitou."""
+    if convite is None or estado != "pendente" or convite.enviado_em:
+        return ""
+    if motivo_codigo:
+        return convites.MOTIVOS_ROTULOS.get(
+            motivo_codigo, "envio pendente")
+    return convites.MOTIVOS_ROTULOS[convites.MOTIVO_FALHA_ENVIO]
+
+
+def _checklist(academia, modulos, convite, agora, motivo_envio=""):
     estado, _ = _convite_estado(convite, agora)
     aceitou = any(c.status == ConviteAcademia.Status.ACEITO
                   for c in academia.convites.all())
@@ -266,8 +282,8 @@ def _checklist(academia, modulos, convite, agora):
         {"chave": "convite_enviado", "rotulo": "Convite enviado",
          "dica": ("E-mail com o link de primeiro acesso."
                   if enviado else
-                  "Convite criado; envio por e-mail pendente de "
-                  "configuração."),
+                  (motivo_envio or "Convite criado; envio pendente.")
+                  .capitalize() + "."),
          "feito": enviado, "manual": False, "aba": "convite"},
         {"chave": "responsavel_aceitou",
          "rotulo": "Responsavel aceitou e assumiu",
@@ -282,11 +298,13 @@ def _checklist(academia, modulos, convite, agora):
     return itens, feitos
 
 
-def _resumo_academia(academia, agora):
+def _resumo_academia(academia, agora, motivo_codigo=""):
     modulos = modulos_pagamento_efetivos(academia)
     convite = _convite_atual(academia)
     estado_convite, rotulo_convite = _convite_estado(convite, agora)
-    checklist, feitos = _checklist(academia, modulos, convite, agora)
+    motivo_envio = _motivo_envio(convite, estado_convite, motivo_codigo)
+    checklist, feitos = _checklist(
+        academia, modulos, convite, agora, motivo_envio)
     dias_trial = None
     if academia.status == Academia.Status.TRIAL \
             and academia.trial_termina_em:
@@ -300,6 +318,7 @@ def _resumo_academia(academia, agora):
         "convite": convite,
         "convite_estado": estado_convite,
         "convite_rotulo": rotulo_convite,
+        "convite_motivo_envio": motivo_envio,
         "checklist": checklist,
         "implantacao_feitos": feitos,
         "implantacao_pct": feitos * 20,
@@ -324,7 +343,8 @@ def _academias_filtradas(request, fonte):
         Academia.objects.prefetch_related(
             "configuracao", "modulos", "convites").order_by("nome"))
     agora = timezone.now()
-    resumos = [_resumo_academia(academia, agora)
+    motivo_codigo = convites.motivo_envio_pendente()
+    resumos = [_resumo_academia(academia, agora, motivo_codigo)
                for academia in academias]
     filtrados = []
     for resumo in resumos:
@@ -574,23 +594,41 @@ def dono_dashboard(request):
 
 
 def _emitir_convite(request, usuario, academia, acao="convite_criado"):
-    """Revoga o pendente e emite outro; o token cru e descartado.
+    """Revoga o pendente e emite outro, dentro da transacao.
 
-    O envio por e-mail entra em etapa seguinte, com o aceite do
-    convite. Ate la nenhum token sai do servidor: so o hash fica
-    gravado e a tela mostra o envio como pendente.
+    Retorna (convite, token). O token cru so vai para o e-mail em
+    ``_tentar_enviar_convite``, depois do commit; nunca para log,
+    auditoria ou tela.
     """
-    pendentes = ConviteAcademia.objects.filter(
-        academia=academia, status=ConviteAcademia.Status.PENDENTE)
-    for pendente in pendentes:
-        pendente.revogar()
-    convite, _token = ConviteAcademia.emitir(
-        academia, academia.email_responsavel, papel="admin",
-        dias_validade=CONVITE_DIAS, criado_por=_ator_fk(usuario))
+    convite, token = convites.emitir(
+        academia, criado_por=_ator_fk(usuario))
     _auditar(request, usuario, acao, academia,
-             {"email": academia.email_responsavel,
-              "envio": "pendente"})
-    return convite
+             {"email": academia.email_responsavel})
+    return convite, token
+
+
+def _tentar_enviar_convite(request, usuario, academia, convite, token):
+    """Envia apos o commit e audita o resultado. (enviado, motivo)"""
+    enviado, motivo = convites.tentar_enviar(
+        request, academia, convite, token)
+    with transaction.atomic(using=_alias()):
+        if enviado:
+            _auditar(request, usuario, "convite_enviado", academia,
+                     {"email": convite.email})
+        else:
+            _auditar(request, usuario, "convite_envio_falhou",
+                     academia,
+                     {"email": convite.email, "motivo": motivo})
+    return enviado, motivo
+
+
+def _frase_envio(enviado, motivo, email):
+    if enviado:
+        return (f"Convite enviado por e-mail para {email}, válido "
+                f"por {CONVITE_DIAS} dias.")
+    rotulo = convites.MOTIVOS_ROTULOS.get(motivo, "envio pendente")
+    return (f"Convite criado para {email}, válido por "
+            f"{CONVITE_DIAS} dias, mas {rotulo}.")
 
 
 @require_POST
@@ -623,17 +661,20 @@ def academia_criar(request):
                 bloqueio_acesso_dias=15)
             _auditar(request, usuario, "academia_criada", academia,
                      {"plano_saas": academia.plano_saas})
-            _emitir_convite(request, usuario, academia)
+            convite, token = _emitir_convite(request, usuario, academia)
     except IntegrityError:
         messages.error(
             request, "Já existe uma academia com esse slug. Ajuste o slug.")
         return _voltar_com_erro(request)
+    enviado, motivo = _tentar_enviar_convite(
+        request, usuario, academia, convite, token)
     messages.success(
         request,
         f"Academia {academia.nome} cadastrada em trial de {TRIAL_DIAS} "
-        "dias. Convite criado; envio por e-mail pendente de "
-        "configuração. Ela já aparece na lista; abra quando quiser "
-        "conferir ou editar.")
+        "dias. "
+        + _frase_envio(enviado, motivo, academia.email_responsavel)
+        + " Ela já aparece na lista; abra quando quiser conferir "
+        "ou editar.")
     return _voltar()
 
 
@@ -670,6 +711,7 @@ def academia_editar(request, academia_id):
     trocou_responsavel = (
         academia.nome_responsavel != dados["nome_responsavel"]
         or academia.email_responsavel != dados["email_responsavel"])
+    convite = token = None
     try:
         with transaction.atomic(using=_alias()):
             for campo in campos:
@@ -686,8 +728,9 @@ def academia_editar(request, academia_id):
                 _auditar(request, usuario, "academia_editada", academia,
                          {"campos": alterados})
             if trocou_responsavel:
-                _emitir_convite(request, usuario, academia,
-                                acao="convite_reemitido")
+                convite, token = _emitir_convite(
+                    request, usuario, academia,
+                    acao="convite_reemitido")
                 _auditar(request, usuario, "responsavel_trocado",
                          academia,
                          {"email": academia.email_responsavel})
@@ -698,11 +741,14 @@ def academia_editar(request, academia_id):
     if not alterados and not config_alterada:
         messages.info(request, "Nenhuma alteração para salvar.")
     elif trocou_responsavel:
+        enviado, motivo = _tentar_enviar_convite(
+            request, usuario, academia, convite, token)
         messages.success(
             request,
             "Alterações salvas e refletidas na lista e nos indicadores. "
-            "O convite anterior foi invalidado e um novo convite foi "
-            "criado para o responsavel (envio por e-mail pendente).")
+            "O convite anterior foi invalidado. "
+            + _frase_envio(enviado, motivo,
+                           academia.email_responsavel))
     else:
         messages.success(
             request,
@@ -817,13 +863,14 @@ def academia_convite(request, academia_id, acao):
                 "responsavel, edite os dados da academia.")
             return _voltar_com_erro(request, academia, "convite")
         with transaction.atomic(using=_alias()):
-            _emitir_convite(request, usuario, academia,
-                            acao="convite_reemitido")
+            convite, token = _emitir_convite(
+                request, usuario, academia, acao="convite_reemitido")
+        enviado, motivo = _tentar_enviar_convite(
+            request, usuario, academia, convite, token)
         messages.success(
             request,
-            f"Novo convite criado para {academia.email_responsavel}, "
-            f"válido por {CONVITE_DIAS} dias. O anterior deixou de "
-            "valer. Envio por e-mail pendente de configuração.")
+            _frase_envio(enviado, motivo, academia.email_responsavel)
+            + " O convite anterior deixou de valer.")
     elif acao == "cancelar":
         if estado not in ("pendente", "expirado") or atual is None \
                 or atual.status != ConviteAcademia.Status.PENDENTE:

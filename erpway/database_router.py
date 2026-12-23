@@ -25,6 +25,7 @@ MODELS_PLATAFORMA = frozenset({
     "configuracaoacademia",
     "moduloacademia",
     "conviteacademia",
+    "vinculoacademia",
     "auditoriaplataforma",
 })
 

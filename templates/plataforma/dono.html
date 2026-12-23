@@ -188,14 +188,14 @@
     <div class="grade-2">
       <section class="painel" id="convites" aria-label="Convites pendentes">
         <h2>Convites pendentes</h2>
-        <p class="sub">Para o responsável pelo contrato. Reenvie, cancele ou abra a academia para trocar o responsável. O envio por e-mail entra na próxima etapa; por enquanto o convite fica criado e o envio, pendente.</p>
+        <p class="sub">Para o responsável pelo contrato. O link de primeiro acesso vai por e-mail, é pessoal e de uso único. Reenvie, cancele ou abra a academia para trocar o responsável.</p>
         {% for resumo in convites_pendentes %}
         <div class="convite-linha">
           <span class="icone tom-azul">✉</span>
           <span><b>{{ resumo.academia.nome }}</b>
             <span class="meta">{{ resumo.academia.nome_responsavel }} · {{ resumo.academia.email_responsavel }}<br>
             criado em {{ resumo.convite.criado_em|date:"d/m/Y" }} · expira em {{ resumo.convite.expira_em|date:"d/m/Y" }}
-            {% if not resumo.convite.enviado_em %}· envio pendente{% endif %}</span></span>
+            {% if resumo.convite_motivo_envio %}· {{ resumo.convite_motivo_envio }}{% elif resumo.convite.enviado_em %}· enviado em {{ resumo.convite.enviado_em|date:"d/m/Y" }}{% endif %}</span></span>
           <span class="acoes">
             <form method="post" action="{% url 'dono_academia_convite' resumo.academia.id 'reenviar' %}">
               {% csrf_token %}<button class="btn btn-pequeno" type="submit">Reenviar</button></form>
@@ -502,7 +502,7 @@
           <span class="meta">criado em {{ resumo.convite.criado_em|date:"d/m/Y" }} ·
             expira em {{ resumo.convite.expira_em|date:"d/m/Y" }}
             {% if resumo.convite.enviado_em %}· enviado em {{ resumo.convite.enviado_em|date:"d/m/Y" }}
-            {% elif resumo.convite_estado == "pendente" %}· envio por e-mail pendente{% endif %}</span>
+            {% elif resumo.convite_motivo_envio %}· {{ resumo.convite_motivo_envio }}{% endif %}</span>
           {% endif %}
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
@@ -521,7 +521,7 @@
           {% endif %}
           <button class="btn btn-fantasma" type="button" data-ir-aba="dados">Trocar responsável/e-mail</button>
         </div>
-        <p class="nota">Ao aceitar, o responsável encontra a academia pronta e assume a administração dela. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual e cria um novo. O envio do e-mail com o link entra na próxima etapa, junto com o aceite do convite.</p>
+        <p class="nota">Ao aceitar pelo link do e-mail, o responsável cria o usuário e a senha, encontra a academia pronta e assume a administração dela como admin. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual, cria um novo e tenta enviar de novo.</p>
       </section>
 
       <section class="painel-aba" data-painel="status">

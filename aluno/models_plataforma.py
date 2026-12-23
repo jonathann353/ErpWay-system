@@ -2,13 +2,15 @@
 
 Sao as primeiras tabelas ``managed=True`` do produto: academia,
 configuracao/politicas, modulos (feature flags), convite de primeiro
-acesso e trilha de auditoria. Elas nascem na migration ``0002``,
-roteadas para o alias ``erp`` por ``erpway/database_router.py`` --
-nunca no SQLite local.
+acesso, vinculo usuario-academia e trilha de auditoria. Elas nascem
+nas migrations ``0002``/``0003``/``0004``, roteadas para o alias
+``erp`` por ``erpway/database_router.py`` -- nunca no SQLite local.
 
 A area do dono da plataforma (``aluno/views_dono.py``) usa estes
-models; nenhuma migration foi aplicada no banco real ainda, entao
-a tela degrada com aviso honesto enquanto as tabelas nao existirem.
+models; sem as tabelas aplicadas, a tela degrada com aviso honesto.
+O convite so e enviado por e-mail quando a tabela de vinculo
+(migration ``0004``) ja existe, para o link nunca apontar para um
+aceite que ainda nao consegue gravar.
 O desenho segue
 ``docs/fase1/fundacao-multi-tenant.md`` e as constantes de
 ``aluno/plataforma.py`` continuam sendo a fonte dos padroes: um
@@ -334,6 +336,68 @@ class ConviteAcademia(models.Model):
             self.status = self.Status.REVOGADO
             self.save(update_fields=["status"])
         return self
+
+
+class VinculoAcademia(models.Model):
+    """Vinculo de uma conta com uma academia, com papel definido.
+
+    Nasce no aceite do convite: o responsavel pelo contrato vira
+    ``admin`` daquela academia -- conta comum, sem superusuario,
+    sem staff e sem o papel de dono da plataforma. E este vinculo
+    que o login da academia reconhece; conta legada sem vinculo
+    segue no caminho atual (superusuario/instrutor/aluno) nesta
+    etapa. O isolamento dos dados de dominio por academia e o
+    pacote seguinte: hoje as tabelas de dominio ainda nao tem
+    ``academia_id``.
+    """
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE, related_name="vinculos")
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="vinculos_academia")
+    papel = models.CharField(
+        max_length=20,
+        choices=[(papel, papel) for papel in plataforma.PAPEIS],
+        default="admin")
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_vinculo_academia"
+        ordering = ["academia_id", "papel", "usuario_id"]
+        indexes = [
+            models.Index(fields=["usuario", "ativo"],
+                         name="vinculo_usuario_ativo_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "usuario", "papel"],
+                name="vinculo_unico_academia_usuario_papel"),
+        ]
+
+    def __str__(self):
+        return f"{self.usuario} como {self.papel} em {self.academia}"
+
+    @classmethod
+    def ativo_do_usuario(cls, usuario_id, papel="admin", using=None):
+        """Vinculo ativo do usuario no papel, ou None.
+
+        Nao captura erro de banco: quem chama decide entre degradar
+        para o caminho legado (login) ou fechar a porta (academia
+        suspensa). Tabela ainda nao aplicada levanta DatabaseError.
+        """
+        if not usuario_id:
+            return None
+        consulta = cls.objects.all()
+        if using:
+            consulta = consulta.using(using)
+        return (consulta.select_related("academia")
+                .filter(usuario_id=usuario_id, papel=papel, ativo=True)
+                .order_by("criado_em").first())
 
 
 class AuditoriaPlataforma(models.Model):

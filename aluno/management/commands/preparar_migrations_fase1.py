@@ -18,6 +18,9 @@ Cenarios liberados por esta pre-checagem:
   ``django_migrations``, tabelas internas ja no schema atual e sem
   ``plataforma_*`` -> registrar (``--fake``) os apps internos nesta
   ordem e so depois aplicar ``aluno``.
+- ``pronto_0004``: 0001-0003 aplicadas, tabelas base presentes e
+  so a ``0004`` (vinculo do responsavel) pendente -> aplicar so o
+  app ``aluno`` no alias ``erp`` cria a tabela nova.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -36,7 +39,9 @@ MIGRATIONS_ALUNO = (
     "0001_baseline_fase1",
     "0002_plataforma_router_models",
     "0003_area_do_dono",
+    "0004_vinculo_academia",
 )
+MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -53,7 +58,10 @@ TABELAS_PLATAFORMA = (
     "plataforma_modulo_academia",
     "plataforma_convite_academia",
     "plataforma_auditoria",
+    "plataforma_vinculo_academia",
 )
+TABELAS_BASE = TABELAS_PLATAFORMA[:5]
+TABELA_VINCULO = TABELAS_PLATAFORMA[5]
 COLUNAS_0003 = {
     "plataforma_academia": {
         "nome_responsavel", "status_anterior", "trial_termina_em",
@@ -89,6 +97,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         nome for app, nome in registros if app == "aluno"}
     plataforma_existentes = {
         t for t in TABELAS_PLATAFORMA if t in tabelas}
+    base_existentes = {t for t in TABELAS_BASE if t in tabelas}
+    vinculo_existe = TABELA_VINCULO in tabelas
 
     faltando_vivas = [t for t in TABELAS_VIVAS if t not in tabelas]
     if faltando_vivas:
@@ -114,12 +124,12 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 f"tamanho divergente: {tabela}.{coluna}={atual} "
                 f"(esperado {tamanho})")
 
-    if plataforma_existentes and len(plataforma_existentes) != len(
-            TABELAS_PLATAFORMA):
+    if base_existentes and len(base_existentes) != len(TABELAS_BASE):
         motivos.append(
             "tabelas plataforma_* pela metade: "
-            + ", ".join(sorted(plataforma_existentes)))
-    if aluno_registradas and aluno_registradas != set(MIGRATIONS_ALUNO):
+            + ", ".join(sorted(base_existentes)))
+    if aluno_registradas and aluno_registradas not in (
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0003)):
         motivos.append(
             "registros aluno parciais: "
             + ", ".join(sorted(aluno_registradas)))
@@ -142,6 +152,23 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "aluno aplicado, mas registros internos incompletos"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0003):
+        if len(base_existentes) != len(TABELAS_BASE) or vinculo_existe:
+            return "parar", [
+                "0001-0003 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0004"]
+        for tabela, esperadas in COLUNAS_0003.items():
+            faltando = esperadas - set(colunas.get(tabela, {}))
+            if faltando:
+                return "parar", [
+                    f"colunas da 0003 ausentes em {tabela}: "
+                    + ", ".join(sorted(faltando))]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0003 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0004", []
 
     if plataforma_existentes:
         return "parar", [
@@ -225,7 +252,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(
                 "Migrations ja aplicadas; nenhum migrate necessario. "
                 "Valide /dono/ e as telas da academia."))
-        elif cenario == "pronto_aluno":
+        elif cenario in ("pronto_aluno", "pronto_0004"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

@@ -66,4 +66,5 @@ from .models_plataforma import (  # noqa: E402,F401
     ConfiguracaoAcademia,
     ConviteAcademia,
     ModuloAcademia,
+    VinculoAcademia,
 )

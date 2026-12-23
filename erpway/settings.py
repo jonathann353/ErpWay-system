@@ -172,6 +172,30 @@ LOGIN_JANELA_SEGUNDOS = int(os.environ.get("DJANGO_LOGIN_JANELA_SEGUNDOS", "900"
 LOGIN_REDIRECT_URL = '/aluno/'
 LOGOUT_URL = 'accounts/login/'
 
+# E-mail do convite de primeiro acesso (SMTP por ambiente).
+# Sem ERP_EMAIL_HOST/ERP_EMAIL_FROM preenchidos, o convite fica
+# "envio pendente" com o motivo na area do dono -- o sistema nunca
+# finge que enviou. ERP_EMAIL_BACKEND=console so para teste local:
+# o link (com o token) aparece no terminal, nunca em producao.
+# ERP_BASE_URL fixa a base publica do link; vazio usa o host do
+# pedido do dono (conferido por ALLOWED_HOSTS).
+EMAIL_BACKEND = os.environ.get(
+    "ERP_EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend")
+if EMAIL_BACKEND in ("console", "locmem"):
+    EMAIL_BACKEND = f"django.core.mail.backends.{EMAIL_BACKEND}.EmailBackend"
+EMAIL_HOST = os.environ.get("ERP_EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("ERP_EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("ERP_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("ERP_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("ERP_EMAIL_USE_TLS", "1").strip().lower() \
+    in {"1", "true", "yes", "on"}
+EMAIL_USE_SSL = os.environ.get("ERP_EMAIL_USE_SSL", "0").strip().lower() \
+    in {"1", "true", "yes", "on"}
+EMAIL_TIMEOUT = int(os.environ.get("ERP_EMAIL_TIMEOUT", "10"))
+DEFAULT_FROM_EMAIL = os.environ.get("ERP_EMAIL_FROM", "")
+ERP_BASE_URL = os.environ.get("ERP_BASE_URL", "").rstrip("/")
+
 
 # Logs operacionais sem payloads nem dados pessoais. O detalhe de uma
 # falha fica no servidor; a tela recebe mensagens genericas.

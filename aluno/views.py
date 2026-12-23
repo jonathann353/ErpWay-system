@@ -1950,6 +1950,24 @@ def logout_view(request):
     request.session.flush()
     return redirect('login')
 
+def _vinculo_admin(user_id):
+    """Vinculo admin ativo do usuario, ou None.
+
+    Sem a tabela de vinculo (migration 0004 nao aplicada) ou com
+    erro de leitura, devolve None e o login segue o caminho legado
+    (superusuario/instrutor/aluno), sem quebrar conta existente.
+    """
+    from django.db import DatabaseError
+
+    from . import convites as _convites
+    from .models_plataforma import VinculoAcademia
+
+    try:
+        return VinculoAcademia.ativo_do_usuario(
+            user_id, papel='admin', using=_convites.alias())
+    except (DatabaseError, ValueError, TypeError):
+        return None
+
 def login_view(request):
     if request.method == 'POST':
         username = (request.POST.get('username') or '').strip()
@@ -1997,6 +2015,32 @@ def login_view(request):
                     return render(request, 'accounts/login.html', {'error': LOGIN_ERRO_GENERICO})
 
                 if senha_ok:
+                    # Admin vinculado pelo aceite do convite: conta
+                    # comum, sem superusuario, amarrada a academia.
+                    # Academia suspensa/cancelada nao opera.
+                    vinculo = _vinculo_admin(user['id'])
+                    if vinculo is not None:
+                        academia = vinculo.academia
+                        if not academia.operante:
+                            _login_registrar_falha(request, username)
+                            request.session.flush()
+                            estado = ('suspensa' if academia.status
+                                      == 'suspensa' else 'cancelada')
+                            return render(
+                                request, 'accounts/login.html',
+                                {'error': f"A academia {academia.nome} "
+                                          f"está {estado} no momento. "
+                                          "Fale com o dono da "
+                                          "plataforma."})
+                        _login_limpar_falhas(request, username)
+                        request.session.flush()
+                        request.session['username'] = user['username']
+                        request.session['user_id'] = user['id']
+                        request.session['papel'] = 'admin'
+                        request.session['academia_id'] = academia.pk
+                        request.session['academia_nome'] = academia.nome
+                        return redirect('dashboard')
+
                     _login_limpar_falhas(request, username)
                     request.session.flush()
                     # Salvar dados na sessão

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_dono
+from . import views, views_convite, views_dono
 
 urlpatterns = [
     # path('politica-privacidade/', views.Politica_Privacidade, name="politica_privacidade"),
@@ -10,6 +10,10 @@ urlpatterns = [
     # path('salvar-treino/', views.salvar_treino, name='salvar_treino'),
     path("", views.login_view, name='login'),
     path("register/", views.register_view, name="register"),
+    # Aceite do convite de primeiro acesso: link pessoal de uso
+    # unico enviado por e-mail ao responsavel pelo contrato.
+    path('convite/<str:token>/', views_convite.convite_aceitar,
+         name='convite_aceitar'),
     path('logout/', views.logout_view, name='logout'),
     path('Aluno/editar/<int:cod_aluno>/', views.editar_aluno, name='editar_aluno'),
     path('buscar/', views.buscar_global, name='buscar_global'),
