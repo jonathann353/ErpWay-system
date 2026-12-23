@@ -165,12 +165,15 @@ def _ip(request):
         return None
 
 
-def _auditar(request, usuario, acao, academia=None, detalhes=None):
+def _auditar(ip_ou_request, usuario, acao, academia=None, detalhes=None):
+    """Auditoria com IP explicito (Fase 3); request antigo aceito."""
+    ip = (_ip(ip_ou_request)
+          if hasattr(ip_ou_request, "META") else ip_ou_request)
     AuditoriaPlataforma.registrar(
         acao, academia=academia, ator=_ator_fk(usuario),
         entidade="academia" if academia else "",
         entidade_id=academia.pk if academia else "",
-        detalhes=detalhes or {}, ip=_ip(request),
+        detalhes=detalhes or {}, ip=ip,
         ator_rotulo=usuario.username)
 
 
@@ -409,7 +412,7 @@ def _concluir_login_dono(request, usuario):
     return redirect("dono_dashboard")
 
 
-def _emitir_convite(request, usuario, academia, acao="convite_criado"):
+def _emitir_convite(ip, usuario, academia, acao="convite_criado"):
     """Revoga o pendente e emite outro, dentro da transacao.
 
     Retorna (convite, token). O token cru so vai para o e-mail em
@@ -418,21 +421,22 @@ def _emitir_convite(request, usuario, academia, acao="convite_criado"):
     """
     convite, token = convites.emitir(
         academia, criado_por=_ator_fk(usuario))
-    _auditar(request, usuario, acao, academia,
+    _auditar(ip, usuario, acao, academia,
              {"email": academia.email_responsavel})
     return convite, token
 
 
-def _tentar_enviar_convite(request, usuario, academia, convite, token):
+def _tentar_enviar_convite(ip, base_url, usuario, academia,
+                           convite, token):
     """Envia apos o commit e audita o resultado. (enviado, motivo)"""
     enviado, motivo = convites.tentar_enviar(
-        request, academia, convite, token)
+        base_url, academia, convite, token)
     with transaction.atomic(using=_alias()):
         if enviado:
-            _auditar(request, usuario, "convite_enviado", academia,
+            _auditar(ip, usuario, "convite_enviado", academia,
                      {"email": convite.email})
         else:
-            _auditar(request, usuario, "convite_envio_falhou",
+            _auditar(ip, usuario, "convite_envio_falhou",
                      academia,
                      {"email": convite.email, "motivo": motivo})
     return enviado, motivo
@@ -447,7 +451,7 @@ def _frase_envio(enviado, motivo, email):
             f"{CONVITE_DIAS} dias, mas {rotulo}.")
 
 
-def _revogar_admins(request, usuario, academia, motivo):
+def _revogar_admins(ip, usuario, academia, motivo):
     """B03: desativa vinculos admin ativos, com auditoria.
 
     A sessao do admin revogado cai na proxima requisicao, porque
@@ -458,6 +462,6 @@ def _revogar_admins(request, usuario, academia, motivo):
                          ativo=True)
                  .update(ativo=False))
     if revogados:
-        _auditar(request, usuario, "admin_revogado", academia,
+        _auditar(ip, usuario, "admin_revogado", academia,
                  {"quantidade": revogados, "motivo": motivo})
     return revogados

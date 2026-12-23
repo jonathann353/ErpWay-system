@@ -117,12 +117,24 @@ def emitir(academia, criado_por=None):
         dias_validade=CONVITE_DIAS, criado_por=criado_por)
 
 
-def link_aceite(request, token):
-    caminho = reverse("convite_aceitar", args=[token])
+def _link_absoluto(base_ou_request, caminho):
+    """URL absoluta sem exigir request (Fase 3).
+
+    Aceita a base explicita (string) que a view monta ou, por
+    compatibilidade, o request antigo. ERP_BASE_URL continua
+    mandando quando configurada.
+    """
     base = getattr(settings, "ERP_BASE_URL", "") or ""
     if base:
         return base + caminho
-    return request.build_absolute_uri(caminho)
+    if hasattr(base_ou_request, "build_absolute_uri"):
+        return base_ou_request.build_absolute_uri(caminho)
+    return (base_ou_request or "") + caminho
+
+
+def link_aceite(base_ou_request, token):
+    return _link_absoluto(
+        base_ou_request, reverse("convite_aceitar", args=[token]))
 
 
 def _corpo_email(academia, link):
@@ -142,7 +154,7 @@ def _corpo_email(academia, link):
     )
 
 
-def tentar_enviar(request, academia, convite, token):
+def tentar_enviar(base_ou_request, academia, convite, token):
     """Tenta enviar; retorna (enviado, codigo_do_motivo).
 
     Sucesso carimba ``enviado_em``. Falha nao levanta excecao nem
@@ -156,7 +168,8 @@ def tentar_enviar(request, academia, convite, token):
     try:
         enviados = send_mail(
             subject=f"Primeiro acesso: {academia.nome} no ERP Way Systems",
-            message=_corpo_email(academia, link_aceite(request, token)),
+            message=_corpo_email(
+                academia, link_aceite(base_ou_request, token)),
             from_email=settings.DEFAULT_FROM_EMAIL or None,
             recipient_list=[convite.email],
             fail_silently=False,
@@ -242,12 +255,10 @@ def revogar_primeiro_acesso(papel, cod_registro):
     return revogados
 
 
-def link_primeiro_acesso(request, token):
-    caminho = reverse("convite_primeiro_acesso_aceitar", args=[token])
-    base = getattr(settings, "ERP_BASE_URL", "") or ""
-    if base:
-        return base + caminho
-    return request.build_absolute_uri(caminho)
+def link_primeiro_acesso(base_ou_request, token):
+    return _link_absoluto(
+        base_ou_request,
+        reverse("convite_primeiro_acesso_aceitar", args=[token]))
 
 
 def _corpo_email_primeiro_acesso(convite, link):
@@ -268,7 +279,7 @@ def _corpo_email_primeiro_acesso(convite, link):
     )
 
 
-def tentar_enviar_primeiro_acesso(request, convite, token):
+def tentar_enviar_primeiro_acesso(base_ou_request, convite, token):
     """Tenta enviar; retorna (enviado, codigo_do_motivo)."""
     motivo = motivo_primeiro_acesso_pendente()
     if motivo:
@@ -277,7 +288,7 @@ def tentar_enviar_primeiro_acesso(request, convite, token):
         enviados = send_mail(
             subject="Primeiro acesso ao ERP Way Systems",
             message=_corpo_email_primeiro_acesso(
-                convite, link_primeiro_acesso(request, token)),
+                convite, link_primeiro_acesso(base_ou_request, token)),
             from_email=settings.DEFAULT_FROM_EMAIL or None,
             recipient_list=[convite.email],
             fail_silently=False,

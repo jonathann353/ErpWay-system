@@ -126,19 +126,22 @@ def senha_confere_e_migra(usuario, password):
 # Chave com prefixo proprio: falhar no login do dono nao bloqueia o
 # login da academia da mesma pessoa, e vice-versa.
 
-def _chave_tentativas(request, username, area):
-    ip = request.META.get("REMOTE_ADDR") or "sem-ip"
+def _chave_tentativas(ip_ou_request, username, area):
+    # IP explicito (Fase 3); request antigo continua aceito.
+    ip = (ip_ou_request.META.get("REMOTE_ADDR")
+          if hasattr(ip_ou_request, "META") else ip_ou_request) \
+        or "sem-ip"
     bruto = f"{area}|{str(username or '').strip().lower()}|{ip}"
     return "login-tentativas:" + hashlib.sha256(bruto.encode()).hexdigest()
 
 
-def login_bloqueado(request, username, area="dono"):
-    tentativas = cache.get(_chave_tentativas(request, username, area), 0)
+def login_bloqueado(ip, username, area="dono"):
+    tentativas = cache.get(_chave_tentativas(ip, username, area), 0)
     return tentativas >= max(1, settings.LOGIN_MAX_TENTATIVAS)
 
 
-def login_registrar_falha(request, username, area="dono"):
-    chave = _chave_tentativas(request, username, area)
+def login_registrar_falha(ip, username, area="dono"):
+    chave = _chave_tentativas(ip, username, area)
     janela = max(60, settings.LOGIN_JANELA_SEGUNDOS)
     try:
         cache.incr(chave)
@@ -146,5 +149,5 @@ def login_registrar_falha(request, username, area="dono"):
         cache.set(chave, 1, timeout=janela)
 
 
-def login_limpar_falhas(request, username, area="dono"):
-    cache.delete(_chave_tentativas(request, username, area))
+def login_limpar_falhas(ip, username, area="dono"):
+    cache.delete(_chave_tentativas(ip, username, area))

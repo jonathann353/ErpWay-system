@@ -21,7 +21,7 @@ from aluno import views
 from .dominios.contas import autenticacao
 
 from .dominios.plataforma import dois_fatores
-from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.pagamentos import servicos as pagamentos_servicos
 from aluno.dominios.core import base
 from .dominios.pagamentos import pix as pix_mod
 from aluno.models_plataforma import (
@@ -205,7 +205,7 @@ class PixFluxoBase(DuasAcademiasBase):
                 patch.object(
                     base, "_modulo_ativo", return_value=True), \
                 patch.object(
-                    pagamentos_views, "plano_atual_do_aluno",
+                    pagamentos_servicos, "plano_atual_do_aluno",
                     return_value={
                         "Cod_plano": self.dados["a"]["plano"].pk,
                         "valor_mensalidade": 100}), \
@@ -228,7 +228,7 @@ class PixFluxoBase(DuasAcademiasBase):
 
     def webhook(self, supabase, sdk, mp_id):
         with patch.object(
-                pagamentos_views, "assinatura_webhook_valida",
+                pagamentos_servicos, "assinatura_webhook_valida",
                 return_value=True), \
                 patch.object(base, "sdk", sdk), \
                 patch.object(base, "supabase", supabase), \

@@ -17,11 +17,16 @@ from django.urls import get_resolver, reverse
 from aluno import views
 
 from .dominios.core import escritas_orm
+from .dominios.core.escritas_orm import academia as escritas_academia
+from .dominios.core.escritas_orm import base as escritas_base
+from .dominios.core.escritas_orm import contas as escritas_contas
 
 from .dominios.core import leituras_orm
+from .dominios.core.leituras_orm import base as leituras_base
+from .dominios.core.leituras_orm import contas as leituras_contas
 
 from .dominios.plataforma import plataforma
-from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.pagamentos import servicos as pagamentos_servicos
 from aluno.dominios.core import base
 
 
@@ -181,14 +186,14 @@ class PixTests(SimpleTestCase):
         with patch.object(base, "sdk", sdk), \
                 patch.object(base, "supabase", supabase), \
                 patch.object(
-                    pagamentos_views, "plano_atual_do_aluno",
+                    pagamentos_servicos, "plano_atual_do_aluno",
                     return_value={"Cod_plano": 1, "valor_mensalidade": 350}), \
                 patch.object(
                     base, "_linha",
                     return_value={"nome": "Aluno", "sobrenome": "Teste",
                                   "email": "aluno@example.com"}), \
                 patch.object(
-                    pagamentos_views, "_cancelar_pix_pendentes",
+                    pagamentos_servicos, "_cancelar_pix_pendentes",
                     return_value=(True, None)), \
                 patch.object(base, "_notificar"):
             resposta = self.client.post(
@@ -560,7 +565,7 @@ class LeiturasOrmTests(SimpleTestCase):
              "criado_em": datetime(2026, 12, 22, 12, 0,
                                     tzinfo=timezone.utc)},
         ]
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.PagamentoEspelho, "objects", manager):
             linhas = leituras_orm.pagamentos_do_aluno(
                 5, lambda: self.fail("fallback nao deveria rodar"))
@@ -576,9 +581,9 @@ class LeiturasOrmTests(SimpleTestCase):
         manager.using.return_value.order_by.return_value.values.side_effect = (
             RuntimeError("banco fora"))
         esperado = [{"id": 1, "nome": "Premium"}]
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.PlanoEspelho, "objects", manager), \
-                self.assertLogs("aluno.dominios.core.leituras_orm", level="WARNING") as logs:
+                self.assertLogs("aluno.dominios.core.leituras_orm.base", level="WARNING") as logs:
             self.assertEqual(leituras_orm.planos(lambda: esperado), esperado)
         self.assertIn("fallback anterior", logs.output[0])
 
@@ -591,7 +596,7 @@ class LeiturasOrmTests(SimpleTestCase):
         query.filter.side_effect = [query, MagicMock(count=lambda: 4)]
         manager = MagicMock()
         manager.using.return_value.filter.return_value = query
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.NotificacaoEspelho, "objects", manager):
             linhas, nao_lidas = leituras_orm.notificacoes_do_destinatario(
                 "instrutor", 2, lambda: self.fail("sem fallback"))
@@ -604,7 +609,7 @@ class LeiturasOrmTests(SimpleTestCase):
         manager = MagicMock()
         manager.using.return_value.filter.return_value.order_by.return_value.values.return_value = [
             {"id": 1, "cod_instrutor": 2, "nome": "Visitante"}]
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(
                     leituras_orm.AulaExperimentalEspelho, "objects", manager):
             linhas = leituras_orm.aulas_experimentais(
@@ -620,8 +625,8 @@ class LeiturasOrmTests(SimpleTestCase):
              "is_active": True, "is_superuser": False}]
         modelo = MagicMock()
         modelo.objects = manager
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
-                patch.object(leituras_orm, "get_user_model",
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
+                patch.object(leituras_contas, "get_user_model",
                              return_value=modelo):
             usuario = leituras_orm.usuario_por_username(
                 "maria", lambda: self.fail("sem fallback"))
@@ -644,7 +649,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
             "cod_aluno": 5, "nome": "Aluno", "status": None,
             "cod_instrutor_id": 2, "cod_plano_id": 1, "id_auth": 9,
         }])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.AlunoEspelho, "objects", manager):
             linhas = leituras_orm.alunos(
                 lambda: self.fail("fallback nao deveria rodar"))
@@ -658,7 +663,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
 
     def test_alunos_do_instrutor_filtra_so_os_dele_e_vazio_ok(self):
         manager = self._manager([])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.AlunoEspelho, "objects", manager):
             self.assertEqual(
                 leituras_orm.alunos_do_instrutor(
@@ -677,7 +682,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
             "exercicio": "Supino", "serie": 4, "repeticao": 10,
             "concluido": True,
         }])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.TreinoEspelho, "objects", treinos), \
                 patch.object(leituras_orm.ExercicioEspelho, "objects", exercicios):
             dados = leituras_orm.treinos_do_aluno_com_exercicios(
@@ -695,7 +700,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
     def test_aluno_sem_treino_devolve_lista_vazia(self):
         treinos = self._manager([])
         exercicios = self._manager([])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.TreinoEspelho, "objects", treinos), \
                 patch.object(leituras_orm.ExercicioEspelho, "objects", exercicios):
             self.assertEqual(
@@ -712,7 +717,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
             "data_avaliacao": date(2026, 12, 22),
             "peso": Decimal("80.50"), "meta": Decimal("75"),
         }])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(
                     leituras_orm.AvaliacaoFisicaEspelho, "objects", manager):
             linhas = leituras_orm.avaliacoes_do_aluno(
@@ -727,9 +732,9 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
         manager.using.return_value.order_by.return_value.values.side_effect = (
             RuntimeError("banco fora"))
         esperado = [{"cod_aluno": 5, "status": "true"}]
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(leituras_orm.AlunoEspelho, "objects", manager), \
-                self.assertLogs("aluno.dominios.core.leituras_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.leituras_orm.base", level="WARNING"):
             self.assertEqual(
                 leituras_orm.alunos(lambda: esperado), esperado)
 
@@ -740,7 +745,7 @@ class LeiturasCompartilhadasOrmTests(SimpleTestCase):
 
     def test_codigo_por_id_auth_usa_campo_certo_por_tabela(self):
         instrutor = self._manager([{"cod_instrutor": 2, "id_auth_id": 9}])
-        with patch.object(leituras_orm, "orm_configurado", return_value=True), \
+        with patch.object(leituras_base, "orm_configurado", return_value=True), \
                 patch.object(
                     leituras_orm.InstrutorEspelho, "objects", instrutor):
             codigo = leituras_orm.codigo_por_id_auth(
@@ -755,7 +760,7 @@ class EscritasOrmTests(SimpleTestCase):
 
     def _orm_ligado(self):
         return patch.multiple(
-            escritas_orm,
+            escritas_base,
             orm_configurado=lambda: True,
             _conexao_disponivel=lambda: True,
         )
@@ -774,9 +779,9 @@ class EscritasOrmTests(SimpleTestCase):
 
     def test_conexao_orm_fora_antes_da_escrita_cai_para_supabase(self):
         manager = MagicMock()
-        with patch.object(escritas_orm, "orm_configurado",
+        with patch.object(escritas_base, "orm_configurado",
                           return_value=True), \
-                patch.object(escritas_orm, "_conexao_disponivel",
+                patch.object(escritas_base, "_conexao_disponivel",
                              return_value=False), \
                 patch.object(escritas_orm.AulaExperimentalEspelho,
                              "objects", manager):
@@ -793,7 +798,7 @@ class EscritasOrmTests(SimpleTestCase):
         with self._orm_ligado(), \
                 patch.object(escritas_orm.AulaExperimentalEspelho,
                              "objects", manager), \
-                self.assertLogs("aluno.dominios.core.escritas_orm",
+                self.assertLogs("aluno.dominios.core.escritas_orm.base",
                                 level="WARNING") as logs:
             with self.assertRaises(RuntimeError):
                 escritas_orm.agendar_aula_experimental(
@@ -809,7 +814,7 @@ class EscritasOrmTests(SimpleTestCase):
         with self._orm_ligado(), \
                 patch.object(escritas_orm.PagamentoEspelho,
                              "objects", manager), \
-                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm.base", level="WARNING"):
             escritas_orm.atualizar_status_pagamento(
                 "999", "approved",
                 lambda dados: recebidos.append(dados))
@@ -935,7 +940,7 @@ class EscritasOrmTests(SimpleTestCase):
             "date_joined": "2026-12-22T19:00:00",
         }
         with self._orm_ligado(), \
-                patch.object(escritas_orm, "get_user_model",
+                patch.object(escritas_contas, "get_user_model",
                              return_value=modelo):
             resultado = escritas_orm.criar_usuario(
                 dados, lambda dados_supabase: self.fail("sem fallback"))
@@ -968,7 +973,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
 
     def _orm_ligado(self):
         return patch.multiple(
-            escritas_orm,
+            escritas_base,
             orm_configurado=lambda: True,
             _conexao_disponivel=lambda: True,
         )
@@ -989,7 +994,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
                 patch.object(escritas_orm.AlunoEspelho, "objects", alunos), \
                 patch.object(escritas_orm.InstrutorEspelho, "objects",
                              instrutores), \
-                patch.object(escritas_orm, "get_user_model",
+                patch.object(escritas_academia, "get_user_model",
                              return_value=modelo_auth):
             resultado = escritas_orm.criar_aluno({
                 "nome": "Aluno", "documento": "123", "email": "a@x.com",
@@ -1085,7 +1090,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         recebidos = []
         with self._orm_ligado(), \
                 patch.object(escritas_orm.AlunoEspelho, "objects", manager), \
-                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm.base", level="WARNING"):
             escritas_orm.atualizar_aluno(
                 5, {"nome": "Aluno", "status": True},
                 lambda dados: recebidos.append(dados))
@@ -1128,7 +1133,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         fallback = MagicMock()
         with self._orm_ligado(), \
                 patch.object(escritas_orm.TreinoEspelho, "objects", manager), \
-                self.assertLogs("aluno.dominios.core.escritas_orm", level="WARNING"):
+                self.assertLogs("aluno.dominios.core.escritas_orm.base", level="WARNING"):
             with self.assertRaises(RuntimeError):
                 escritas_orm.criar_treino(dados, fallback)
         fallback.assert_not_called()

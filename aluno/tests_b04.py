@@ -18,7 +18,7 @@ from django.utils import timezone
 from aluno import views
 
 from .dominios.plataforma import plataforma
-from aluno.dominios.pagamentos import views as pagamentos_views
+from aluno.dominios.pagamentos import servicos as pagamentos_servicos
 from aluno.dominios.core import base
 from aluno.models_espelho import AlunoEspelho, PagamentoEspelho
 from aluno.models_plataforma import Academia, ModuloAcademia
@@ -140,7 +140,7 @@ class SomenteLeituraTests(TrialVencidoBase):
             status="pending", mp_payment_id="mp-pendente-a",
             academia_id=self.academia_a.pk)
         with patch.object(
-                pagamentos_views, "assinatura_webhook_valida",
+                pagamentos_servicos, "assinatura_webhook_valida",
                 return_value=True), \
                 patch.object(
                     base, "sdk",

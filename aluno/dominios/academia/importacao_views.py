@@ -1,27 +1,24 @@
-"""Telas de importacao e onboarding.
+"""Telas de importacao e onboarding, visao HTTP fina (Fase 3).
 
-Admin importa so para a academia dele e valida a fila da
-propria academia; instrutor da OK/sinaliza so aluno dele;
-aluno/instrutor completam so o proprio cadastro. Dono da
-plataforma nao entra aqui (middleware + papel): sem
-impersonacao. Trial vencido somente leitura bloqueia as
-escritas no middleware, como o resto da operacao.
+Admin importa so para a academia dele; instrutor da
+OK/sinaliza so aluno dele; aluno/instrutor completam so o
+proprio cadastro. Dono da plataforma nao entra aqui: sem
+impersonacao. A regra mora em ``servicos_importacao`` e
+nos pacotes ``importacao``/``onboarding``.
 """
-
-import secrets
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.db import DatabaseError
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
-from ..academia import importacao
-
-from ..academia import onboarding
-from ...models_plataforma import Academia, LoteImportacao
+from ..academia import importacao, onboarding
+from ..core import base
+from ..core.servicos import ErroDominio
+from ...models_plataforma import Academia
+from . import servicos_importacao
 
 
 def _academia(request):
@@ -55,129 +52,26 @@ def importacao_view(request):
     if request.session.get("papel") != "admin":
         return _403(request)
     academia = _academia(request)
-    contexto = {
-        "academia": academia,
-        "disponivel": importacao.tabelas_disponiveis(),
-        "previa": None,
-        "token_previa": "",
-        "lotes": [],
-        "fila": [],
-    }
-    if academia is None:
-        contexto["aviso"] = (
-            "Importacao e da academia vinculada: sessao legada "
-            "sem academia nao importa. Entre pelo convite da "
-            "academia para implantar os dados dela.")
-        return render(request, "plataforma/importacao.html",
-                      contexto)
-    if not contexto["disponivel"]:
-        contexto["aviso"] = (
-            "Importacao aguardando a migration 0008 ser aplicada "
-            "no passo de migrations (backup, plano e "
-            "autorizacao). Nada e gravado ate la.")
-        return render(request, "plataforma/importacao.html",
-                      contexto)
-
+    contexto = servicos_importacao.contexto_importacao(academia)
+    if "aviso" in contexto:
+        return render(request, "plataforma/importacao.html", contexto)
     if request.method == "POST":
-        acao = request.POST.get("acao")
         try:
-            if acao == "previa":
-                arquivo = request.FILES.get("planilha")
-                if arquivo is None:
-                    raise importacao.ErroImportacao(
-                        "Escolha a planilha para a previa.")
-                linhas, arquivo_hash = importacao.ler_arquivo(
-                    arquivo)
-                previa = importacao.validar(academia, linhas)
-                token = secrets.token_urlsafe(24)
-                cache.set(f"importacao_previa:{token}", {
-                    "academia_id": academia.pk,
-                    "ator_id": request.session.get("user_id"),
-                    "arquivo_hash": arquivo_hash,
-                    "nome_arquivo": arquivo.name,
-                    "linhas": linhas,
-                }, timeout=900)
-                contexto["previa"] = previa
-                contexto["token_previa"] = token
-            elif acao == "confirmar":
-                token = request.POST.get("token_previa", "")
-                guardado = cache.get(f"importacao_previa:{token}")
-                if not guardado or guardado["academia_id"] != \
-                        academia.pk or guardado["ator_id"] != \
-                        request.session.get("user_id"):
-                    raise importacao.ErroImportacao(
-                        "Previa expirada. Envie a planilha de novo "
-                        "para conferir antes de gravar.")
-                lote = importacao.importar(
-                    academia, guardado["linhas"],
-                    guardado["arquivo_hash"],
-                    guardado["nome_arquivo"], _ator(request),
-                    request.session.get("username", ""))
-                cache.delete(f"importacao_previa:{token}")
-                conferencia = lote.conferencia
-                messages.success(
-                    request,
-                    f"Importacao concluida (lote {lote.pk}): "
-                    f"{conferencia['alunos_ativos']} alunos "
-                    f"ativos, mensalidades somando R$ "
-                    f"{conferencia['soma_mensalidades']}, "
-                    f"{conferencia['vencimentos_7_dias']} "
-                    "vencimento(s) em 7 dias, dividas abertas "
-                    f"R$ {conferencia['dividas_abertas']}. "
-                    "Acesso dos importados nasce por convite, "
-                    "sem senha migrada.")
-                return redirect("importacao")
-            elif acao == "desfazer":
-                lote = LoteImportacao.objects.using(
-                    importacao.alias()).filter(
-                        pk=request.POST.get("lote_id"),
-                        academia=academia).first()
-                if lote is None:
-                    raise importacao.ErroImportacao(
-                        "Lote fora da sua academia.")
-                importacao.desfazer_lote(
-                    academia, lote, _ator(request),
-                    request.session.get("username", ""))
-                messages.success(
-                    request, f"Lote {lote.pk} desfeito.")
-                return redirect("importacao")
-            elif acao == "validar":
-                onboarding.validar_admin(
-                    academia, request.POST.get("conferencia_id"),
-                    _ator(request))
-                messages.success(request, "Cadastro validado.")
-                return redirect("importacao")
-            elif acao == "validar_lote":
-                validados, recusados = \
-                    onboarding.validar_lote_admin(
-                        academia, _ator(request))
-                messages.success(
-                    request,
-                    f"{validados} cadastro(s) validado(s) em lote.")
-                for recusa in recusados:
-                    messages.warning(request, recusa)
-                return redirect("importacao")
-            elif acao in ("resolver", "devolver"):
-                onboarding.resolver_ou_devolver(
-                    academia, request.POST.get("conferencia_id"),
-                    acao, _ator(request))
-                messages.success(
-                    request, "Divergencia tratada na fila.")
-                return redirect("importacao")
-        except (importacao.ErroImportacao,
-                onboarding.ErroOnboarding) as erro:
-            messages.error(request, str(erro))
-        except DatabaseError:
-            messages.error(
-                request,
-                "Nao foi possivel concluir agora. Nada foi "
-                "gravado pela metade: a importacao e "
-                "transacional.")
-
-    contexto["lotes"] = list(
-        LoteImportacao.objects.using(importacao.alias()).filter(
-            academia=academia)[:10])
-    contexto["fila"] = onboarding.fila(academia)
+            resultado = servicos_importacao.acao_importacao(
+                base.contexto_operacao(request), academia,
+                request.POST.get("acao"), request.POST,
+                request.FILES.get("planilha"), _ator(request))
+        except ErroDominio as erro:
+            messages.error(request, erro.mensagem)
+        else:
+            if resultado.dados.get("redirect"):
+                messages.success(request, resultado.mensagem)
+                for aviso in resultado.dados.get("avisos", []):
+                    messages.warning(request, aviso)
+                return redirect(resultado.dados["redirect"])
+            contexto.update(resultado.dados)
+            contexto = {**servicos_importacao.contexto_importacao(
+                academia), **contexto}
     return render(request, "plataforma/importacao.html", contexto)
 
 
@@ -197,36 +91,21 @@ def conferencia_instrutor(request):
         return _403(request)
     academia = _academia(request)
     cod_instrutor = request.session.get("cod_instrutor")
-    contexto = {"academia": academia, "fila": [],
-                "disponivel": onboarding.disponivel()}
-    if academia is None or not cod_instrutor:
-        contexto["aviso"] = (
-            "Fila de conferencia e da academia vinculada.")
-        return render(request, "plataforma/conferencia.html",
-                      contexto)
+    contexto = servicos_importacao.contexto_conferencia(
+        academia, cod_instrutor)
+    if "aviso" in contexto:
+        return render(request, "plataforma/conferencia.html", contexto)
     if request.method == "POST":
         try:
-            cod_aluno = int(request.POST.get("cod_aluno") or 0)
-            if request.POST.get("acao") == "ok":
-                onboarding.ok_instrutor(
-                    academia, cod_aluno, cod_instrutor,
-                    _ator(request))
-                messages.success(
-                    request, "OK registrado; o admin valida e "
-                    "fecha o cadastro.")
-            elif request.POST.get("acao") == "sinalizar":
-                onboarding.sinalizar(
-                    academia, cod_aluno, cod_instrutor,
-                    request.POST.get("divergencia", ""),
-                    _ator(request))
-                messages.success(
-                    request, "Divergencia sinalizada para o "
-                    "admin e o aluno corrigirem.")
+            resultado = servicos_importacao.acao_conferencia(
+                base.contexto_operacao(request), academia,
+                cod_instrutor, request.POST, _ator(request))
+        except ErroDominio as erro:
+            messages.error(request, erro.mensagem)
+        else:
+            if resultado.mensagem:
+                messages.success(request, resultado.mensagem)
             return redirect("conferencia_instrutor")
-        except (ValueError, onboarding.ErroOnboarding) as erro:
-            messages.error(request, str(erro))
-    contexto["fila"] = onboarding.fila(
-        academia, cod_instrutor=cod_instrutor)
     return render(request, "plataforma/conferencia.html", contexto)
 
 
@@ -248,8 +127,7 @@ def completar_cadastro(request):
             "Completar cadastro e da academia vinculada; sua "
             "sessao atual segue normal.")
         return redirect(destino, **destino_kwargs)
-    conferencia = onboarding.obter_ou_criar(
-        academia, papel, codigo)
+    conferencia = onboarding.obter_ou_criar(academia, papel, codigo)
     if conferencia is None:
         messages.warning(
             request,
@@ -258,32 +136,15 @@ def completar_cadastro(request):
         return redirect(destino, **destino_kwargs)
     if request.method == "POST":
         try:
-            if request.POST.get("acao") == "pular":
-                onboarding.adiar_lembrete(
-                    academia, papel, codigo, _ator(request))
-                messages.info(
-                    request,
-                    "Tudo bem: voce usa o sistema normal e "
-                    "completa depois pelo lembrete.")
-                return redirect(destino, **destino_kwargs)
-            conferencia = onboarding.completar(
-                academia, papel, codigo, request.POST,
-                _ator(request))
-            if conferencia.estado == "completado":
-                messages.success(
-                    request,
-                    "Cadastro completado. O instrutor confere e "
-                    "o admin valida; dado sensivel novo so vale "
-                    "depois da validacao.")
-            else:
-                messages.info(
-                    request,
-                    "Dados salvos. Ainda faltam: "
-                    + ", ".join(conferencia.campos_pendentes)
-                    + ". Voce pode completar depois.")
+            resultado = servicos_importacao.completar_cadastro(
+                base.contexto_operacao(request), academia, papel,
+                codigo, request.POST, _ator(request))
+        except ErroDominio as erro:
+            messages.error(request, erro.mensagem)
+        else:
+            nivel = resultado.dados.get("nivel", "success")
+            getattr(messages, nivel)(request, resultado.mensagem)
             return redirect(destino, **destino_kwargs)
-        except onboarding.ErroOnboarding as erro:
-            messages.error(request, str(erro))
     reg = onboarding.registro(papel, codigo)
     return render(request, "plataforma/completar_cadastro.html", {
         "papel": papel,
