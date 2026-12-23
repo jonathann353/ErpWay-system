@@ -119,3 +119,34 @@ acima. Na validação, basta confirmar que as três telas, o
 login do dono e o Pix de teste se comportam como antes;
 qualquer diferença é regressão e deve ser reportada com a
 tela e a linha exata do erro.
+
+## 11. Fase 3 — camada de serviço e views finas
+
+A Fase 3 só move a regra das views para serviços por
+domínio (`docs/fase3/camada-de-servico.md`). Nada muda na
+tela: mesmas rotas, textos, status e fluxos dos itens
+acima. Na validação, repetir o essencial de cada área e
+confirmar o comportamento de antes:
+
+- Login da academia e login do dono (inclusive senha
+  errada: mesma mensagem única; dono não entra pela
+  academia nem admin pela área do dono).
+- Dashboard admin: cadastrar/editar aluno e instrutor em
+  modal, plano, aula experimental, excluir/inativar.
+- Perfil do aluno: treino do dia, GIF, marcar exercício
+  feito (não desmarca), avaliação e pagamentos.
+- Dashboard do instrutor: só os alunos dele; criar treino
+  e exercícios; salvar avaliação.
+- Pix de teste: gerar, clique duplo devolve o mesmo QR,
+  cancelar e gerar de novo. Não pagar de verdade.
+- Convites: emitir/reenviar aluno/instrutor e aceite pelo
+  link; responsável aceita e entra como admin.
+- Dono: cadastrar/editar academia, módulo, status
+  (prorrogar trial/converter), convite, implantação, CSV.
+- Relatórios CSV/PDF e importação: sem as migrations
+  aplicadas, os avisos honestos de antes.
+- Trial vencido: telas em somente leitura e escrita
+  recusada, como no item 5.
+
+Qualquer diferença é regressão da refatoração: reportar a
+tela e a linha exata do erro (nunca log cru nem segredo).
