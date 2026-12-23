@@ -76,7 +76,8 @@ esta em `aluno/migrations/0001_baseline_fase1.py` (sem DDL, ver
 o router e os models da plataforma (academia, configuracao, flags,
 convite, auditoria) estao na migration `0002`, gerada e nao aplicada
 (ver [`docs/fase1/plataforma-router-models.md`](docs/fase1/plataforma-router-models.md));
-a area do dono da plataforma (`/plataforma/`, so superusuario) esta
+a area do dono da plataforma (`/dono/`, papel separado do admin da
+academia, login proprio e allowlist no ambiente) esta
 implementada sobre esses models, com a migration `0003` tambem
 gerada e nao aplicada -- sem as tabelas, a tela abre com aviso e
 nao grava nada (ver [`docs/fase1/area-do-dono.md`](docs/fase1/area-do-dono.md)).

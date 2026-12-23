@@ -7,46 +7,86 @@ Auditoria, item ativo em pílula amarela, sem hambúrguer), modais
 centralizados também no mobile e rodapé padrão do sistema.
 
 O dono gerencia cada academia daqui, sem entrar na conta dela:
-não há impersonação. Acesso somente para superusuário ativo
-conferido em `auth_user`; aluno, instrutor e admin de academia
-recebem 403, e anônimo cai no login.
+não há impersonação.
+
+## Papel separado do admin da academia
+
+Dono da plataforma é um papel próprio (`dono_plataforma`), fora dos
+papéis de academia, com conta, login e rotas separados:
+
+- Só entra username presente na allowlist
+  `ERP_PLATFORM_OWNER_USERNAMES` do `.env` local (separados por
+  vírgula). Sem allowlist configurada, ninguém entra (fail closed)
+  e a tela de login avisa.
+- `is_superuser`/`is_staff` não concedem o papel nem são
+  necessários: admin de academia, mesmo superusuário, recebe 403
+  em `/dono/` e nas ações; aluno e instrutor também.
+- A conta do dono não entra pelo login da academia (`/`) nem
+  acessa dashboard, perfil, pagamentos ou área do instrutor (403).
+  Sessão de academia nunca abre `/dono/`; sessão do dono nunca
+  abre a academia. Trocar de área é sair ou entrar pelo outro
+  login, que faz flush da sessão anterior.
+- Não há atalho para a área do dono nas telas da academia, e
+  `/plataforma/` não existe mais (404 para todo mundo).
+- Quem precisar dos dois papéis usa duas contas: uma de academia e
+  outra, separada, de dono.
+- Cadastro público não cria username da allowlist; a conta do dono
+  nasce só pelo comando abaixo.
+
+### Criar a conta do dono
+
+Na máquina do dono, sem colar senha em chat:
+
+```bash
+python manage.py criar_dono_plataforma
+```
+
+O comando pede username, e-mail e senha por `getpass` (a senha não
+aparece no terminal), valida a força, recusa username existente e
+grava em `auth_user` com `is_superuser=False` e `is_staff=False`.
+Depois, adicione o username a `ERP_PLATFORM_OWNER_USERNAMES` no
+`.env` local, reinicie o servidor e acesse `/dono/login/`.
 
 ## Rotas
 
-- `GET /plataforma/` — visão geral: KPIs (trial, ativas,
+- `GET/POST /dono/login/` — login próprio do dono (mensagem única
+  sem enumerar, trava de força bruta, conta ativa, allowlist).
+- `POST /dono/sair/` — encerra a sessão do dono.
+
+- `GET /dono/` — visão geral: KPIs (trial, ativas,
   suspensas/canceladas, convites pendentes), alertas automáticos
   (convite expirando em até 2 dias, trial vencendo em até 3 dias,
   academia suspensa), tabela de academias (3 linhas + Ver todas),
   busca e filtros por status/plano/módulo, convites pendentes,
   auditoria filtrável por academia e tipo de ação, e a seção
   Assinatura do sistema como próxima fase, sem valores.
-- `POST /plataforma/academias/criar/` — cadastra em trial de
+- `POST /dono/academias/criar/` — cadastra em trial de
   14 dias, com configuração padrão, Pix manual ligado (demais
   métodos desligados) e convite do responsável criado. Depois de
   salvar, a tela reabre no perfil, aba Dados e edição, para
   conferir e corrigir qualquer informação.
-- `POST /plataforma/academias/<id>/editar/` — salva dados e
+- `POST /dono/academias/<id>/editar/` — salva dados e
   configuração. Slug é único; documento e telefone são gravados
   só com dígitos; e-mail é normalizado. Trocar responsável ou
   e-mail invalida o convite vigente e cria um novo. Tudo reflete
   em lista, KPIs, alertas, convites, checklist e auditoria.
-- `POST /plataforma/academias/<id>/modulos/<modulo>/` — liga ou
+- `POST /dono/academias/<id>/modulos/<modulo>/` — liga ou
   desliga um método de pagamento só naquela academia (Pix manual,
   Pix Automático, cartão recorrente, boleto híbrido, cartão
   parcelado, baixa manual), com auditoria.
-- `POST /plataforma/academias/<id>/status/` — converter trial
+- `POST /dono/academias/<id>/status/` — converter trial
   para ativa, suspender, reativar (volta ao status anterior;
   cancelada volta como trial de 14 dias) e cancelar. Suspender e
   cancelar exigem motivo, registrado na auditoria. Nada é apagado.
-- `POST /plataforma/academias/<id>/convite/reenviar|cancelar/` —
+- `POST /dono/academias/<id>/convite/reenviar|cancelar/` —
   reemitir revoga o convite anterior e cria outro válido por
   7 dias; cancelar revoga o pendente. Só o hash do token fica no
   banco; o token cru nunca é gravado nem logado.
-- `POST /plataforma/academias/<id>/implantacao/<item>/` — itens
+- `POST /dono/academias/<id>/implantacao/<item>/` — itens
   manuais do checklist (dados conferidos, configuração revisada).
   Os demais itens derivam de dados reais: módulos definidos,
   convite enviado e responsável aceitou.
-- `POST /plataforma/academias.csv` — exporta as academias dos
+- `POST /dono/academias.csv` — exporta as academias dos
   filtros atuais (ponto e vírgula, UTF-8 com BOM) e audita a
   exportação.
 
@@ -76,7 +116,8 @@ O `sqlmigrate` da 0003 só adiciona colunas nessas duas tabelas.
 ## Sem tabelas, a tela degrada
 
 Enquanto as migrations 0002/0003 não forem aplicadas no alias
-`erp` (ou o alias não estiver configurado), `/plataforma/` abre
+`erp` (ou o alias não estiver configurado), `/dono/` abre — só
+depois do login do dono —
 com aviso honesto de que as tabelas ainda não foram aplicadas,
 sem dado de demonstração, sem erro 500 e sem gravar nada. É o
 estado esperado ao puxar esta branch antes da etapa de migrate.
@@ -111,11 +152,14 @@ python manage.py makemigrations --check --dry-run --settings=erpway.test_setting
 python manage.py runserver
 ```
 
-Entrar com a conta superusuária, abrir a dashboard do admin e
-clicar em **Área do dono** no menu (ou ir direto a
-`/plataforma/`). Antes do migrate, o esperado é o aviso de
-tabelas não aplicadas, KPIs zerados e nenhuma gravação. **Não
-rodar `migrate` nesta etapa.**
+Criar a conta separada com `python manage.py
+criar_dono_plataforma`, preencher `ERP_PLATFORM_OWNER_USERNAMES`
+no `.env` local com o username criado, reiniciar e acessar
+`/dono/login/`. Antes do migrate, o esperado é o aviso de tabelas
+não aplicadas, KPIs zerados e nenhuma gravação. Conferir também
+que a conta admin da academia recebe 403 em `/dono/` e que a
+conta do dono não entra pelo login `/`. **Não rodar `migrate`
+nesta etapa.**
 
 ## Aplicação futura das migrations
 
@@ -124,6 +168,6 @@ Etapa separada, com autorização própria, nesta ordem:
 1. backup completo do Supabase conferido fora dos repositórios;
 2. `python manage.py migrate --plan --database=erp`;
 3. `python manage.py migrate --database=erp --fake-initial`;
-4. validar `/plataforma/` cadastrando uma academia de teste,
+4. validar `/dono/` cadastrando uma academia de teste,
    editando os dados, trocando o e-mail do responsável,
    ligando/desligando um módulo e mudando o status com motivo.
