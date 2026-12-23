@@ -1,9 +1,12 @@
 # Fase 1 — Aplicar as migrations no PostgreSQL (roteiro seguro)
 
 Roteiro para a etapa separada, com autorização própria, de aplicar
+as migrations do app `aluno` no alias `erp`. Estado atual:
 `aluno.0001` (baseline `managed=False`, sem DDL), `aluno.0002` (5
-tabelas `plataforma_*`) e `aluno.0003` (colunas da área do dono) no
-alias `erp`. **Nada aqui foi aplicado ainda.**
+tabelas `plataforma_*`) e `aluno.0003` (colunas da área do dono)
+**já aplicadas** no banco de teste; `aluno.0004` (tabela
+`plataforma_vinculo_academia`, do convite de primeiro acesso)
+gerada e **não aplicada** — ver a seção da 0004 no fim.
 
 ## Por que a sequência antiga estava errada
 
@@ -167,3 +170,32 @@ aplicadas some do `runserver`. No navegador:
   seguro é restaurar o backup do Passo 1 num banco limpo e
   reapontar o `.env` — não prometa reversão fina de schema com
   dados dentro.
+
+
+## Migration 0004 — vínculo do responsável (pendente)
+
+Depois de 0001–0003 aplicadas, a pré-checagem
+`preparar_migrations_fase1` classifica o cenário como
+`pronto_0004`: tabelas base presentes e só a `0004` pendente.
+Aplicar continua sendo etapa separada, com autorização própria:
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado só
+   `aluno.0004_vinculo_academia`. Qualquer `ALTER`/`DROP` em
+   tabela existente = parar.
+3. `python manage.py sqlmigrate aluno 0004 --database=erp` —
+   esperado só `CREATE TABLE plataforma_vinculo_academia` e
+   índices.
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`).
+5. Validar: pré-checagem em `ja_aplicadas`, testes verdes, área do
+   dono sem o motivo `migration_0004_pendente` e, com SMTP
+   configurado no `.env` local, convite de academia de teste
+   chegando e aceite criando o admin vinculado.
+
+Rollback da 0004 (`migrate aluno 0003 --database=erp`) apaga a
+tabela de vínculos e os vínculos nela; com vínculos reais, o
+caminho seguro é restaurar o backup.

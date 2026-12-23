@@ -74,13 +74,21 @@ em [`docs/sql/`](docs/sql/); a baseline de migrations da Fase 1
 esta em `aluno/migrations/0001_baseline_fase1.py` (sem DDL, ver
 [`docs/fase1/migrations-baseline.md`](docs/fase1/migrations-baseline.md));
 o router e os models da plataforma (academia, configuracao, flags,
-convite, auditoria) estao na migration `0002`, gerada e nao aplicada
+convite, auditoria) estao na migration `0002`
 (ver [`docs/fase1/plataforma-router-models.md`](docs/fase1/plataforma-router-models.md));
 a area do dono da plataforma (`/dono/`, papel separado do admin da
 academia, login proprio e allowlist no ambiente) esta
-implementada sobre esses models, com a migration `0003` tambem
-gerada e nao aplicada -- sem as tabelas, a tela abre com aviso e
-nao grava nada (ver [`docs/fase1/area-do-dono.md`](docs/fase1/area-do-dono.md)).
+implementada sobre esses models, com a migration `0003`
+(ver [`docs/fase1/area-do-dono.md`](docs/fase1/area-do-dono.md)).
+O convite de primeiro acesso do responsavel (e-mail SMTP por
+ambiente, aceite em `/convite/<token>/` e vinculo admin-academia)
+esta implementado com a migration `0004` gerada e nao aplicada --
+sem ela ou sem SMTP, o envio fica pendente com o motivo, nunca
+fingido (ver
+[`docs/fase1/convite-primeiro-acesso.md`](docs/fase1/convite-primeiro-acesso.md)).
+Aplicar migrations e etapa separada, com backup e autorizacao
+propria (ver
+[`docs/fase1/aplicar-migrations.md`](docs/fase1/aplicar-migrations.md)).
 
 ## Testes
 

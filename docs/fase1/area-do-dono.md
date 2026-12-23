@@ -98,10 +98,10 @@ fecha e a lista, os KPIs e a auditoria já vêm atualizados, com a
 mensagem de sucesso visível. Erro de validação reabre somente o
 modal/aba correspondente, preservando os valores digitados.
 
-## Migration 0003 (gerada, não aplicada)
+## Migration 0003 (aplicada no banco de teste)
 
 A prévia exige campos que a migration 0002 não tinha, então
-`aluno/migrations/0003_area_do_dono.py` adiciona, sem aplicar:
+`aluno/migrations/0003_area_do_dono.py` adiciona:
 
 - `plataforma_academia.nome_responsavel` — nome do responsável
   pelo contrato, editável depois do cadastro;
@@ -118,7 +118,7 @@ O `sqlmigrate` da 0003 só adiciona colunas nessas duas tabelas.
 
 ## Sem tabelas, a tela degrada
 
-Enquanto as migrations 0002/0003 não forem aplicadas no alias
+Se as migrations 0002/0003 não estiverem aplicadas no alias
 `erp` (ou o alias não estiver configurado), `/dono/` abre — só
 depois do login do dono —
 com aviso honesto de que as tabelas ainda não foram aplicadas,
@@ -127,12 +127,13 @@ estado esperado ao puxar esta branch antes da etapa de migrate.
 
 ## Limites honestos desta etapa
 
-- **E-mail do convite ainda não sai.** O convite é criado (hash,
-  prazo de 7 dias, uso único) e a tela mostra o envio como
-  pendente. O envio entra junto com a tela de aceite do convite
-  (responsável cria a senha e assume a administração da própria
-  academia), para nenhum link apontar para uma página que ainda
-  não existe. Nenhum e-mail real é enviado em teste.
+- **Convite e primeiro acesso implementados** (ver
+  `convite-primeiro-acesso.md`): emissão no cadastro/troca de
+  responsável/reenvio, envio SMTP por ambiente e tela de aceite
+  `/convite/<token>/` que cria a conta admin vinculada à academia.
+  Enquanto a migration `0004` (vínculo) não for aplicada ou o SMTP
+  não estiver configurado, o envio fica pendente com o motivo na
+  tela — nunca fingido. Nenhum e-mail real é enviado em teste.
 - **2FA da conta do dono** ainda não existe; entra antes da
   primeira venda, junto com o endurecimento do login.
 - **Assinatura do sistema** é próxima fase: plano SaaS fica
