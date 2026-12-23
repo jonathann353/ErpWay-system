@@ -109,3 +109,13 @@ separado e com autorização, é aplicar `0005` → `0006` →
 `0007` → `0008` com backup conferido e plano, fazer o
 backfill do isolamento, ativar o 2FA do dono e testar a
 importação com planilha de teste.
+
+## 10. Fase 2 — views por domínio (sem mudar comportamento)
+
+A Fase 2 só reorganiza o código em `aluno/dominios/`
+(core, contas, academia, treinos, pagamentos, plataforma).
+Nada muda na tela: mesmas rotas, textos e fluxos dos itens
+acima. Na validação, basta confirmar que as três telas, o
+login do dono e o Pix de teste se comportam como antes;
+qualquer diferença é regressão e deve ser reportada com a
+tela e a linha exata do erro.
