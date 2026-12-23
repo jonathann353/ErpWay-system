@@ -1,0 +1,767 @@
+"""Area do dono da plataforma (Fase 1).
+
+Tela exclusiva de quem e dono do sistema: cadastra e edita
+academias, ativa modulos, gerencia convite do responsável pelo
+contrato, muda status e ve a auditoria -- tudo daqui, sem entrar
+na conta de nenhuma academia (sem impersonacao).
+
+Acesso: sessao de admin (o login so marca ``papel=admin`` para
+superusuario) conferida contra ``auth_user.is_superuser`` ativo.
+Aluno, instrutor e admin de academia (sem superusuario) recebem
+403; anonimo cai no login pelo middleware.
+
+As tabelas da plataforma nascem nas migrations 0002/0003, ainda
+nao aplicadas no banco real. Sem alias ``erp`` ou sem as tabelas,
+a tela abre com aviso honesto e nenhuma acao grava -- sem 500 e
+sem dado de demonstracao. Envio do e-mail de convite e 2FA sao
+etapas seguintes: o convite e criado (so o hash do token fica no
+banco) e a tela diz que o envio esta pendente.
+"""
+
+import csv
+import ipaddress
+import logging
+import math
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.db import DatabaseError, IntegrityError, connections, transaction
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
+
+from .forms_plataforma import (
+    MODULOS_PAGAMENTO,
+    PLANOS_SAAS,
+    AcademiaForm,
+    ConfiguracaoForm,
+    configuracao_inicial,
+    modulos_pagamento_efetivos,
+)
+from .models_plataforma import (
+    Academia,
+    AuditoriaPlataforma,
+    ConfiguracaoAcademia,
+    ConviteAcademia,
+    ModuloAcademia,
+)
+
+logger = logging.getLogger(__name__)
+
+TRIAL_DIAS = 14
+CONVITE_DIAS = 7
+TABELAS_PLATAFORMA = {
+    "plataforma_academia",
+    "plataforma_configuracao_academia",
+    "plataforma_modulo_academia",
+    "plataforma_convite_academia",
+    "plataforma_auditoria",
+}
+STATUS_ROTULOS = dict(Academia.Status.choices)
+CATEGORIAS_AUDITORIA = {
+    "cadastro": ("academia_criada",),
+    "edicao": ("academia_editada", "responsavel_trocado"),
+    "convite": ("convite_criado", "convite_reemitido",
+                "convite_cancelado"),
+    "modulo": ("modulo_ativado", "modulo_desativado"),
+    "configuracao": ("configuracao_atualizada",),
+    "status": ("status_alterado",),
+    "implantacao": ("implantacao_atualizada",),
+    "exportacao": ("exportacao_csv",),
+}
+ACOES_ROTULOS = {
+    "academia_criada": "cadastrou a academia",
+    "academia_editada": "editou os dados da academia",
+    "responsavel_trocado": "trocou o responsável e gerou novo convite",
+    "convite_criado": "criou o convite do responsável",
+    "convite_reemitido": "reemitiu o convite do responsável",
+    "convite_cancelado": "cancelou o convite do responsável",
+    "configuracao_atualizada": "atualizou a configuração",
+    "modulo_ativado": "ativou um módulo",
+    "modulo_desativado": "desativou um módulo",
+    "status_alterado": "alterou o status",
+    "implantacao_atualizada": "atualizou a implantação",
+    "exportacao_csv": "exportou a lista de academias em CSV",
+}
+
+
+def _alias():
+    return "erp" if "erp" in settings.DATABASES else "default"
+
+
+def _plataforma_disponivel():
+    """True somente com as 5 tabelas da plataforma no alias certo."""
+    try:
+        with connections[_alias()].cursor() as cursor:
+            tabelas = set(connections[_alias()].introspection
+                          .table_names(cursor))
+    except DatabaseError:
+        return False
+    return TABELAS_PLATAFORMA.issubset(tabelas)
+
+
+def _usuario_dono(request):
+    """Usuario da sessao se for superusuario ativo, senao None.
+
+    Sem conseguir conferir no banco (alias nao configurado ou
+    auth_user inacessivel), vale a sessao: o login so marca
+    ``papel=admin`` para superusuario. Com o banco acessivel, a
+    conferencia e obrigatoria -- admin de academia nao entra.
+    """
+    if request.session.get("papel") != "admin":
+        return None
+    user_id = request.session.get("user_id")
+    if not user_id:
+        return None
+    try:
+        usuario = (get_user_model().objects.using(_alias())
+                   .filter(pk=user_id).first())
+    except (DatabaseError, ValueError, TypeError):
+        return _usuario_da_sessao(request)
+    if usuario is None:
+        # Banco acessivel e conta inexistente: sessao velha.
+        if "erp" in settings.DATABASES:
+            return None
+        return _usuario_da_sessao(request)
+    if usuario.is_superuser and usuario.is_active:
+        return usuario
+    return None
+
+
+class _UsuarioSessao:
+    """Identidade minima para auditoria quando o banco nao responde."""
+
+    def __init__(self, request):
+        self.pk = None
+        self.id = None
+        self.username = request.session.get("username") or "dono"
+
+
+def _usuario_da_sessao(request):
+    return _UsuarioSessao(request)
+
+
+def _ator_fk(usuario):
+    return usuario if getattr(usuario, "pk", None) else None
+
+
+def _ip(request):
+    bruto = request.META.get("REMOTE_ADDR") or ""
+    try:
+        return str(ipaddress.ip_address(bruto))
+    except ValueError:
+        return None
+
+
+def _auditar(request, usuario, acao, academia=None, detalhes=None):
+    AuditoriaPlataforma.registrar(
+        acao, academia=academia, ator=_ator_fk(usuario),
+        entidade="academia" if academia else "",
+        entidade_id=academia.pk if academia else "",
+        detalhes=detalhes or {}, ip=_ip(request),
+        ator_rotulo=usuario.username)
+
+
+def _gate(request):
+    """(usuario, resposta_de_recusa) -- um dos dois vem preenchido."""
+    usuario = _usuario_dono(request)
+    if usuario is None:
+        return None, render(request, "403.html", status=403)
+    return usuario, None
+
+
+def _indisponivel(request):
+    messages.error(
+        request,
+        "As tabelas da plataforma ainda não foram aplicadas no banco. "
+        "Nada foi gravado.")
+    return redirect("plataforma_dono")
+
+
+def _voltar(academia=None, aba=None):
+    destino = reverse("plataforma_dono")
+    parametros = []
+    if academia is not None:
+        parametros.append(f"abrir={academia.pk}")
+    if aba:
+        parametros.append(f"aba={aba}")
+    if parametros:
+        destino = f"{destino}?{'&'.join(parametros)}"
+    return redirect(destino)
+
+
+def _erros_do_formulario(form):
+    return "; ".join(
+        f"{campo}: {', '.join(erros)}"
+        for campo, erros in form.errors.items())
+
+
+def _convite_atual(academia):
+    convites = list(academia.convites.all())
+    return convites[0] if convites else None
+
+
+def _convite_estado(convite, agora):
+    if convite is None:
+        return "sem_convite", "Sem convite"
+    if convite.status == ConviteAcademia.Status.PENDENTE:
+        if convite.expira_em <= agora:
+            return "expirado", "Expirado"
+        return "pendente", "Pendente"
+    if convite.status == ConviteAcademia.Status.ACEITO:
+        return "aceito", "Aceito"
+    if convite.status == ConviteAcademia.Status.REVOGADO:
+        return "cancelado", "Cancelado"
+    return "expirado", "Expirado"
+
+
+def _checklist(academia, modulos, convite, agora):
+    estado, _ = _convite_estado(convite, agora)
+    aceitou = any(c.status == ConviteAcademia.Status.ACEITO
+                  for c in academia.convites.all())
+    enviado = bool(convite and (convite.enviado_em or aceitou))
+    itens = [
+        {"chave": "dados", "rotulo": "Dados conferidos",
+         "dica": "Nome, slug, documento e responsável revisados.",
+         "feito": academia.implantacao_dados_conferidos,
+         "manual": True},
+        {"chave": "modulos", "rotulo": "Modulos definidos",
+         "dica": "Ao menos um método de pagamento ativo.",
+         "feito": any(m["ativo"] for m in modulos),
+         "manual": False, "aba": "modulos"},
+        {"chave": "convite_enviado", "rotulo": "Convite enviado",
+         "dica": ("E-mail com o link de primeiro acesso."
+                  if enviado else
+                  "Convite criado; envio por e-mail pendente de "
+                  "configuração."),
+         "feito": enviado, "manual": False, "aba": "convite"},
+        {"chave": "responsavel_aceitou",
+         "rotulo": "Responsavel aceitou e assumiu",
+         "dica": "O responsável entra e administra a própria academia.",
+         "feito": aceitou, "manual": False, "aba": "convite"},
+        {"chave": "config", "rotulo": "Configuracao revisada",
+         "dica": "Vencimento, assinaturas, cobrança e cadastro.",
+         "feito": academia.implantacao_config_revisada,
+         "manual": True},
+    ]
+    feitos = sum(1 for item in itens if item["feito"])
+    return itens, feitos
+
+
+def _resumo_academia(academia, agora):
+    modulos = modulos_pagamento_efetivos(academia)
+    convite = _convite_atual(academia)
+    estado_convite, rotulo_convite = _convite_estado(convite, agora)
+    checklist, feitos = _checklist(academia, modulos, convite, agora)
+    dias_trial = None
+    if academia.status == Academia.Status.TRIAL \
+            and academia.trial_termina_em:
+        dias_trial = max(0, math.ceil(
+            (academia.trial_termina_em - agora).total_seconds() / 86400))
+    return {
+        "academia": academia,
+        "config": configuracao_inicial(academia),
+        "modulos": modulos,
+        "modulos_ativos": [m["rotulo"] for m in modulos if m["ativo"]],
+        "convite": convite,
+        "convite_estado": estado_convite,
+        "convite_rotulo": rotulo_convite,
+        "checklist": checklist,
+        "implantacao_feitos": feitos,
+        "implantacao_pct": feitos * 20,
+        "dias_trial": dias_trial,
+        "status_rotulo": STATUS_ROTULOS.get(academia.status,
+                                            academia.status),
+    }
+
+
+def _academias_filtradas(request, fonte):
+    busca = (fonte.get("q") or "").strip().lower()
+    status = fonte.get("status") or ""
+    plano = fonte.get("plano") or ""
+    modulo = fonte.get("modulo") or ""
+    if status not in STATUS_ROTULOS:
+        status = ""
+    if plano not in PLANOS_SAAS:
+        plano = ""
+    if modulo not in {nome for nome, *_ in MODULOS_PAGAMENTO}:
+        modulo = ""
+    academias = list(
+        Academia.objects.prefetch_related(
+            "configuracao", "modulos", "convites").order_by("nome"))
+    agora = timezone.now()
+    resumos = [_resumo_academia(academia, agora)
+               for academia in academias]
+    filtrados = []
+    for resumo in resumos:
+        academia = resumo["academia"]
+        if status and academia.status != status:
+            continue
+        if plano and academia.plano_saas != plano:
+            continue
+        if modulo and not any(
+                m["nome"] == modulo and m["ativo"]
+                for m in resumo["modulos"]):
+            continue
+        if busca:
+            texto = " ".join([
+                academia.nome, academia.nome_responsavel, academia.slug,
+                academia.email_responsavel, academia.documento,
+            ]).lower()
+            if busca not in texto:
+                continue
+        filtrados.append(resumo)
+    filtros = {"q": fonte.get("q") or "", "status": status,
+               "plano": plano, "modulo": modulo}
+    return resumos, filtrados, filtros
+
+
+@never_cache
+def dono_dashboard(request):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    disponivel = _plataforma_disponivel()
+    contexto = {
+        "usuario_nome": usuario.username,
+        "disponivel": disponivel,
+        "planos": PLANOS_SAAS,
+        "modulos_opcoes": MODULOS_PAGAMENTO,
+        "status_opcoes": Academia.Status.choices,
+        "abrir": request.GET.get("abrir") or "",
+        "aba": request.GET.get("aba") or "dados",
+        "novo": request.GET.get("novo") == "1",
+    }
+    if not disponivel:
+        contexto.update({
+            "kpis": {"trial": 0, "ativas": 0, "suspensas": 0,
+                     "canceladas": 0, "convites": 0},
+            "alertas": [], "resumos": [], "filtrados": [],
+            "visiveis": [], "convites_pendentes": [], "auditoria": [],
+            "filtros": {"q": "", "status": "", "plano": "",
+                        "modulo": ""},
+            "aud_filtros": {"academia": "", "categoria": ""},
+            "categorias_auditoria": CATEGORIAS_AUDITORIA,
+        })
+        return render(request, "plataforma/dono.html", contexto)
+
+    agora = timezone.now()
+    resumos, filtrados, filtros = _academias_filtradas(request, request.GET)
+    academias = [r["academia"] for r in resumos]
+    convites_validos = [
+        r for r in resumos if r["convite_estado"] == "pendente"]
+    trial_vencendo = [
+        r for r in resumos
+        if r["dias_trial"] is not None and r["dias_trial"] <= 3]
+    convite_expirando = [
+        r for r in convites_validos
+        if r["convite"].expira_em <= agora + timedelta(days=2)]
+    alertas = []
+    for resumo in convite_expirando:
+        dias = max(0, math.ceil(
+            (resumo["convite"].expira_em - agora).total_seconds() / 86400))
+        alertas.append({
+            "tipo": "convite", "resumo": resumo,
+            "titulo": f"Convite expirando: {resumo['academia'].nome}",
+            "meta": (f"Convite de {resumo['academia'].nome_responsavel} "
+                     f"({resumo['academia'].email_responsavel}) expira "
+                     f"em {dias} dia(s). Reemita para renovar o prazo."),
+            "aba": "convite"})
+    for resumo in trial_vencendo:
+        alertas.append({
+            "tipo": "trial", "resumo": resumo,
+            "titulo": f"Trial vencendo: {resumo['academia'].nome}",
+            "meta": (f"Faltam {resumo['dias_trial']} dia(s) de trial "
+                     f"no plano {resumo['academia'].plano_saas or '-'}. "
+                     "Converta para ativa ou combine a prorrogacao."),
+            "aba": "status"})
+    for resumo in resumos:
+        if resumo["academia"].status == Academia.Status.SUSPENSA:
+            alertas.append({
+                "tipo": "suspensa", "resumo": resumo,
+                "titulo": f"Academia suspensa: {resumo['academia'].nome}",
+                "meta": "Acesso pausado. Reative quando estiver resolvido.",
+                "aba": "status"})
+
+    aud_academia = request.GET.get("aud_academia") or ""
+    aud_categoria = request.GET.get("aud_categoria") or ""
+    if aud_categoria not in CATEGORIAS_AUDITORIA:
+        aud_categoria = ""
+    auditoria = AuditoriaPlataforma.objects.select_related("academia")
+    if aud_academia.isdigit():
+        auditoria = auditoria.filter(academia_id=int(aud_academia))
+    else:
+        aud_academia = ""
+    if aud_categoria:
+        auditoria = auditoria.filter(
+            acao__in=CATEGORIAS_AUDITORIA[aud_categoria])
+    registros = []
+    for registro in auditoria[:8]:
+        detalhes = registro.detalhes or {}
+        texto = ACOES_ROTULOS.get(registro.acao, registro.acao)
+        if registro.acao == "status_alterado" and detalhes.get("para"):
+            texto = (f"alterou o status para "
+                     f"{STATUS_ROTULOS.get(detalhes['para'], detalhes['para'])}")
+            if detalhes.get("motivo"):
+                texto += f" (motivo: {detalhes['motivo']})"
+        if registro.acao in ("modulo_ativado", "modulo_desativado") \
+                and detalhes.get("modulo"):
+            rotulo = dict((nome, rotulo) for nome, rotulo, *_ in
+                          MODULOS_PAGAMENTO).get(detalhes["modulo"],
+                                                 detalhes["modulo"])
+            verbo = "ativou" if registro.acao == "modulo_ativado" \
+                else "desativou"
+            texto = f"{verbo} o módulo {rotulo}"
+        registros.append({"registro": registro, "texto": texto})
+
+    contexto.update({
+        "kpis": {
+            "trial": sum(1 for a in academias
+                         if a.status == Academia.Status.TRIAL),
+            "ativas": sum(1 for a in academias
+                          if a.status == Academia.Status.ATIVA),
+            "suspensas": sum(1 for a in academias
+                             if a.status == Academia.Status.SUSPENSA),
+            "canceladas": sum(1 for a in academias
+                              if a.status == Academia.Status.CANCELADA),
+            "convites": len(convites_validos),
+            "trial_vencendo": len(trial_vencendo),
+            "convite_expirando": len(convite_expirando),
+        },
+        "alertas": alertas,
+        "resumos": resumos,
+        "filtrados": filtrados,
+        "visiveis": filtrados[:3],
+        "convites_pendentes": convites_validos,
+        "auditoria": registros,
+        "filtros": filtros,
+        "aud_filtros": {"academia": aud_academia,
+                        "categoria": aud_categoria},
+        "categorias_auditoria": CATEGORIAS_AUDITORIA,
+    })
+    return render(request, "plataforma/dono.html", contexto)
+
+
+def _emitir_convite(request, usuario, academia, acao="convite_criado"):
+    """Revoga o pendente e emite outro; o token cru e descartado.
+
+    O envio por e-mail entra em etapa seguinte, com o aceite do
+    convite. Ate la nenhum token sai do servidor: so o hash fica
+    gravado e a tela mostra o envio como pendente.
+    """
+    pendentes = ConviteAcademia.objects.filter(
+        academia=academia, status=ConviteAcademia.Status.PENDENTE)
+    for pendente in pendentes:
+        pendente.revogar()
+    convite, _token = ConviteAcademia.emitir(
+        academia, academia.email_responsavel, papel="admin",
+        dias_validade=CONVITE_DIAS, criado_por=_ator_fk(usuario))
+    _auditar(request, usuario, acao, academia,
+             {"email": academia.email_responsavel,
+              "envio": "pendente"})
+    return convite
+
+
+@require_POST
+def academia_criar(request):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    form = AcademiaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _erros_do_formulario(form))
+        return redirect(f"{reverse('plataforma_dono')}?novo=1")
+    dados = form.cleaned_data
+    try:
+        with transaction.atomic(using=_alias()):
+            academia = Academia.objects.create(
+                nome=dados["nome"], slug=dados["slug"],
+                documento=dados["documento"],
+                nome_responsavel=dados["nome_responsavel"],
+                email_responsavel=dados["email_responsavel"],
+                telefone=dados["telefone"],
+                plano_saas=dados["plano_saas"],
+                status=Academia.Status.TRIAL,
+                trial_termina_em=timezone.now()
+                + timedelta(days=TRIAL_DIAS),
+                criada_por=_ator_fk(usuario))
+            ConfiguracaoAcademia.objects.create(
+                academia=academia, matricula_cobrada=True,
+                bloqueio_acesso_dias=15)
+            _auditar(request, usuario, "academia_criada", academia,
+                     {"plano_saas": academia.plano_saas})
+            _emitir_convite(request, usuario, academia)
+    except IntegrityError:
+        messages.error(
+            request, "Já existe uma academia com esse slug. Ajuste o slug.")
+        return redirect(f"{reverse('plataforma_dono')}?novo=1")
+    messages.success(
+        request,
+        f"Academia {academia.nome} cadastrada em trial de {TRIAL_DIAS} "
+        "dias. Convite criado; envio por e-mail pendente de "
+        "configuração. Confira e edite os dados abaixo.")
+    return _voltar(academia, "dados")
+
+
+@require_POST
+def academia_editar(request, academia_id):
+    """Salva dados e configuracao da academia (abas Dados/Config)."""
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    form = AcademiaForm(request.POST, academia=academia)
+    config_form = ConfiguracaoForm(request.POST)
+    if not form.is_valid() or not config_form.is_valid():
+        erros = "; ".join(filter(None, [
+            _erros_do_formulario(form) if form.errors else "",
+            _erros_do_formulario(config_form) if config_form.errors else "",
+        ]))
+        messages.error(request, erros)
+        return _voltar(academia, "dados")
+    dados = form.cleaned_data
+    config_dados = config_form.cleaned_data
+    campos = ["nome", "slug", "documento", "nome_responsavel",
+              "email_responsavel", "telefone", "plano_saas"]
+    alterados = [campo for campo in campos
+                 if getattr(academia, campo) != dados[campo]]
+    config_atual = configuracao_inicial(academia)
+    config_alterada = any(
+        config_atual.get(campo) != valor
+        for campo, valor in config_dados.items())
+    trocou_responsavel = (
+        academia.nome_responsavel != dados["nome_responsavel"]
+        or academia.email_responsavel != dados["email_responsavel"])
+    try:
+        with transaction.atomic(using=_alias()):
+            for campo in campos:
+                setattr(academia, campo, dados[campo])
+            if config_alterada:
+                academia.implantacao_config_revisada = True
+            academia.save()
+            if config_alterada:
+                ConfiguracaoAcademia.objects.update_or_create(
+                    academia=academia, defaults=config_dados)
+                _auditar(request, usuario, "configuracao_atualizada",
+                         academia, {"campos": sorted(config_dados)})
+            if alterados:
+                _auditar(request, usuario, "academia_editada", academia,
+                         {"campos": alterados})
+            if trocou_responsavel:
+                _emitir_convite(request, usuario, academia,
+                                acao="convite_reemitido")
+                _auditar(request, usuario, "responsavel_trocado",
+                         academia,
+                         {"email": academia.email_responsavel})
+    except IntegrityError:
+        messages.error(
+            request, "Já existe uma academia com esse slug. Ajuste o slug.")
+        return _voltar(academia, "dados")
+    if not alterados and not config_alterada:
+        messages.info(request, "Nenhuma alteração para salvar.")
+    elif trocou_responsavel:
+        messages.success(
+            request,
+            "Alterações salvas e refletidas na lista e nos indicadores. "
+            "O convite anterior foi invalidado e um novo convite foi "
+            "criado para o responsavel (envio por e-mail pendente).")
+    else:
+        messages.success(
+            request,
+            "Alterações salvas e refletidas na lista, nos indicadores "
+            "e na auditoria.")
+    return _voltar(academia, "dados")
+
+
+@require_POST
+def academia_modulo(request, academia_id, modulo):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    if modulo not in {nome for nome, *_ in MODULOS_PAGAMENTO}:
+        return render(request, "403.html", status=403)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    ativo = request.POST.get("ativo")
+    if ativo not in ("0", "1"):
+        messages.error(request, "Estado do módulo inválido.")
+        return _voltar(academia, "modulos")
+    ativo = ativo == "1"
+    with transaction.atomic(using=_alias()):
+        registro, _criado = ModuloAcademia.objects.update_or_create(
+            academia=academia, modulo=modulo,
+            defaults={"ativo": ativo,
+                      "atualizado_por": _ator_fk(usuario)})
+        _auditar(request, usuario,
+                 "modulo_ativado" if ativo else "modulo_desativado",
+                 academia, {"modulo": modulo})
+    rotulo = dict((nome, rotulo) for nome, rotulo, *_ in
+                  MODULOS_PAGAMENTO)[modulo]
+    messages.success(
+        request,
+        f"Módulo {rotulo} {'ativado' if ativo else 'desativado'} "
+        f"para {academia.nome}. Vale so para esta academia.")
+    return _voltar(academia, "modulos")
+
+
+@require_POST
+def academia_status(request, academia_id):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    acao = request.POST.get("acao") or ""
+    motivo = (request.POST.get("motivo") or "").strip()[:500]
+    atual = academia.status
+    destino = None
+    if acao == "ativar" and atual == Academia.Status.TRIAL:
+        destino = Academia.Status.ATIVA
+    elif acao == "suspender" and atual in (
+            Academia.Status.TRIAL, Academia.Status.ATIVA):
+        destino = Academia.Status.SUSPENSA
+    elif acao == "cancelar" and atual != Academia.Status.CANCELADA:
+        destino = Academia.Status.CANCELADA
+    elif acao == "reativar" and atual == Academia.Status.SUSPENSA:
+        destino = academia.status_anterior \
+            if academia.status_anterior in (
+                Academia.Status.TRIAL, Academia.Status.ATIVA) \
+            else Academia.Status.ATIVA
+    elif acao == "reativar" and atual == Academia.Status.CANCELADA:
+        destino = Academia.Status.TRIAL
+    if destino is None:
+        messages.error(
+            request,
+            f"Transição inválida: não dá para {acao or 'alterar'} uma "
+            f"academia {STATUS_ROTULOS.get(atual, atual).lower()}.")
+        return _voltar(academia, "status")
+    if acao in ("suspender", "cancelar") and not motivo:
+        messages.error(
+            request, "Informe o motivo: ele fica registrado na auditoria.")
+        return _voltar(academia, "status")
+    with transaction.atomic(using=_alias()):
+        if acao in ("suspender", "cancelar"):
+            academia.status_anterior = atual
+        if acao == "reativar" and atual == Academia.Status.CANCELADA:
+            academia.trial_termina_em = timezone.now() \
+                + timedelta(days=TRIAL_DIAS)
+            academia.status_anterior = ""
+        academia.status = destino
+        academia.save(update_fields=[
+            "status", "status_anterior", "trial_termina_em",
+            "atualizado_em"])
+        _auditar(request, usuario, "status_alterado", academia,
+                 {"de": atual, "para": destino, "motivo": motivo})
+    messages.success(
+        request,
+        f"{academia.nome} agora está "
+        f"{STATUS_ROTULOS[destino].lower()}. Nada foi apagado.")
+    return _voltar(academia, "status")
+
+
+@require_POST
+def academia_convite(request, academia_id, acao):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    atual = _convite_atual(academia)
+    estado, _rotulo = _convite_estado(atual, timezone.now())
+    if acao == "reenviar":
+        if estado == "aceito":
+            messages.error(
+                request,
+                "O responsável já aceitou o convite. Para trocar o "
+                "responsavel, edite os dados da academia.")
+            return _voltar(academia, "convite")
+        with transaction.atomic(using=_alias()):
+            _emitir_convite(request, usuario, academia,
+                            acao="convite_reemitido")
+        messages.success(
+            request,
+            f"Novo convite criado para {academia.email_responsavel}, "
+            f"válido por {CONVITE_DIAS} dias. O anterior deixou de "
+            "valer. Envio por e-mail pendente de configuração.")
+    elif acao == "cancelar":
+        if estado not in ("pendente", "expirado") or atual is None \
+                or atual.status != ConviteAcademia.Status.PENDENTE:
+            messages.error(
+                request, "Não há convite pendente para cancelar.")
+            return _voltar(academia, "convite")
+        with transaction.atomic(using=_alias()):
+            atual.revogar()
+            _auditar(request, usuario, "convite_cancelado", academia,
+                     {"email": atual.email})
+        messages.success(
+            request,
+            "Convite cancelado: o link anterior deixa de funcionar.")
+    else:
+        return render(request, "403.html", status=403)
+    return _voltar(academia, "convite")
+
+
+@require_POST
+def academia_implantacao(request, academia_id, item):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    campos = {"dados": "implantacao_dados_conferidos",
+              "config": "implantacao_config_revisada"}
+    if item not in campos:
+        return render(request, "403.html", status=403)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    campo = campos[item]
+    with transaction.atomic(using=_alias()):
+        setattr(academia, campo, not getattr(academia, campo))
+        academia.save(update_fields=[campo, "atualizado_em"])
+        _auditar(request, usuario, "implantacao_atualizada", academia,
+                 {"item": item, "feito": getattr(academia, campo)})
+    return _voltar(academia, "implantacao")
+
+
+@require_POST
+def academias_csv(request):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    _resumos, filtrados, filtros = _academias_filtradas(
+        request, request.POST)
+    resposta = HttpResponse(content_type="text/csv; charset=utf-8")
+    resposta["Content-Disposition"] = \
+        'attachment; filename="erp-way-academias.csv"'
+    resposta.write("\ufeff")
+    escritor = csv.writer(resposta, delimiter=";")
+    escritor.writerow([
+        "Academia", "Slug", "Documento", "Responsavel", "Email",
+        "Telefone", "Plano SaaS", "Status", "Convite", "Implantacao",
+        "Modulos ativos"])
+    for resumo in filtrados:
+        academia = resumo["academia"]
+        escritor.writerow([
+            academia.nome, academia.slug, academia.documento,
+            academia.nome_responsavel, academia.email_responsavel,
+            academia.telefone, academia.plano_saas,
+            resumo["status_rotulo"], resumo["convite_rotulo"],
+            f"{resumo['implantacao_feitos']}/5",
+            ", ".join(resumo["modulos_ativos"])])
+    with transaction.atomic(using=_alias()):
+        _auditar(request, usuario, "exportacao_csv", None,
+                 {"filtros": filtros, "linhas": len(filtrados)})
+    return resposta

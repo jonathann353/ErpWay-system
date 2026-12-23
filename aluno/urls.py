@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, views_dono
 
 urlpatterns = [
     # path('politica-privacidade/', views.Politica_Privacidade, name="politica_privacidade"),
@@ -41,5 +41,14 @@ urlpatterns = [
     path('instrutor/editar/<int:cod_instrutor>/', views.editar_instrutor, name='editar_instrutor'),
     path('Aluno/excluir/<int:cod_aluno>/', views.excluir_aluno, name='excluir_aluno'),
     path('instrutor/excluir/<int:cod_instrutor>/', views.excluir_instrutor, name='excluir_instrutor'),
+    # Area do dono da plataforma (so superusuario; sem impersonacao)
+    path('plataforma/', views_dono.dono_dashboard, name='plataforma_dono'),
+    path('plataforma/academias/criar/', views_dono.academia_criar, name='plataforma_academia_criar'),
+    path('plataforma/academias.csv', views_dono.academias_csv, name='plataforma_academias_csv'),
+    path('plataforma/academias/<int:academia_id>/editar/', views_dono.academia_editar, name='plataforma_academia_editar'),
+    path('plataforma/academias/<int:academia_id>/modulos/<str:modulo>/', views_dono.academia_modulo, name='plataforma_academia_modulo'),
+    path('plataforma/academias/<int:academia_id>/status/', views_dono.academia_status, name='plataforma_academia_status'),
+    path('plataforma/academias/<int:academia_id>/convite/<str:acao>/', views_dono.academia_convite, name='plataforma_academia_convite'),
+    path('plataforma/academias/<int:academia_id>/implantacao/<str:item>/', views_dono.academia_implantacao, name='plataforma_academia_implantacao'),
 
 ]

@@ -1,0 +1,626 @@
+{% load static %}<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Área do dono | ERP Way Systems</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/dono.css' %}?v=20261222">
+</head>
+<body data-abrir="{{ abrir }}" data-aba="{{ aba }}" data-novo="{% if novo %}1{% else %}0{% endif %}">
+<div class="shell">
+  <aside class="side" aria-label="Menu lateral">
+    <div class="brand"><span class="brand-mark">W</span>
+      <span><b>ERP <em>Way</em></b><small>Plataforma</small></span></div>
+    <p class="side-label">Área do dono</p>
+    <nav class="side-nav">
+      <a class="side-item ativo" data-nav="inicio" href="#inicio">Visão geral</a>
+      <a class="side-item" data-nav="alertas" href="#alertas">Alertas
+        <span class="side-count">{{ alertas|length }}</span></a>
+      <a class="side-item" data-nav="academias" href="#academias">Academias
+        <span class="side-count">{{ resumos|length }}</span></a>
+      <a class="side-item" data-nav="convites" href="#convites">Convites
+        <span class="side-count">{{ convites_pendentes|length }}</span></a>
+      <a class="side-item" data-nav="auditoria" href="#auditoria">Auditoria</a>
+      <a class="side-item" href="#assinatura">Assinatura do sistema</a>
+    </nav>
+    <div class="side-user">
+      <div class="quem"><span class="avatar">{{ usuario_nome|first|upper }}</span>
+        <span><b>{{ usuario_nome }}</b><span>Dono da plataforma</span></span></div>
+      <p>Acesso exclusivo do dono. Cada academia é gerenciada daqui, sem entrar na conta dela.</p>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+        <button class="btn-sair" type="submit">Sair</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="inicio">
+    <header class="topo">
+      <div>
+        <h1>Área do dono</h1>
+        <p>Cadastre e edite academias, acompanhe a implantação de cada uma, ative módulos e gerencie convites, status e auditoria da plataforma.</p>
+      </div>
+      <div class="topo-acoes">
+        <button class="btn btn-primario" type="button" data-abrir-modal="modal-cadastrar"
+          {% if not disponivel %}disabled{% endif %}>+ Cadastrar academia</button>
+      </div>
+    </header>
+
+    {% if not disponivel %}
+    <div class="aviso" role="alert">
+      <b>As tabelas da plataforma ainda não foram aplicadas no banco.</b>
+      A área do dono já está pronta no código, mas cadastro, edição, módulos,
+      convites e auditoria só gravam depois da etapa de migrations
+      (backup conferido, plano e aplicação no alias do ERP).
+      Nenhum dado de demonstração é mostrado aqui.
+    </div>
+    {% endif %}
+
+    <section class="kpis" aria-label="Indicadores da plataforma">
+      <article class="kpi">
+        <p class="rotulo">Em trial <span class="icone tom-amarelo">◷</span></p>
+        <p class="valor">{{ kpis.trial }}</p>
+        <p class="nota">{{ kpis.trial_vencendo }} trial(s) vencendo em até 3 dias</p>
+      </article>
+      <article class="kpi">
+        <p class="rotulo">Ativas <span class="icone tom-verde">✓</span></p>
+        <p class="valor">{{ kpis.ativas }}</p>
+        <p class="nota">Academias operando na plataforma</p>
+      </article>
+      <article class="kpi">
+        <p class="rotulo">Suspensas/canceladas <span class="icone tom-vermelho">❚❚</span></p>
+        <p class="valor">{{ kpis.suspensas|add:kpis.canceladas }}</p>
+        <p class="nota">{{ kpis.suspensas }} suspensa(s) · {{ kpis.canceladas }} cancelada(s)</p>
+      </article>
+      <article class="kpi">
+        <p class="rotulo">Convites pendentes <span class="icone tom-azul">✉</span></p>
+        <p class="valor">{{ kpis.convites }}</p>
+        <p class="nota">{{ kpis.convite_expirando }} expirando em até 2 dias</p>
+      </article>
+    </section>
+
+    <section class="painel" id="alertas" aria-label="Alertas">
+      <h2>Precisa da sua atenção</h2>
+      <p class="sub">Convites expirando, trials vencendo e academias suspensas aparecem aqui automaticamente.</p>
+      {% for alerta in alertas %}
+      <div class="alerta">
+        <span class="icone {% if alerta.tipo == 'convite' %}tom-azul{% elif alerta.tipo == 'trial' %}tom-amarelo{% else %}tom-vermelho{% endif %}">🔔</span>
+        <span><b>{{ alerta.titulo }}</b><span class="meta">{{ alerta.meta }}</span></span>
+        <span class="acoes">
+          {% if alerta.tipo == 'convite' %}
+          <form method="post" action="{% url 'plataforma_academia_convite' alerta.resumo.academia.id 'reenviar' %}">
+            {% csrf_token %}<button class="btn btn-pequeno" type="submit">Reenviar convite</button></form>
+          {% endif %}
+          <button class="btn btn-pequeno" type="button"
+            data-abrir-modal="modal-academia-{{ alerta.resumo.academia.id }}"
+            data-aba="{{ alerta.aba }}">Abrir academia</button>
+        </span>
+      </div>
+      {% empty %}
+      <p class="vazio">Nenhum alerta no momento.</p>
+      {% endfor %}
+    </section>
+
+    <section class="painel" id="academias" aria-label="Academias">
+      <h2>Academias</h2>
+      <p class="sub">Abra uma academia para editar os dados, revisar a implantação, ajustar configuração e módulos, gerenciar o convite e mudar o status.</p>
+      <form class="ferramentas" method="get" action="{% url 'plataforma_dono' %}#academias">
+        <input class="busca" type="search" name="q" value="{{ filtros.q }}"
+          placeholder="Buscar academia ou responsável" aria-label="Buscar academia ou responsável">
+        <select name="status" aria-label="Filtrar por status">
+          <option value="">Todos os status</option>
+          {% for valor, rotulo in status_opcoes %}
+          <option value="{{ valor }}" {% if filtros.status == valor %}selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+        <select name="plano" aria-label="Filtrar por plano">
+          <option value="">Todos os planos</option>
+          {% for plano in planos %}
+          <option value="{{ plano }}" {% if filtros.plano == plano %}selected{% endif %}>{{ plano }}</option>
+          {% endfor %}
+        </select>
+        <select name="modulo" aria-label="Filtrar por módulo ativo">
+          <option value="">Qualquer módulo</option>
+          {% for nome, rotulo, tag, descricao in modulos_opcoes %}
+          <option value="{{ nome }}" {% if filtros.modulo == nome %}selected{% endif %}>Com {{ rotulo }} ativo</option>
+          {% endfor %}
+        </select>
+        <button class="btn" type="submit">Filtrar</button>
+      </form>
+      <form method="post" action="{% url 'plataforma_academias_csv' %}" style="margin-bottom:14px">
+        {% csrf_token %}
+        <input type="hidden" name="q" value="{{ filtros.q }}">
+        <input type="hidden" name="status" value="{{ filtros.status }}">
+        <input type="hidden" name="plano" value="{{ filtros.plano }}">
+        <input type="hidden" name="modulo" value="{{ filtros.modulo }}">
+        <button class="btn btn-pequeno" type="submit" {% if not disponivel %}disabled{% endif %}>Exportar CSV</button>
+      </form>
+
+      {% if filtrados %}
+      <div class="tabela-wrap"><table>
+        <thead><tr>
+          <th>Academia</th><th>Responsável pelo contrato</th><th>Plano SaaS</th>
+          <th>Status</th><th>Convite</th><th>Implantação</th><th>Ações</th>
+        </tr></thead>
+        <tbody>
+        {% for resumo in visiveis %}
+          <tr>
+            <td class="celula-principal"><span class="academia-celula">
+              <span class="marca">{{ resumo.academia.nome|first|upper }}</span>
+              <span><b>{{ resumo.academia.nome }}</b>
+              <span class="slug">{{ resumo.academia.slug }}</span></span></span></td>
+            <td data-rotulo="Responsável"><span><b>{{ resumo.academia.nome_responsavel|default:"—" }}</b>
+              <span class="celula-meta">{{ resumo.academia.email_responsavel }}</span></span></td>
+            <td data-rotulo="Plano">{{ resumo.academia.plano_saas|default:"Sem plano" }}</td>
+            <td data-rotulo="Status"><span>
+              <span class="pill pill-{{ resumo.academia.status }}">{{ resumo.status_rotulo }}</span>
+              {% if resumo.dias_trial is not None %}
+              <span class="celula-meta">{{ resumo.dias_trial }} dia(s) de trial</span>{% endif %}
+            </span></td>
+            <td data-rotulo="Convite">
+              <span class="pill pill-{{ resumo.convite_estado }}">{{ resumo.convite_rotulo }}</span></td>
+            <td data-rotulo="Implantação"><span>
+              <span class="barra {% if resumo.implantacao_feitos == 5 %}completa{% endif %}">
+                <i style="width:{{ resumo.implantacao_pct }}%"></i></span>
+              <span class="celula-meta">{{ resumo.implantacao_feitos }}/5</span></span></td>
+            <td data-rotulo="Ações"><span class="acoes-linha">
+              <button class="btn btn-fantasma btn-pequeno" type="button"
+                data-abrir-modal="modal-academia-{{ resumo.academia.id }}" data-aba="dados">Editar</button>
+              <button class="btn btn-pequeno" type="button"
+                data-abrir-modal="modal-academia-{{ resumo.academia.id }}" data-aba="dados">Abrir</button>
+            </span></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <div class="rodape-tabela">
+        <span>Mostrando {{ visiveis|length }} de {{ filtrados|length }} academia(s)</span>
+        <span>
+          <a class="btn btn-fantasma btn-pequeno" href="{% url 'plataforma_dono' %}#academias">Limpar filtros</a>
+          <button class="btn btn-pequeno" type="button" data-abrir-modal="modal-todas">Ver todas as academias</button>
+        </span>
+      </div>
+      {% else %}
+      <p class="vazio">{% if disponivel %}Nenhuma academia encontrada para essa busca e esses filtros.{% else %}As academias aparecem aqui depois que as tabelas da plataforma forem aplicadas.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <div class="grade-2">
+      <section class="painel" id="convites" aria-label="Convites pendentes">
+        <h2>Convites pendentes</h2>
+        <p class="sub">Para o responsável pelo contrato. Reenvie, cancele ou abra a academia para trocar o responsável. O envio por e-mail entra na próxima etapa; por enquanto o convite fica criado e o envio, pendente.</p>
+        {% for resumo in convites_pendentes %}
+        <div class="convite-linha">
+          <span class="icone tom-azul">✉</span>
+          <span><b>{{ resumo.academia.nome }}</b>
+            <span class="meta">{{ resumo.academia.nome_responsavel }} · {{ resumo.academia.email_responsavel }}<br>
+            criado em {{ resumo.convite.criado_em|date:"d/m/Y" }} · expira em {{ resumo.convite.expira_em|date:"d/m/Y" }}
+            {% if not resumo.convite.enviado_em %}· envio pendente{% endif %}</span></span>
+          <span class="acoes">
+            <form method="post" action="{% url 'plataforma_academia_convite' resumo.academia.id 'reenviar' %}">
+              {% csrf_token %}<button class="btn btn-pequeno" type="submit">Reenviar</button></form>
+            <button class="btn btn-fantasma btn-pequeno" type="button"
+              data-confirmar="Cancelar convite de {{ resumo.academia.nome }}?"
+              data-confirmar-texto="O link do convite atual deixa de funcionar. Você pode gerar um novo depois."
+              data-confirmar-botao="Cancelar convite" data-confirmar-perigo="1"
+              data-confirmar-motivo="nenhum" data-confirmar-valor=""
+              data-confirmar-url="{% url 'plataforma_academia_convite' resumo.academia.id 'cancelar' %}">Cancelar</button>
+          </span>
+        </div>
+        {% empty %}
+        <p class="vazio">Nenhum convite pendente.</p>
+        {% endfor %}
+      </section>
+
+      <section class="painel" id="auditoria" aria-label="Auditoria">
+        <h2>Auditoria</h2>
+        <p class="sub">Quem fez o quê na plataforma, e quando. Filtre por academia ou tipo de ação.</p>
+        <form class="filtros-auditoria" method="get" action="{% url 'plataforma_dono' %}#auditoria">
+          <select name="aud_academia" aria-label="Filtrar auditoria por academia">
+            <option value="">Todas as academias</option>
+            {% for resumo in resumos %}
+            <option value="{{ resumo.academia.id }}"
+              {% if aud_filtros.academia == resumo.academia.id|stringformat:"s" %}selected{% endif %}>
+              {{ resumo.academia.nome }}</option>
+            {% endfor %}
+          </select>
+          <select name="aud_categoria" aria-label="Filtrar auditoria por ação">
+            <option value="">Todas as ações</option>
+            {% for categoria in categorias_auditoria %}
+            <option value="{{ categoria }}"
+              {% if aud_filtros.categoria == categoria %}selected{% endif %}>
+              {{ categoria|capfirst }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn btn-pequeno" type="submit">Filtrar</button>
+        </form>
+        {% for item in auditoria %}
+        <div class="auditoria-linha">
+          <span class="icone tom-amarelo">◉</span>
+          <span><b>{{ item.registro.ator_rotulo|default:"Sistema" }} {{ item.texto }}</b>
+            <span class="meta">{% if item.registro.academia %}{{ item.registro.academia.nome }}{% else %}Plataforma{% endif %}</span></span>
+          <span class="quando">{{ item.registro.criado_em|date:"d/m/Y H:i" }}</span>
+        </div>
+        {% empty %}
+        <p class="vazio">Nenhum registro para esses filtros.</p>
+        {% endfor %}
+      </section>
+    </div>
+
+    <section class="painel" id="assinatura" aria-label="Assinatura do sistema">
+      <h2>Assinatura do sistema<span class="badge-fase">Próxima fase</span></h2>
+      <p class="sub">A cobrança das academias pelo uso do ERP entra depois que o sistema estiver finalizado. Valores e regras serão definidos nessa etapa — nada é cobrado por aqui ainda.</p>
+      <div class="proxima-fase">
+        <div class="cartao-fase"><b>Plano e vencimento</b>
+          <p>O plano SaaS de cada academia já fica registrado no cadastro; preço e vencimento entram com a cobrança.</p></div>
+        <div class="cartao-fase"><b>Cobrança da academia</b>
+          <p>Nenhuma cobrança é gerada nesta fase.</p></div>
+        <div class="cartao-fase"><b>Histórico da assinatura</b>
+          <p>Pagamentos e faturas do sistema aparecem aqui na fase comercial.</p></div>
+      </div>
+    </section>
+
+    <footer class="rodape"><p>© 2026 ERP Way. Todos os direitos reservados.</p></footer>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="Menu">
+  <a href="#inicio" data-nav="inicio" class="ativo">Início</a>
+  <a href="#academias" data-nav="academias">Academias</a>
+  <a href="#convites" data-nav="convites">Convites</a>
+  <a href="#auditoria" data-nav="auditoria">Auditoria</a>
+</nav>
+
+<!-- Cadastrar academia -->
+<div class="modal-fundo" id="modal-cadastrar" role="dialog" aria-modal="true" aria-labelledby="titulo-cadastrar">
+  <div class="modal">
+    <div class="modal-cabeca">
+      <span><h2 id="titulo-cadastrar">Cadastrar academia</h2>
+      <p>A academia nasce em trial de 14 dias, já configurada, com o convite do responsável criado. Depois de salvar você cai na edição para conferir tudo.</p></span>
+      <button class="modal-fechar" type="button" data-fechar-modal aria-label="Fechar">✕</button>
+    </div>
+    <form method="post" action="{% url 'plataforma_academia_criar' %}" data-form-academia>
+      {% csrf_token %}
+      <div class="modal-corpo">
+        <div class="grade-campos">
+          <div class="campo largo"><label for="novo-nome">Nome da academia</label>
+            <input id="novo-nome" name="nome" required maxlength="160"></div>
+          <div class="campo"><label for="novo-slug">Slug</label>
+            <input id="novo-slug" name="slug" maxlength="80" data-slug-de="nome">
+            <span class="ajuda">Endereço da academia no sistema. Único; gerado do nome se ficar vazio.</span></div>
+          <div class="campo"><label for="novo-documento">Documento (CPF/CNPJ)</label>
+            <input id="novo-documento" name="documento" maxlength="20" inputmode="numeric"></div>
+          <div class="campo largo"><label for="novo-responsavel">Responsável pelo contrato</label>
+            <input id="novo-responsavel" name="nome_responsavel" required maxlength="160"></div>
+          <div class="campo"><label for="novo-email">E-mail do responsável</label>
+            <input id="novo-email" name="email_responsavel" type="email" required>
+            <span class="ajuda">É para este e-mail que o convite vai.</span></div>
+          <div class="campo"><label for="novo-telefone">Telefone</label>
+            <input id="novo-telefone" name="telefone" maxlength="30" inputmode="tel"></div>
+          <div class="campo"><label for="novo-plano">Plano SaaS</label>
+            <select id="novo-plano" name="plano_saas">
+              {% for plano in planos %}
+              <option value="{{ plano }}" {% if plano == "Profissional" %}selected{% endif %}>{{ plano }}</option>
+              {% endfor %}
+            </select></div>
+          <div class="campo"><label>Status inicial</label>
+            <input value="Trial · 14 dias" readonly tabindex="-1"></div>
+        </div>
+        <p class="nota">O Pix manual nasce ligado; os demais métodos ficam desligados até você ativar no perfil da academia. Errou alguma informação? Dá para editar tudo depois do cadastro.</p>
+      </div>
+      <div class="modal-rodape">
+        <button class="btn" type="button" data-fechar-modal>Cancelar</button>
+        <button class="btn btn-primario" type="submit">Salvar e criar convite</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Ver todas -->
+<div class="modal-fundo" id="modal-todas" role="dialog" aria-modal="true" aria-labelledby="titulo-todas">
+  <div class="modal modal-largo">
+    <div class="modal-cabeca">
+      <span><h2 id="titulo-todas">Todas as academias</h2>
+      <p>{{ filtrados|length }} academia(s) nos filtros atuais. Toque para abrir e editar.</p></span>
+      <button class="modal-fechar" type="button" data-fechar-modal aria-label="Fechar">✕</button>
+    </div>
+    <div class="modal-corpo"><div class="lista-todas">
+      {% for resumo in filtrados %}
+      <button class="linha-todas" type="button"
+        data-abrir-modal="modal-academia-{{ resumo.academia.id }}" data-aba="dados">
+        <span class="marca">{{ resumo.academia.nome|first|upper }}</span>
+        <span class="cresce"><b>{{ resumo.academia.nome }}</b>
+          <span class="slug">{{ resumo.academia.slug }}</span>
+          <span class="celula-meta">{{ resumo.academia.plano_saas|default:"Sem plano" }} ·
+            {{ resumo.academia.nome_responsavel|default:"—" }} ·
+            implantação {{ resumo.implantacao_feitos }}/5</span></span>
+        <span class="pill pill-{{ resumo.academia.status }}">{{ resumo.status_rotulo }}</span>
+      </button>
+      {% empty %}
+      <p class="vazio">Nenhuma academia encontrada.</p>
+      {% endfor %}
+    </div></div>
+    <div class="modal-rodape">
+      <button class="btn" type="button" data-fechar-modal>Fechar</button>
+    </div>
+  </div>
+</div>
+
+{% for resumo in resumos %}
+{% with academia=resumo.academia %}
+<!-- Perfil da academia -->
+<div class="modal-fundo" id="modal-academia-{{ academia.id }}" role="dialog" aria-modal="true"
+  aria-labelledby="titulo-academia-{{ academia.id }}">
+  <div class="modal modal-largo">
+    <div class="modal-cabeca">
+      <span class="marca" style="width:50px;height:50px;flex-basis:50px;font-size:20px">{{ academia.nome|first|upper }}</span>
+      <span><h2 id="titulo-academia-{{ academia.id }}">{{ academia.nome }}</h2>
+      <p><span class="slug">{{ academia.slug }}</span>
+        {% if academia.documento %}· {{ academia.documento }}{% endif %}
+        · {{ academia.plano_saas|default:"Sem plano" }}
+        {% if resumo.dias_trial is not None %}· {{ resumo.dias_trial }} dia(s) de trial{% endif %}</p></span>
+      <span class="pill pill-{{ academia.status }}">{{ resumo.status_rotulo }}</span>
+      <button class="modal-fechar" type="button" data-fechar-modal aria-label="Fechar">✕</button>
+    </div>
+    <div class="abas" role="tablist">
+      <button class="aba ativa" type="button" data-aba-alvo="dados">Dados e edição</button>
+      <button class="aba" type="button" data-aba-alvo="implantacao">Implantação e uso</button>
+      <button class="aba" type="button" data-aba-alvo="configuracao">Configuração</button>
+      <button class="aba" type="button" data-aba-alvo="modulos">Módulos</button>
+      <button class="aba" type="button" data-aba-alvo="convite">Responsável e convite</button>
+      <button class="aba" type="button" data-aba-alvo="status">Status</button>
+    </div>
+    <div class="modal-corpo">
+      <form method="post" id="form-academia-{{ academia.id }}"
+        action="{% url 'plataforma_academia_editar' academia.id %}" data-form-academia>
+        {% csrf_token %}
+        <section class="painel-aba ativo" data-painel="dados">
+          <p class="intro-aba">Corrija qualquer informação: nome, slug, documento, responsável, e-mail, telefone e plano. Ao salvar, lista, indicadores e auditoria atualizam na hora.</p>
+          <div class="grade-campos">
+            <div class="campo largo"><label>Nome da academia</label>
+              <input name="nome" required maxlength="160" value="{{ academia.nome }}"></div>
+            <div class="campo"><label>Slug</label>
+              <input name="slug" maxlength="80" value="{{ academia.slug }}" data-slug-de="nome">
+              <span class="ajuda">Único. Trocar muda o endereço da academia.</span></div>
+            <div class="campo"><label>Documento (CPF/CNPJ)</label>
+              <input name="documento" maxlength="20" inputmode="numeric" value="{{ academia.documento }}"></div>
+            <div class="campo largo"><label>Responsável pelo contrato</label>
+              <input name="nome_responsavel" required maxlength="160" value="{{ academia.nome_responsavel }}"></div>
+            <div class="campo"><label>E-mail do responsável</label>
+              <input name="email_responsavel" type="email" required value="{{ academia.email_responsavel }}"></div>
+            <div class="campo"><label>Telefone</label>
+              <input name="telefone" maxlength="30" inputmode="tel" value="{{ academia.telefone }}"></div>
+            <div class="campo"><label>Plano SaaS</label>
+              <select name="plano_saas">
+                {% for plano in planos %}
+                <option value="{{ plano }}" {% if academia.plano_saas == plano %}selected{% endif %}>{{ plano }}</option>
+                {% endfor %}
+              </select>
+              <span class="ajuda">Trocar o plano ajusta os limites da academia.</span></div>
+            <div class="campo"><label>Status atual</label>
+              <input value="{{ resumo.status_rotulo }}" readonly tabindex="-1">
+              <span class="ajuda">Muda na aba Status, com confirmação e motivo.</span></div>
+          </div>
+          <p class="nota nota-amarela" data-aviso-troca hidden>
+            Trocar o responsável ou o e-mail invalida o convite atual e cria um novo convite pendente para o novo responsável.</p>
+        </section>
+        <section class="painel-aba" data-painel="configuracao">
+          <p class="intro-aba">Regras de trabalho só desta academia, sem interromper as outras. Salvar marca a configuração como revisada na implantação.</p>
+          <div class="grade-campos">
+            <div class="campo"><label>Vencimento</label>
+              <select name="vencimento">
+                <option value="aniversario_matricula" {% if resumo.config.vencimento == "aniversario_matricula" %}selected{% endif %}>Aniversário da matrícula</option>
+                <option value="dia_fixo" {% if resumo.config.vencimento == "dia_fixo" %}selected{% endif %}>Dia fixo do mês</option>
+              </select></div>
+            <div class="campo"><label>Dia fixo (1 a 31)</label>
+              <input name="vencimento_dia_fixo" type="number" min="1" max="31"
+                value="{{ resumo.config.vencimento_dia_fixo|default_if_none:'' }}"></div>
+            <div class="campo"><label>Assinaturas do aluno</label>
+              <select name="assinaturas">
+                <option value="principal_e_adicionais" {% if resumo.config.assinaturas == "principal_e_adicionais" %}selected{% endif %}>Uma principal + adicionais</option>
+                <option value="assinatura_unica" {% if resumo.config.assinaturas == "assinatura_unica" %}selected{% endif %}>Assinatura única</option>
+              </select></div>
+            <div class="campo"><label>Cobrança</label>
+              <select name="cobranca">
+                <option value="consolidada" {% if resumo.config.cobranca == "consolidada" %}selected{% endif %}>Consolidada</option>
+                <option value="separada" {% if resumo.config.cobranca == "separada" %}selected{% endif %}>Separada</option>
+              </select></div>
+            <div class="campo"><label>Cadastro de alunos</label>
+              <select name="cadastro">
+                <option value="convite" {% if resumo.config.cadastro == "convite" %}selected{% endif %}>Somente por convite</option>
+                <option value="aberto" {% if resumo.config.cadastro == "aberto" %}selected{% endif %}>Aberto</option>
+              </select></div>
+            <div class="campo"><label>Taxa de matrícula</label>
+              <select name="matricula_cobrada" data-bool>
+                <option value="1" {% if resumo.config.matricula_cobrada %}selected{% endif %}>Cobrada</option>
+                <option value="" {% if not resumo.config.matricula_cobrada %}selected{% endif %}>Não cobrada</option>
+              </select></div>
+            <div class="campo"><label>Tolerância de atraso (dias)</label>
+              <input name="tolerancia_atraso_dias" type="number" min="0" max="90"
+                value="{{ resumo.config.tolerancia_atraso_dias }}"></div>
+            <div class="campo"><label>Bloquear acesso após (dias)</label>
+              <input name="bloqueio_acesso_dias" type="number" min="0" max="365"
+                value="{{ resumo.config.bloqueio_acesso_dias|default_if_none:'' }}"
+                placeholder="Vazio = não bloquear"></div>
+          </div>
+        </section>
+      </form>
+
+      <section class="painel-aba" data-painel="implantacao">
+        <div class="progresso-grande">
+          <span class="pct">{{ resumo.implantacao_pct }}%</span>
+          <span class="barra {% if resumo.implantacao_feitos == 5 %}completa{% endif %}">
+            <i style="width:{{ resumo.implantacao_pct }}%"></i></span>
+          <span class="meta">{{ resumo.implantacao_feitos }} de 5 itens da implantação concluídos</span>
+        </div>
+        {% for item in resumo.checklist %}
+        <div class="checklist-item">
+          <span class="check {% if item.feito %}feito{% endif %}">{% if item.feito %}✓{% else %}·{% endif %}</span>
+          <span><b>{{ item.rotulo }}</b><span class="meta">{{ item.dica }}</span></span>
+          <span class="acoes">
+            {% if item.manual %}
+            <form method="post" action="{% url 'plataforma_academia_implantacao' academia.id item.chave %}">
+              {% csrf_token %}
+              <button class="btn btn-pequeno" type="submit">{% if item.feito %}Desmarcar{% else %}Marcar{% endif %}</button>
+            </form>
+            {% elif item.aba %}
+            <button class="btn btn-fantasma btn-pequeno" type="button"
+              data-ir-aba="{{ item.aba }}">Ver</button>
+            {% endif %}
+          </span>
+        </div>
+        {% endfor %}
+        <p class="nota">Uso e limites do plano (alunos e instrutores) aparecem aqui quando as tabelas de domínio tiverem a academia vinculada. Nenhum número é estimado nesta fase.</p>
+      </section>
+
+      <section class="painel-aba" data-painel="modulos">
+        <p class="intro-aba">Método desligado não aparece para a academia nem para os alunos. Ativar ou desativar vale na hora, só para esta academia. Métodos da fase seguinte ficam desligados até serem implementados e validados.</p>
+        {% for modulo in resumo.modulos %}
+        <div class="modulo-linha">
+          <span><b>{{ modulo.rotulo }}
+            <span class="tag {% if modulo.tag == 'Atual' %}tag-atual{% endif %}">{{ modulo.tag }}</span></b>
+            <p>{{ modulo.descricao }}</p></span>
+          <form class="switch" method="post"
+            action="{% url 'plataforma_academia_modulo' academia.id modulo.nome %}">
+            {% csrf_token %}
+            <input type="hidden" name="ativo" value="{% if modulo.ativo %}1{% else %}0{% endif %}">
+            <button type="button" role="switch" data-switch-modulo
+              aria-checked="{% if modulo.ativo %}true{% else %}false{% endif %}"
+              aria-label="{{ modulo.rotulo }}"></button>
+          </form>
+        </div>
+        {% endfor %}
+      </section>
+
+      <section class="painel-aba" data-painel="convite">
+        <div class="caixa-responsavel">
+          <b>{{ academia.nome_responsavel|default:"Responsável não informado" }}</b>
+          <p class="meta" style="margin:6px 0">{{ academia.email_responsavel }}
+            {% if academia.telefone %}· {{ academia.telefone }}{% endif %}</p>
+          <span class="pill pill-{{ resumo.convite_estado }}">{{ resumo.convite_rotulo }}</span>
+          {% if resumo.convite %}
+          <span class="meta">criado em {{ resumo.convite.criado_em|date:"d/m/Y" }} ·
+            expira em {{ resumo.convite.expira_em|date:"d/m/Y" }}
+            {% if resumo.convite.enviado_em %}· enviado em {{ resumo.convite.enviado_em|date:"d/m/Y" }}
+            {% elif resumo.convite_estado == "pendente" %}· envio por e-mail pendente{% endif %}</span>
+          {% endif %}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <form method="post" action="{% url 'plataforma_academia_convite' academia.id 'reenviar' %}">
+            {% csrf_token %}
+            <button class="btn" type="submit" {% if resumo.convite_estado == "aceito" %}disabled{% endif %}>
+              {% if resumo.convite_estado == "cancelado" or resumo.convite_estado == "sem_convite" %}Enviar novo convite{% else %}Reenviar convite{% endif %}</button>
+          </form>
+          {% if resumo.convite_estado == "pendente" or resumo.convite_estado == "expirado" %}
+          <button class="btn btn-perigo" type="button"
+            data-confirmar="Cancelar convite de {{ academia.nome }}?"
+            data-confirmar-texto="O link do convite atual deixa de funcionar. Você pode gerar um novo depois."
+            data-confirmar-botao="Cancelar convite" data-confirmar-perigo="1"
+            data-confirmar-motivo="nenhum" data-confirmar-valor=""
+            data-confirmar-url="{% url 'plataforma_academia_convite' academia.id 'cancelar' %}">Cancelar convite</button>
+          {% endif %}
+          <button class="btn btn-fantasma" type="button" data-ir-aba="dados">Trocar responsável/e-mail</button>
+        </div>
+        <p class="nota">Ao aceitar, o responsável encontra a academia pronta e assume a administração dela. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual e cria um novo. O envio do e-mail com o link entra na próxima etapa, junto com o aceite do convite.</p>
+      </section>
+
+      <section class="painel-aba" data-painel="status">
+        <div class="status-atual">
+          <span><b>Status atual</b>
+            <span class="meta" style="display:block">
+              {% if resumo.dias_trial is not None %}Trial termina em {{ academia.trial_termina_em|date:"d/m/Y" }} ({{ resumo.dias_trial }} dia(s)).
+              {% elif academia.status == "suspensa" %}Acesso pausado; nada foi apagado.
+              {% elif academia.status == "cancelada" %}Cadastro encerrado; dados guardados e auditados.
+              {% else %}Academia operando normalmente.{% endif %}</span></span>
+          <span class="pill pill-{{ academia.status }}" style="margin-left:auto">{{ resumo.status_rotulo }}</span>
+        </div>
+        <div class="transicoes">
+          {% if academia.status == "trial" %}
+          <div class="transicao"><b>Converter para ativa</b>
+            <p>Encerra o trial e a academia passa a operar como cliente ativo.</p>
+            <button class="btn btn-primario btn-pequeno" type="button"
+              data-confirmar="Ativar {{ academia.nome }}?"
+              data-confirmar-texto="A academia sai do trial e passa a ativa."
+              data-confirmar-botao="Converter para ativa" data-confirmar-perigo="0"
+              data-confirmar-motivo="opcional" data-confirmar-valor="ativar"
+              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Converter para ativa</button></div>
+          {% endif %}
+          {% if academia.status == "trial" or academia.status == "ativa" %}
+          <div class="transicao"><b>Suspender</b>
+            <p>Pausa o acesso da academia. Nada é apagado e dá para reativar.</p>
+            <button class="btn btn-perigo btn-pequeno" type="button"
+              data-confirmar="Suspender {{ academia.nome }}?"
+              data-confirmar-texto="O acesso fica pausado até você reativar. Nada é apagado."
+              data-confirmar-botao="Suspender" data-confirmar-perigo="1"
+              data-confirmar-motivo="obrigatorio" data-confirmar-valor="suspender"
+              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Suspender</button></div>
+          {% endif %}
+          {% if academia.status == "suspensa" or academia.status == "cancelada" %}
+          <div class="transicao"><b>Reativar</b>
+            <p>{% if academia.status == "cancelada" %}Volta como trial de 14 dias.{% else %}Volta ao status anterior à suspensão.{% endif %}</p>
+            <button class="btn btn-primario btn-pequeno" type="button"
+              data-confirmar="Reativar {{ academia.nome }}?"
+              data-confirmar-texto="A academia volta a operar."
+              data-confirmar-botao="Reativar" data-confirmar-perigo="0"
+              data-confirmar-motivo="opcional" data-confirmar-valor="reativar"
+              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Reativar</button></div>
+          {% endif %}
+          {% if academia.status != "cancelada" %}
+          <div class="transicao"><b>Cancelar</b>
+            <p>Encerra o cadastro. Os dados ficam guardados e auditados.</p>
+            <button class="btn btn-perigo btn-pequeno" type="button"
+              data-confirmar="Cancelar {{ academia.nome }}?"
+              data-confirmar-texto="O cadastro é encerrado. Os dados ficam guardados e auditados."
+              data-confirmar-botao="Cancelar academia" data-confirmar-perigo="1"
+              data-confirmar-motivo="obrigatorio" data-confirmar-valor="cancelar"
+              data-confirmar-url="{% url 'plataforma_academia_status' academia.id %}">Cancelar</button></div>
+          {% endif %}
+        </div>
+        <p class="nota">Toda mudança de status pede confirmação, registra o motivo na auditoria e não apaga nada.</p>
+      </section>
+    </div>
+    <div class="modal-rodape">
+      <span class="dica" data-dica-salvar>Módulos e status valem na hora; dados e configuração, ao salvar.</span>
+      <button class="btn" type="button" data-fechar-modal>Fechar</button>
+      <button class="btn btn-primario" type="submit" form="form-academia-{{ academia.id }}">Salvar alterações</button>
+    </div>
+  </div>
+</div>
+{% endwith %}
+{% endfor %}
+
+<!-- Confirmacao empilhada -->
+<div class="modal-fundo confirmacao" id="modal-confirmacao" role="dialog" aria-modal="true" aria-labelledby="confirmacao-titulo">
+  <div class="modal modal-confirmacao">
+    <div class="modal-cabeca">
+      <span><h2 id="confirmacao-titulo">Confirmar</h2>
+      <p id="confirmacao-texto"></p></span>
+      <button class="modal-fechar" type="button" data-fechar-modal aria-label="Fechar">✕</button>
+    </div>
+    <form method="post" id="form-confirmacao" action="">
+      {% csrf_token %}
+      <input type="hidden" name="acao" id="confirmacao-campo-acao" value="">
+      <div class="modal-corpo">
+        <div class="campo" id="confirmacao-campo-motivo">
+          <label for="confirmacao-motivo">Motivo</label>
+          <textarea id="confirmacao-motivo" name="motivo" maxlength="500"
+            placeholder="Ex.: contrato encerrado a pedido da academia"></textarea>
+          <span class="ajuda" id="confirmacao-motivo-ajuda"></span>
+        </div>
+      </div>
+      <div class="modal-rodape">
+        <button class="btn" type="button" data-fechar-modal>Voltar</button>
+        <button class="btn btn-primario" type="submit" id="confirmacao-acao">Confirmar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if messages %}
+<div class="toast {% for message in messages %}{% if message.tags == 'error' %}erro{% endif %}{% endfor %}" id="toast" role="status">
+  {% for message in messages %}{{ message }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
+</div>
+{% endif %}
+<script src="{% static 'js/dono.js' %}?v=20261222"></script>
+</body>
+</html>

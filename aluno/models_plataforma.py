@@ -6,8 +6,10 @@ acesso e trilha de auditoria. Elas nascem na migration ``0002``,
 roteadas para o alias ``erp`` por ``erpway/database_router.py`` --
 nunca no SQLite local.
 
-Nenhuma tela usa estes models ainda e nenhuma migration foi
-aplicada no banco real neste pacote. O desenho segue
+A area do dono da plataforma (``aluno/views_dono.py``) usa estes
+models; nenhuma migration foi aplicada no banco real ainda, entao
+a tela degrada com aviso honesto enquanto as tabelas nao existirem.
+O desenho segue
 ``docs/fase1/fundacao-multi-tenant.md`` e as constantes de
 ``aluno/plataforma.py`` continuam sendo a fonte dos padroes: um
 sistema so, variacao por configuracao/flag, cadastro por convite,
@@ -48,10 +50,23 @@ class Academia(models.Model):
     nome = models.CharField(max_length=160)
     slug = models.SlugField(max_length=80, unique=True)
     documento = models.CharField(max_length=20, blank=True)
+    # Responsavel pelo contrato: quem recebe o convite e assume a
+    # administracao da academia. Nome e e-mail editaveis na area do
+    # dono; trocar qualquer um invalida o convite vigente.
+    nome_responsavel = models.CharField(max_length=160, blank=True)
     email_responsavel = models.EmailField()
     telefone = models.CharField(max_length=30, blank=True)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.TRIAL)
+    # Status anterior a suspensao/cancelamento, para reativar voltar
+    # ao que era (trial ou ativa) em vez de chutar um estado.
+    status_anterior = models.CharField(
+        max_length=20, choices=Status.choices, blank=True)
+    trial_termina_em = models.DateTimeField(null=True, blank=True)
+    # Checklist de implantacao: itens manuais marcados pelo dono.
+    # Os demais itens derivam de modulos/convite reais.
+    implantacao_dados_conferidos = models.BooleanField(default=False)
+    implantacao_config_revisada = models.BooleanField(default=False)
     # Nome do plano do SaaS contratado; preco/cobranca sao etapa
     # comercial posterior, nao deste pacote.
     plano_saas = models.CharField(max_length=60, blank=True)
@@ -240,6 +255,10 @@ class ConviteAcademia(models.Model):
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDENTE)
     expira_em = models.DateTimeField()
+    # Quando o e-mail com o link saiu de verdade. Nulo enquanto o
+    # envio nao esta configurado: a tela mostra "envio pendente" em
+    # vez de fingir que o responsavel ja recebeu.
+    enviado_em = models.DateTimeField(null=True, blank=True)
     aceito_em = models.DateTimeField(null=True, blank=True)
     aceito_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
@@ -365,11 +384,11 @@ class AuditoriaPlataforma(models.Model):
 
     @classmethod
     def registrar(cls, acao, academia=None, ator=None, entidade="",
-                  entidade_id="", detalhes=None, ip=None):
+                  entidade_id="", detalhes=None, ip=None, ator_rotulo=""):
         return cls.objects.create(
             academia=academia,
             ator=ator,
-            ator_rotulo=getattr(ator, "username", "") or "",
+            ator_rotulo=ator_rotulo or getattr(ator, "username", "") or "",
             acao=acao,
             entidade=entidade,
             entidade_id=str(entidade_id or ""),
