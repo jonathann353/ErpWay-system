@@ -170,3 +170,37 @@ Supabase direto, como no resto do sistema. Na validação:
 - Não desligar nada no Render ainda: desligar o serviço,
   revogar a chave e arquivar o repositório da API são
   passos futuros, depois desta validação.
+
+## 13. Fase 6 — produção preparada e LGPD (sem deploy)
+
+Nada foi publicado nem aplicado no banco: a migration `0009`
+(consentimento/solicitação) entra no mesmo passo separado das
+`0005`–`0008` (backup novo conferido, pré-checagem, plano,
+autorização, `migrate aluno --database=erp`). Detalhes em
+`docs/fase6/producao-e-lgpd.md` e checklist em
+`docs/fase6/checklist-pre-deploy.md`. Na validação local:
+
+- Abrir `/privacidade/` e `/termos/` deslogado, no desktop e
+  no celular: identidade grafite/amarelo, texto do ERP Way,
+  links no login e nos rodapés. Conferência visual que o
+  ambiente efêmero não pôde fotografar.
+- Abrir `/healthz/`: JSON curto com `status ok`, sem dado
+  pessoal.
+- Aceitar um convite de teste sem marcar a ciência de
+  privacidade/termos: recusa sem criar conta. Marcando, aceita
+  — ou avisa que aguarda a migration `0009`, se ela ainda não
+  tiver sido aplicada. Mesmo comportamento ao salvar no
+  "Meu cadastro"; "Pular por agora" segue livre.
+- Como aluno/instrutor, menu "Meus dados": exportar JSON e CSV
+  (só os próprios dados) e solicitar exclusão (fica pendente,
+  nada some). Como admin, menu "Privacidade": exportar a
+  academia e decidir a solicitação — aprovar anonimiza e o
+  pagamento continua no histórico sem o nome; recusar guarda o
+  motivo. Dono da plataforma não entra em "Meus dados".
+- Rodar `python manage.py retencao_dados` (dry-run, só
+  contagens) e `python manage.py verificar_backup <arquivo>`
+  no backup mais recente: nenhum dos dois grava nem apaga.
+- Repetir o essencial do item 11: logins, três telas, Pix de
+  teste, convites, dono e trial somente leitura. Qualquer
+  diferença é regressão: reportar tela e linha exata do erro,
+  nunca log cru nem segredo.
