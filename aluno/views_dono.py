@@ -191,16 +191,37 @@ def _indisponivel(request):
     return redirect("dono_dashboard")
 
 
-def _voltar(academia=None, aba=None):
+def _voltar():
+    """Sucesso fecha o modal e volta para a lista atualizada."""
+    return redirect("dono_dashboard")
+
+
+CAMPOS_FORMULARIO_DONO = (
+    "nome", "slug", "documento", "nome_responsavel",
+    "email_responsavel", "telefone", "plano_saas",
+    "vencimento", "vencimento_dia_fixo", "assinaturas", "cobranca",
+    "cadastro", "matricula_cobrada", "tolerancia_atraso_dias",
+    "bloqueio_acesso_dias", "acao", "motivo",
+)
+
+
+def _voltar_com_erro(request, academia=None, aba=None):
+    """Erro reabre somente o modal/aba e preserva o que foi digitado."""
+    valores = {
+        campo: (request.POST.get(campo) or "")[:500]
+        for campo in CAMPOS_FORMULARIO_DONO
+        if campo in request.POST
+    }
+    request.session["dono_formulario_erro"] = {
+        "academia_id": academia.pk if academia is not None else None,
+        "aba": aba or "dados",
+        "valores": valores,
+    }
     destino = reverse("dono_dashboard")
-    parametros = []
-    if academia is not None:
-        parametros.append(f"abrir={academia.pk}")
-    if aba:
-        parametros.append(f"aba={aba}")
-    if parametros:
-        destino = f"{destino}?{'&'.join(parametros)}"
-    return redirect(destino)
+    if academia is None:
+        return redirect(f"{destino}?novo=1")
+    return redirect(
+        f"{destino}?abrir={academia.pk}&aba={aba or 'dados'}")
 
 
 def _erros_do_formulario(form):
@@ -405,6 +426,9 @@ def dono_dashboard(request):
         "abrir": request.GET.get("abrir") or "",
         "aba": request.GET.get("aba") or "dados",
         "novo": request.GET.get("novo") == "1",
+        "novo_valores": {},
+        "erro_acao": "",
+        "erro_motivo": "",
     }
     if not disponivel:
         contexto.update({
@@ -421,6 +445,39 @@ def dono_dashboard(request):
 
     agora = timezone.now()
     resumos, filtrados, filtros = _academias_filtradas(request, request.GET)
+    formulario_erro = request.session.get("dono_formulario_erro") or {}
+    academia_erro = formulario_erro.get("academia_id")
+    if (contexto["novo"] and academia_erro is None) or (
+            academia_erro is not None
+            and contexto["abrir"] == str(academia_erro)):
+        formulario_erro = request.session.pop(
+            "dono_formulario_erro", {}) or {}
+        valores = formulario_erro.get("valores") or {}
+        if academia_erro is None:
+            contexto["novo_valores"] = valores
+        else:
+            contexto["erro_acao"] = valores.get("acao") or ""
+            contexto["erro_motivo"] = valores.get("motivo") or ""
+            for resumo in resumos:
+                if resumo["academia"].pk != academia_erro:
+                    continue
+                resumo["valores_formulario"] = valores
+                for campo in (
+                        "nome", "slug", "documento", "nome_responsavel",
+                        "email_responsavel", "telefone", "plano_saas"):
+                    if campo in valores:
+                        # Somente exibicao do erro; nada e gravado aqui.
+                        setattr(resumo["academia"], campo, valores[campo])
+                for campo in (
+                        "vencimento", "vencimento_dia_fixo",
+                        "assinaturas", "cobranca", "cadastro",
+                        "tolerancia_atraso_dias", "bloqueio_acesso_dias"):
+                    if campo in valores:
+                        resumo["config"][campo] = valores[campo]
+                if "matricula_cobrada" in valores:
+                    resumo["config"]["matricula_cobrada"] = bool(
+                        valores["matricula_cobrada"])
+                break
     academias = [r["academia"] for r in resumos]
     convites_validos = [
         r for r in resumos if r["convite_estado"] == "pendente"]
@@ -546,7 +603,7 @@ def academia_criar(request):
     form = AcademiaForm(request.POST)
     if not form.is_valid():
         messages.error(request, _erros_do_formulario(form))
-        return redirect(f"{reverse('dono_dashboard')}?novo=1")
+        return _voltar_com_erro(request)
     dados = form.cleaned_data
     try:
         with transaction.atomic(using=_alias()):
@@ -570,13 +627,14 @@ def academia_criar(request):
     except IntegrityError:
         messages.error(
             request, "Já existe uma academia com esse slug. Ajuste o slug.")
-        return redirect(f"{reverse('dono_dashboard')}?novo=1")
+        return _voltar_com_erro(request)
     messages.success(
         request,
         f"Academia {academia.nome} cadastrada em trial de {TRIAL_DIAS} "
         "dias. Convite criado; envio por e-mail pendente de "
-        "configuração. Confira e edite os dados abaixo.")
-    return _voltar(academia, "dados")
+        "configuração. Ela já aparece na lista; abra quando quiser "
+        "conferir ou editar.")
+    return _voltar()
 
 
 @require_POST
@@ -596,7 +654,9 @@ def academia_editar(request, academia_id):
             _erros_do_formulario(config_form) if config_form.errors else "",
         ]))
         messages.error(request, erros)
-        return _voltar(academia, "dados")
+        aba_erro = "configuracao" if config_form.errors \
+            and not form.errors else "dados"
+        return _voltar_com_erro(request, academia, aba_erro)
     dados = form.cleaned_data
     config_dados = config_form.cleaned_data
     campos = ["nome", "slug", "documento", "nome_responsavel",
@@ -634,7 +694,7 @@ def academia_editar(request, academia_id):
     except IntegrityError:
         messages.error(
             request, "Já existe uma academia com esse slug. Ajuste o slug.")
-        return _voltar(academia, "dados")
+        return _voltar_com_erro(request, academia, "dados")
     if not alterados and not config_alterada:
         messages.info(request, "Nenhuma alteração para salvar.")
     elif trocou_responsavel:
@@ -648,7 +708,7 @@ def academia_editar(request, academia_id):
             request,
             "Alterações salvas e refletidas na lista, nos indicadores "
             "e na auditoria.")
-    return _voltar(academia, "dados")
+    return _voltar()
 
 
 @require_POST
@@ -664,7 +724,7 @@ def academia_modulo(request, academia_id, modulo):
     ativo = request.POST.get("ativo")
     if ativo not in ("0", "1"):
         messages.error(request, "Estado do módulo inválido.")
-        return _voltar(academia, "modulos")
+        return _voltar_com_erro(request, academia, "modulos")
     ativo = ativo == "1"
     with transaction.atomic(using=_alias()):
         registro, _criado = ModuloAcademia.objects.update_or_create(
@@ -680,7 +740,7 @@ def academia_modulo(request, academia_id, modulo):
         request,
         f"Módulo {rotulo} {'ativado' if ativo else 'desativado'} "
         f"para {academia.nome}. Vale so para esta academia.")
-    return _voltar(academia, "modulos")
+    return _voltar()
 
 
 @require_POST
@@ -714,11 +774,11 @@ def academia_status(request, academia_id):
             request,
             f"Transição inválida: não dá para {acao or 'alterar'} uma "
             f"academia {STATUS_ROTULOS.get(atual, atual).lower()}.")
-        return _voltar(academia, "status")
+        return _voltar_com_erro(request, academia, "status")
     if acao in ("suspender", "cancelar") and not motivo:
         messages.error(
             request, "Informe o motivo: ele fica registrado na auditoria.")
-        return _voltar(academia, "status")
+        return _voltar_com_erro(request, academia, "status")
     with transaction.atomic(using=_alias()):
         if acao in ("suspender", "cancelar"):
             academia.status_anterior = atual
@@ -736,7 +796,7 @@ def academia_status(request, academia_id):
         request,
         f"{academia.nome} agora está "
         f"{STATUS_ROTULOS[destino].lower()}. Nada foi apagado.")
-    return _voltar(academia, "status")
+    return _voltar()
 
 
 @require_POST
@@ -755,7 +815,7 @@ def academia_convite(request, academia_id, acao):
                 request,
                 "O responsável já aceitou o convite. Para trocar o "
                 "responsavel, edite os dados da academia.")
-            return _voltar(academia, "convite")
+            return _voltar_com_erro(request, academia, "convite")
         with transaction.atomic(using=_alias()):
             _emitir_convite(request, usuario, academia,
                             acao="convite_reemitido")
@@ -769,7 +829,7 @@ def academia_convite(request, academia_id, acao):
                 or atual.status != ConviteAcademia.Status.PENDENTE:
             messages.error(
                 request, "Não há convite pendente para cancelar.")
-            return _voltar(academia, "convite")
+            return _voltar_com_erro(request, academia, "convite")
         with transaction.atomic(using=_alias()):
             atual.revogar()
             _auditar(request, usuario, "convite_cancelado", academia,
@@ -779,7 +839,7 @@ def academia_convite(request, academia_id, acao):
             "Convite cancelado: o link anterior deixa de funcionar.")
     else:
         return render(request, "403.html", status=403)
-    return _voltar(academia, "convite")
+    return _voltar()
 
 
 @require_POST
@@ -800,7 +860,11 @@ def academia_implantacao(request, academia_id, item):
         academia.save(update_fields=[campo, "atualizado_em"])
         _auditar(request, usuario, "implantacao_atualizada", academia,
                  {"item": item, "feito": getattr(academia, campo)})
-    return _voltar(academia, "implantacao")
+    messages.success(
+        request,
+        f"Implantação de {academia.nome} atualizada e refletida "
+        "na lista e na auditoria.")
+    return _voltar()
 
 
 @require_POST

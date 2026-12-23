@@ -190,7 +190,8 @@
     setTimeout(function () { toast.classList.remove("visivel"); }, 6000);
   }
 
-  // Retorno de um POST: reabre o perfil (ou o cadastro) na aba certa.
+  // Retorno de erro de um POST: reabre só o cadastro ou o perfil na
+  // aba certa. Sucesso volta sem estes marcadores e nenhum modal abre.
   var corpo = document.body;
   if (corpo.getAttribute("data-novo") === "1") abrirModal("modal-cadastrar");
   var abrir = corpo.getAttribute("data-abrir");
@@ -199,5 +200,16 @@
     ativarAba("modal-academia-" + abrir,
       corpo.getAttribute("data-aba") || "dados");
     marcarNav("academias");
+    var erroAcao = corpo.getAttribute("data-erro-acao");
+    if (erroAcao) {
+      var modal = document.getElementById("modal-academia-" + abrir);
+      var botao = modal ? modal.querySelector(
+        "[data-confirmar-valor='" + erroAcao + "']") : null;
+      if (botao) {
+        botao.click();
+        document.getElementById("confirmacao-motivo").value =
+          corpo.getAttribute("data-erro-motivo") || "";
+      }
+    }
   }
 })();

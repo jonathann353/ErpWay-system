@@ -186,9 +186,11 @@ class CadastroEdicaoTests(AreaDoDonoBase):
             "acao", flat=True))
         self.assertIn("academia_criada", acoes)
         self.assertIn("convite_criado", acoes)
-        # Cai na edicao para conferir.
+        # Sucesso fecha o modal: volta para a lista sem reabrir perfil.
         resposta = self.client.get(reverse("dono_dashboard"))
         self.assertContains(resposta, f"modal-academia-{academia.pk}")
+        self.assertContains(resposta, 'data-abrir=""')
+        self.assertContains(resposta, 'data-novo="0"')
 
     def test_slug_duplicado_e_recusado_no_cadastro_e_na_edicao(self):
         primeira = self.criar_academia()
@@ -351,6 +353,124 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
         self.assertFalse(ConviteAcademia.objects.filter(
             academia=self.academia,
             status=ConviteAcademia.Status.PENDENTE).exists())
+
+
+class ModalFechaNoSucessoTests(AreaDoDonoBase):
+    def setUp(self):
+        self.entrar_como_dono()
+        self.academia = self.criar_academia()
+
+    def assert_volta_sem_modal(self, resposta):
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.url, reverse("dono_dashboard"))
+
+    def test_sucessos_nao_reabrem_modal(self):
+        resposta = self.client.post(
+            reverse("dono_academia_criar"),
+            dict(DADOS, nome="Academia Sul",
+                 email_responsavel="sul@exemplo.com"))
+        self.assert_volta_sem_modal(resposta)
+        self.assert_volta_sem_modal(self.editar(
+            self.academia, {"nome": "Academia Norte Prime"}))
+        self.academia.refresh_from_db()
+        self.assert_volta_sem_modal(self.editar(
+            self.academia, config={"cobranca": "separada"}))
+        self.assert_volta_sem_modal(self.client.post(
+            reverse("dono_academia_modulo",
+                    args=[self.academia.pk, "baixa_manual"]),
+            {"ativo": "1"}))
+        self.assert_volta_sem_modal(self.client.post(
+            reverse("dono_academia_convite",
+                    args=[self.academia.pk, "reenviar"])))
+        self.assert_volta_sem_modal(self.client.post(
+            reverse("dono_academia_status", args=[self.academia.pk]),
+            {"acao": "ativar", "motivo": ""}))
+        self.assert_volta_sem_modal(self.client.post(
+            reverse("dono_academia_implantacao",
+                    args=[self.academia.pk, "dados"])))
+        resposta = self.client.get(reverse("dono_dashboard"))
+        self.assertContains(resposta, 'data-abrir=""')
+        self.assertContains(resposta, "Implantação de Academia Norte Prime")
+
+    def test_erro_cadastro_reabre_com_valores_sem_duplicar(self):
+        resposta = self.client.post(
+            reverse("dono_academia_criar"),
+            dict(DADOS, nome="Academia Digitada", documento="123",
+                 plano_saas="Premium"))
+        self.assertEqual(
+            resposta.url, f"{reverse('dono_dashboard')}?novo=1")
+        self.assertEqual(Academia.objects.count(), 1)
+        pagina = self.client.get(resposta.url)
+        self.assertContains(pagina, 'data-novo="1"')
+        self.assertContains(pagina, 'value="Academia Digitada"')
+        self.assertContains(pagina, 'value="123"')
+        self.assertContains(
+            pagina, '<option value="Premium" selected>Premium</option>',
+            html=True)
+
+    def test_erro_edicao_e_config_reabrem_aba_com_valores(self):
+        resposta = self.editar(
+            self.academia,
+            {"nome": "Nome Digitado", "documento": "123"})
+        self.assertEqual(
+            resposta.url,
+            f"{reverse('dono_dashboard')}?abrir={self.academia.pk}"
+            "&aba=dados")
+        pagina = self.client.get(resposta.url)
+        self.assertContains(pagina, 'value="Nome Digitado"')
+        self.assertContains(pagina, 'value="123"')
+        self.academia.refresh_from_db()
+        self.assertEqual(self.academia.nome, "Academia Norte")
+
+        resposta = self.editar(
+            self.academia,
+            config={"vencimento": "dia_fixo",
+                    "vencimento_dia_fixo": "",
+                    "cobranca": "separada"})
+        self.assertTrue(resposta.url.endswith("&aba=configuracao"))
+        pagina = self.client.get(resposta.url)
+        self.assertContains(
+            pagina, '<option value="separada" selected>Separada</option>',
+            html=True)
+        self.academia.refresh_from_db()
+        self.assertEqual(
+            self.academia.configuracao_efetiva()["cobranca"],
+            "consolidada")
+
+    def test_erros_modulo_status_e_convite_reabrem_aba(self):
+        resposta = self.client.post(
+            reverse("dono_academia_modulo",
+                    args=[self.academia.pk, "baixa_manual"]),
+            {"ativo": "talvez"})
+        self.assertTrue(resposta.url.endswith("&aba=modulos"))
+
+        resposta = self.client.post(
+            reverse("dono_academia_status", args=[self.academia.pk]),
+            {"acao": "suspender", "motivo": ""})
+        self.assertTrue(resposta.url.endswith("&aba=status"))
+        pagina = self.client.get(resposta.url)
+        self.assertContains(pagina, 'data-erro-acao="suspender"')
+
+        self.client.post(
+            reverse("dono_academia_convite",
+                    args=[self.academia.pk, "cancelar"]))
+        resposta = self.client.post(
+            reverse("dono_academia_convite",
+                    args=[self.academia.pk, "cancelar"]))
+        self.assertTrue(resposta.url.endswith("&aba=convite"))
+
+    def test_trial_plano_e_status_conforme_previa(self):
+        pagina = self.client.get(reverse("dono_dashboard"))
+        self.assertContains(pagina, 'value="Trial · 14 dias" readonly')
+        for plano in ("Essencial", "Profissional", "Premium"):
+            self.assertContains(pagina, f'<option value="{plano}"')
+        self.assertContains(
+            pagina,
+            '<option value="Profissional" selected>Profissional</option>',
+            html=True)
+        self.assertContains(pagina, "Converter para ativa")
+        self.assertContains(pagina, "Suspender")
+        self.assertContains(pagina, "Cancelar")
 
 
 class ListagemTests(AreaDoDonoBase):
