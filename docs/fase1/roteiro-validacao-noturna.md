@@ -15,12 +15,12 @@ Na pasta do repositório ERP, branch `fase1`:
 ```
 git pull
 python -m pip install -r requirements.txt
-python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao --settings=erpway.test_settings
+python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos aluno.tests_fase6 aluno.tests_regressao_nomes --settings=erpway.test_settings
 python manage.py check
 python manage.py makemigrations --check --dry-run
 ```
 
-Esperado: **240 testes OK**, check sem issues, nenhuma
+Esperado: **273 testes OK**, check sem issues, nenhuma
 migration nova detectada. (A lista explícita de módulos é a
 suíte completa; `manage.py test aluno` sozinho encontra só
 parte dos testes.)

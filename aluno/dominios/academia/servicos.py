@@ -10,11 +10,12 @@ e redirects de antes.
 
 import logging
 
+from dateutil import parser
 from django.db import IntegrityError
 
 from ..core import base, escritas_orm, leituras_orm
 from ..core.base import (
-    _completar, _foto_url, _log_erro_consulta,
+    FUSO_SP, _completar, _foto_url, _log_erro_consulta,
     _nome_pessoa, _parse_data, limpar_none, nome_completo,
     status_bool, status_texto,
 )

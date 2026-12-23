@@ -9,6 +9,7 @@ conferido pela funcao explicita que a view passa).
 import json
 import logging
 import re
+import time
 import unicodedata
 from datetime import datetime, timedelta
 from types import SimpleNamespace
