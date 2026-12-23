@@ -357,36 +357,6 @@ def _status_aluno_texto(valor):
     return None
 
 
-def _id_auth_unico_por_email(email):
-    """auth_user ativo e ainda nao vinculado, ou None.
-
-    Vinculo automatico so no cadastro feito pelo admin e so quando
-    o e-mail identifica uma unica conta comum (nao admin/staff) que
-    ainda nao esta ligada a nenhum aluno/instrutor. Cadastro publico
-    nao passa por aqui: sem verificacao de e-mail/convite, vincular
-    so pelo e-mail digitado permitiria tomar o cadastro de outra
-    pessoa. Conta inexistente nunca e inventada.
-    """
-    email = _opcional(email)
-    if not email:
-        return None
-    usuarios = list(
-        get_user_model().objects.using(ALIAS_ERP)
-        .filter(email__iexact=email, is_active=True,
-                is_staff=False, is_superuser=False)
-        .values("id")[:2])
-    if len(usuarios) != 1:
-        return None
-    user_id = usuarios[0]["id"]
-    if AlunoEspelho.objects.using(ALIAS_ERP).filter(
-            id_auth=user_id).exists():
-        return None
-    if InstrutorEspelho.objects.using(ALIAS_ERP).filter(
-            id_auth_id=user_id).exists():
-        return None
-    return user_id
-
-
 def _preparar_aluno(dados):
     preparado = {
         "nome": _texto(dados.get("nome")),
@@ -406,19 +376,18 @@ def _preparar_aluno(dados):
         preparado["foto"] = dados["foto"]
     if dados.get("observacoes"):
         preparado["observacoes"] = dados["observacoes"]
-    id_auth = _inteiro(dados.get("ID_auth", dados.get("id_auth")))
-    if id_auth is not None:
-        preparado["ID_auth"] = id_auth
+    # B02: ID_auth nunca vem do formulario nem do e-mail. Vinculo
+    # so nasce no aceite do convite de primeiro acesso.
     return preparado
 
 
 def criar_aluno(dados, fallback):
     """Cadastra aluno; retorna cod_aluno pelo ORM.
 
-    Sem ``ID_auth`` explicito, vincula a conta existente de mesmo
-    e-mail apenas no caso unico e ainda nao vinculado de
-    :func:`_id_auth_unico_por_email`; nos demais casos o aluno nasce
-    sem login, como antes, aguardando convite/vinculo manual.
+    O aluno nasce sem login (``ID_auth`` nulo), mesmo se ja existir
+    conta com o mesmo e-mail: e-mail digitado nao prova posse da
+    caixa. O login nasce no aceite do convite de primeiro acesso
+    emitido pelo admin (B02).
     """
     preparado = _preparar_aluno(dados)
 
@@ -436,11 +405,8 @@ def criar_aluno(dados, fallback):
             "cod_plano_id": preparado["Cod_plano"],
             "foto": preparado.get("foto"),
             "observacoes": preparado.get("observacoes"),
-            "id_auth": preparado.get("ID_auth"),
+            "id_auth": None,
         }
-        if campos["id_auth"] is None:
-            campos["id_auth"] = _id_auth_unico_por_email(
-                preparado["email"])
         aluno = AlunoEspelho.objects.using(ALIAS_ERP).create(**campos)
         return aluno.cod_aluno
 
@@ -463,13 +429,16 @@ def _preparar_edicao(dados, mapa):
 def atualizar_aluno(cod_aluno, dados, fallback):
     """Atualiza aluno (idempotente); retorna linhas alteradas."""
     preparado = _preparar_edicao(dados, {})
+    # B02: edicao nunca vincula/desvincula login.
+    preparado.pop("ID_auth", None)
+    preparado.pop("id_auth", None)
     if "status" in preparado:
         status = _status_aluno_texto(preparado["status"])
         if status is None:
             preparado.pop("status")
         else:
             preparado["status"] = status
-    for campo in ("Cod_instrutor", "Cod_plano", "ID_auth"):
+    for campo in ("Cod_instrutor", "Cod_plano"):
         if campo in preparado:
             valor = _inteiro(preparado[campo])
             if valor is None:
@@ -485,7 +454,6 @@ def atualizar_aluno(cod_aluno, dados, fallback):
             campos[{
                 "Cod_instrutor": "cod_instrutor_id",
                 "Cod_plano": "cod_plano_id",
-                "ID_auth": "id_auth",
             }.get(chave, chave)] = valor
         return AlunoEspelho.objects.using(ALIAS_ERP).filter(
             cod_aluno=cod_aluno).update(**campos)
@@ -509,18 +477,16 @@ def _preparar_instrutor(dados):
     }
     if dados.get("data_admissao"):
         preparado["data_admissao"] = dados["data_admissao"]
-    id_auth = _inteiro(dados.get("ID_auth", dados.get("id_auth")))
-    if id_auth is not None:
-        preparado["ID_auth"] = id_auth
+    # B02: ID_auth nunca vem do formulario nem do e-mail. Vinculo
+    # so nasce no aceite do convite de primeiro acesso.
     return preparado
 
 
 def criar_instrutor(dados, fallback):
     """Cadastra instrutor; retorna cod_instrutor pelo ORM.
 
-    Mesmo vinculo ``ID_auth`` do cadastro de aluno: explicito ou
-    conta unica de mesmo e-mail ainda nao vinculada; nunca conta
-    inventada.
+    Nasce sem login, como o aluno: ``ID_auth`` so e preenchido no
+    aceite do convite de primeiro acesso (B02), nunca pelo e-mail.
     """
     preparado = _preparar_instrutor(dados)
 
@@ -533,11 +499,8 @@ def criar_instrutor(dados, fallback):
             "email": preparado["email"],
             "status": preparado["status"],
             "data_admissao": preparado.get("data_admissao"),
-            "id_auth_id": preparado.get("ID_auth"),
+            "id_auth_id": None,
         }
-        if campos["id_auth_id"] is None:
-            campos["id_auth_id"] = _id_auth_unico_por_email(
-                preparado["email"])
         instrutor = InstrutorEspelho.objects.using(ALIAS_ERP).create(
             **campos)
         return instrutor.cod_instrutor
@@ -550,20 +513,14 @@ def criar_instrutor(dados, fallback):
 def atualizar_instrutor(cod_instrutor, dados, fallback):
     """Atualiza instrutor (idempotente); retorna linhas alteradas."""
     preparado = _preparar_edicao(dados, {})
-    if "ID_auth" in preparado:
-        valor = _inteiro(preparado["ID_auth"])
-        if valor is None:
-            preparado.pop("ID_auth")
-        else:
-            preparado["ID_auth"] = valor
+    # B02: edicao nunca vincula/desvincula login.
+    preparado.pop("ID_auth", None)
+    preparado.pop("id_auth", None)
     if not preparado:
         return 0
 
     def escrita():
-        campos = {
-            ("id_auth_id" if chave == "ID_auth" else chave): valor
-            for chave, valor in preparado.items()
-        }
+        campos = dict(preparado)
         return InstrutorEspelho.objects.using(ALIAS_ERP).filter(
             cod_instrutor=cod_instrutor).update(**campos)
 

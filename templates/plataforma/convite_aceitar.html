@@ -19,9 +19,17 @@
       <div class="erp-auth-stat"><strong>Papel</strong><small>{{ papel_rotulo }}</small></div>
       <div class="erp-auth-stat"><strong>Convite</strong><small>uso único</small></div>
     </div>
+    {% elif primeiro_acesso and convite %}
+    <h1>Seu primeiro<br><em>acesso.</em></h1>
+    <p>{% if nome_convidado %}Olá, {{ nome_convidado }}. {% endif %}A administração da academia cadastrou você como {{ papel_rotulo }}. Crie seu usuário e sua senha para entrar.</p>
+    <div class="erp-auth-stats" aria-hidden="true">
+      <div class="erp-auth-stat"><strong>Papel</strong><small>{{ papel_rotulo }}</small></div>
+      <div class="erp-auth-stat"><strong>Convite</strong><small>uso único</small></div>
+      <div class="erp-auth-stat"><strong>Validade</strong><small>7 dias</small></div>
+    </div>
     {% else %}
     <h1>Convite de<br>primeiro <em>acesso.</em></h1>
-    <p>Este é o caminho do responsável pelo contrato para assumir a administração da própria academia.</p>
+    <p>Este é o caminho de quem foi convidado pela academia para criar o próprio usuário e senha.</p>
     {% endif %}
   </section>
   <section class="erp-auth-card">
@@ -30,7 +38,7 @@
     <div class="erp-alert erp-alert-erro" role="alert">{{ mensagem_estado }}</div>
     <a class="erp-auth-switch" href="{% url 'login' %}">Ir para o login da academia <strong>&rarr;</strong></a>
     {% else %}
-    <p class="sub">Convite para <strong>{{ convite.email }}</strong>, válido até {{ convite.expira_em|date:"d/m/Y" }}. Ao aceitar, você entra direto como {{ papel_rotulo }} da {{ academia.nome }}.</p>
+    <p class="sub">Convite para <strong>{{ convite.email }}</strong>, válido até {{ convite.expira_em|date:"d/m/Y" }}. Ao aceitar, você entra direto como {{ papel_rotulo }}{% if academia %} da {{ academia.nome }}{% endif %}.</p>
     {% if erros %}{% for erro in erros %}<div class="erp-alert erp-alert-erro" role="alert">{{ erro }}</div>{% endfor %}{% endif %}
     <form method="POST">
       {% csrf_token %}

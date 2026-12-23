@@ -459,3 +459,113 @@ class AuditoriaPlataforma(models.Model):
             detalhes=detalhes or {},
             ip=ip,
         )
+
+
+class ConvitePrimeiroAcesso(models.Model):
+    """Convite de primeiro acesso de aluno/instrutor (B02).
+
+    Separado do convite do responsavel porque aluno/instrutor
+    ainda nao tem ``academia_id`` no dominio (isolamento e o
+    pacote B01): o convite aponta para o registro de dominio pelo
+    papel + codigo, sem inventar academia. Token cru so no link
+    do e-mail; no banco, apenas o hash. Uso unico, prazo de 7
+    dias, reenvio revoga o anterior. Aceitar cria a conta e
+    vincula ``ID_auth`` somente neste registro -- e-mail igual
+    nunca vincula conta existente.
+    """
+
+    class Papel(models.TextChoices):
+        ALUNO = "aluno", "Aluno"
+        INSTRUTOR = "instrutor", "Instrutor"
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        ACEITO = "aceito", "Aceito"
+        REVOGADO = "revogado", "Revogado"
+        EXPIRADO = "expirado", "Expirado"
+
+    papel = models.CharField(max_length=20, choices=Papel.choices)
+    cod_registro = models.PositiveIntegerField()
+    nome = models.CharField(max_length=160, blank=True)
+    email = models.EmailField()
+    token_hash = models.CharField(max_length=64, unique=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDENTE)
+    expira_em = models.DateTimeField()
+    enviado_em = models.DateTimeField(null=True, blank=True)
+    aceito_em = models.DateTimeField(null=True, blank=True)
+    aceito_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="convites_primeiro_acesso_aceitos")
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="convites_primeiro_acesso_criados")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "plataforma_convite_primeiro_acesso"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["papel", "cod_registro", "status"],
+                         name="convite_pa_registro_idx"),
+            models.Index(fields=["email", "status"],
+                         name="convite_pa_email_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["papel", "cod_registro"],
+                condition=models.Q(status="pendente"),
+                name="convite_pa_pendente_unico"),
+        ]
+
+    def __str__(self):
+        return (f"Convite {self.papel} {self.cod_registro} "
+                f"para {self.email} ({self.status})")
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def emitir(cls, papel, cod_registro, nome, email,
+               dias_validade=7, criado_por=None):
+        """Cria o convite e devolve ``(convite, token_cru)``."""
+        token = secrets.token_urlsafe(32)
+        convite = cls.objects.create(
+            papel=papel,
+            cod_registro=cod_registro,
+            nome=(nome or "")[:160],
+            email=email,
+            token_hash=_hash_token(token),
+            expira_em=timezone.now() + timedelta(days=dias_validade),
+            criado_por=criado_por,
+        )
+        return convite, token
+
+    @classmethod
+    def por_token(cls, token):
+        if not token:
+            return None
+        return cls.objects.filter(token_hash=_hash_token(token)).first()
+
+    def esta_valido(self, agora=None):
+        agora = agora or timezone.now()
+        return self.status == self.Status.PENDENTE and self.expira_em > agora
+
+    def aceitar(self, usuario, agora=None):
+        agora = agora or timezone.now()
+        if not self.esta_valido(agora):
+            raise ValueError("convite invalido, expirado ou ja utilizado")
+        self.status = self.Status.ACEITO
+        self.aceito_em = agora
+        self.aceito_por = usuario
+        self.save(update_fields=["status", "aceito_em", "aceito_por"])
+        return self
+
+    def revogar(self):
+        if self.status == self.Status.PENDENTE:
+            self.status = self.Status.REVOGADO
+            self.save(update_fields=["status"])
+        return self

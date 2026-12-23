@@ -77,9 +77,12 @@ def sessao(client, papel, **extra):
 
 
 class RotasPublicasEPapeisTests(SimpleTestCase):
-    def test_login_e_cadastro_abrem_sem_sessao(self):
+    def test_login_abre_e_cadastro_publico_esta_fechado(self):
         self.assertEqual(self.client.get("/").status_code, 200)
-        self.assertEqual(self.client.get("/register/").status_code, 200)
+        resposta = self.client.get("/register/")
+        self.assertEqual(resposta.status_code, 410)
+        self.assertContains(resposta, "Acesso por convite",
+                            status_code=410)
 
     def test_dashboard_exige_login(self):
         resposta = self.client.get("/dashboard/")
@@ -952,7 +955,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
             _conexao_disponivel=lambda: True,
         )
 
-    def test_criar_aluno_orm_status_texto_e_vincula_conta_unica(self):
+    def test_criar_aluno_orm_status_texto_e_nasce_sem_login(self):
         alunos = MagicMock()
         alunos.using.return_value.filter.return_value.exists.return_value = False
         alunos.using.return_value.create.return_value = SimpleNamespace(
@@ -980,11 +983,9 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         self.assertEqual(campos["cod_plano_id"], 1)
         # Coluna varchar no DDL: formato unico 'true'/'false'.
         self.assertEqual(campos["status"], "true")
-        self.assertEqual(campos["id_auth"], 9)
-        filtro_auth = auth.using.return_value.filter.call_args.kwargs
-        self.assertEqual(filtro_auth["email__iexact"], "a@x.com")
-        self.assertFalse(filtro_auth["is_staff"])
-        self.assertFalse(filtro_auth["is_superuser"])
+        # B02: mesmo existindo conta com o e-mail, aluno nasce sem
+        # login; vinculo so no aceite do convite.
+        self.assertIsNone(campos["id_auth"])
 
     def test_sem_orm_criar_aluno_fallback_normalizado_sem_inventar_login(self):
         recebidos = []
@@ -996,26 +997,25 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         self.assertIsNone(recebidos[0]["documento"])
         self.assertNotIn("ID_auth", recebidos[0])
 
-    def test_vinculo_id_auth_recusa_email_duplicado_ou_ja_vinculado(self):
-        auth = MagicMock()
-        modelo_auth = MagicMock()
-        modelo_auth.objects = auth
-        alunos = MagicMock()
-        instrutores = MagicMock()
-        with patch.object(escritas_orm, "get_user_model",
-                          return_value=modelo_auth), \
-                patch.object(escritas_orm.AlunoEspelho, "objects", alunos), \
-                patch.object(escritas_orm.InstrutorEspelho, "objects",
-                             instrutores):
-            auth.using.return_value.filter.return_value.values.return_value = [
-                {"id": 9}, {"id": 10}]
-            self.assertIsNone(
-                escritas_orm._id_auth_unico_por_email("a@x.com"))
-            auth.using.return_value.filter.return_value.values.return_value = [
-                {"id": 9}]
-            alunos.using.return_value.filter.return_value.exists.return_value = True
-            self.assertIsNone(
-                escritas_orm._id_auth_unico_por_email("a@x.com"))
+    def test_edicao_ignora_id_auth_do_formulario(self):
+        # B02: nem cadastro nem edicao vinculam login por e-mail ou
+        # por ID_auth digitado; so o aceite do convite vincula.
+        recebidos = []
+        escritas_orm.atualizar_aluno(
+            5, {"nome": "Aluno", "email": "a@x.com", "ID_auth": 9},
+            lambda dados: recebidos.append(dados))
+        self.assertNotIn("ID_auth", recebidos[0])
+        recebidos = []
+        escritas_orm.atualizar_instrutor(
+            2, {"nome": "Instrutor", "email": "i@x.com",
+                "ID_auth": 9},
+            lambda dados: recebidos.append(dados))
+        self.assertNotIn("ID_auth", recebidos[0])
+        recebidos = []
+        escritas_orm.criar_instrutor(
+            {"nome": "Instrutor", "email": "i@x.com", "ID_auth": 9},
+            lambda dados: recebidos.append(dados))
+        self.assertNotIn("ID_auth", recebidos[0])
 
     def test_criar_instrutor_campo_opcional_vazio_nao_vira_none(self):
         manager = MagicMock()

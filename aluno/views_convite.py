@@ -10,6 +10,11 @@ Estados recusados com erro claro e sem criar conta parcial:
 link invalido, convite cancelado/expirado/ja utilizado, academia
 suspensa/cancelada, username/e-mail duplicado, senha fraca ou
 divergente e username reservado ao dono da plataforma.
+
+O mesmo desenho vale para aluno/instrutor (B02, rota
+``/convite/primeiro-acesso/<token>/``): o aceite cria a conta e
+vincula ``ID_auth`` somente ao registro do convite. Conta ja
+existente com o e-mail nunca e vinculada por aqui.
 """
 
 import hashlib
@@ -28,10 +33,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
 from . import autenticacao, convites
+from .models_espelho import AlunoEspelho, InstrutorEspelho
 from .models_plataforma import (
     Academia,
     AuditoriaPlataforma,
     ConviteAcademia,
+    ConvitePrimeiroAcesso,
     VinculoAcademia,
 )
 
@@ -287,3 +294,272 @@ class _AceiteRecusado(Exception):
         super().__init__(mensagem)
         self.codigo = codigo
         self.mensagem = mensagem
+
+
+# --- Primeiro acesso de aluno/instrutor (B02) ----------------------
+
+def _status_ativo(valor):
+    if isinstance(valor, bool):
+        return valor
+    texto = str(valor or "").strip().lower()
+    if texto in ("true", "t", "1", "ativo", "ativa", "sim", "s", "on"):
+        return True
+    if texto in ("false", "f", "0", "inativo", "inativa", "nao",
+                 "não", "n", "off"):
+        return False
+    return None
+
+
+def _registro_primeiro_acesso(convite, alias, travar=False):
+    """Linha de dominio do convite, ou None."""
+    if convite.papel == "aluno":
+        consulta = AlunoEspelho.objects.using(alias).filter(
+            cod_aluno=convite.cod_registro)
+    else:
+        consulta = InstrutorEspelho.objects.using(alias).filter(
+            cod_instrutor=convite.cod_registro)
+    if travar:
+        consulta = consulta.select_for_update()
+    return consulta.first()
+
+
+def _estado_primeiro_acesso(convite, alias=None):
+    """(codigo, mensagem); codigo '' = pode aceitar."""
+    if convite is None:
+        return ("invalido",
+                "Este link de convite não é válido. Confira o link "
+                "do e-mail ou peça um novo convite à administração "
+                "da academia.")
+    if convite.status == ConvitePrimeiroAcesso.Status.ACEITO:
+        return ("aceito",
+                "Este convite já foi utilizado. Se foi você, entre "
+                "pelo login da academia com o usuário criado.")
+    if convite.status == ConvitePrimeiroAcesso.Status.REVOGADO:
+        return ("cancelado",
+                "Este convite foi cancelado ou substituído por um "
+                "novo. Use o link mais recente ou peça um novo "
+                "convite à administração da academia.")
+    if convite.status == ConvitePrimeiroAcesso.Status.EXPIRADO \
+            or convite.expira_em <= timezone.now():
+        return ("expirado",
+                "Este convite expirou. Peça à administração da "
+                "academia para reenviar o convite.")
+    if not convites.primeiro_acesso_disponivel():
+        return ("indisponivel",
+                "O primeiro acesso ainda não foi liberado neste "
+                "servidor. Tente de novo mais tarde ou fale com a "
+                "administração da academia.")
+    alias = alias or convites.alias()
+    try:
+        registro = _registro_primeiro_acesso(convite, alias)
+    except DatabaseError:
+        return ("indisponivel",
+                "O primeiro acesso está indisponível agora. Tente "
+                "de novo em alguns minutos.")
+    rotulo = PAPEIS_ROTULOS.get(convite.papel, convite.papel)
+    if registro is None:
+        return ("invalido",
+                f"O cadastro de {rotulo} deste convite não existe "
+                "mais. Peça um novo convite à administração da "
+                "academia.")
+    if _status_ativo(registro.status) is False:
+        return ("inativo",
+                f"Seu cadastro de {rotulo} está inativo no momento, "
+                "então o primeiro acesso está pausado. Fale com a "
+                "administração da academia.")
+    id_auth = (registro.id_auth if convite.papel == "aluno"
+               else registro.id_auth_id)
+    if id_auth:
+        return ("ja_vinculado",
+                f"Este cadastro de {rotulo} já tem login vinculado. "
+                "Entre pelo login da academia ou peça ajuda à "
+                "administração.")
+    if (registro.email or "").strip().lower() != convite.email:
+        return ("email_trocado",
+                "O e-mail do cadastro mudou depois que este convite "
+                "foi emitido, então ele não vale mais. Peça um novo "
+                "convite à administração da academia.")
+    return "", ""
+
+
+def _contexto_primeiro_acesso(convite, codigo, mensagem,
+                              valores=None):
+    return {
+        "convite": convite,
+        "academia": None,
+        "nome_convidado": convite.nome if convite else "",
+        "papel_rotulo": PAPEIS_ROTULOS.get(
+            convite.papel, convite.papel) if convite else "",
+        "estado": codigo,
+        "mensagem_estado": mensagem,
+        "valores": valores or {},
+        "username_sugerido": _sugestao_username(
+            convite.email) if convite else "",
+        "primeiro_acesso": True,
+    }
+
+
+@never_cache
+def convite_primeiro_acesso_aceitar(request, token):
+    alias = convites.alias()
+    try:
+        convite = (ConvitePrimeiroAcesso.objects.using(alias)
+                   .filter(token_hash=hashlib.sha256(
+                       token.encode("utf-8")).hexdigest()).first())
+    except DatabaseError:
+        logger.warning("Aceite de primeiro acesso sem banco")
+        return render(
+            request, "plataforma/convite_aceitar.html",
+            _contexto_primeiro_acesso(
+                None, "indisponivel",
+                "O primeiro acesso está indisponível agora. Tente "
+                "de novo em alguns minutos."),
+            status=503)
+
+    codigo, mensagem = _estado_primeiro_acesso(convite, alias)
+    if request.method != "POST":
+        return render(request, "plataforma/convite_aceitar.html",
+                      _contexto_primeiro_acesso(
+                          convite, codigo, mensagem))
+    if _tentativas_excedidas(request, token):
+        return render(request, "plataforma/convite_aceitar.html",
+                      _contexto_primeiro_acesso(
+                          convite, "bloqueado",
+                          "Muitas tentativas. Aguarde alguns "
+                          "minutos e tente de novo."),
+                      status=429)
+    if codigo:
+        return render(request, "plataforma/convite_aceitar.html",
+                      _contexto_primeiro_acesso(
+                          convite, codigo, mensagem))
+
+    username = (request.POST.get("username") or "").strip()
+    senha = request.POST.get("password1") or ""
+    confirmacao = request.POST.get("password2") or ""
+    valores = {"username": username}
+    erros = []
+    if not username or len(username) > 150 \
+            or not _USERNAME_RE.match(username):
+        erros.append(
+            "Escolha um usuário válido: letras, números e . @ + - _")
+    elif autenticacao.eh_dono_plataforma(username):
+        erros.append("Este usuário não está disponível.")
+    if senha != confirmacao:
+        erros.append("As senhas não coincidem.")
+
+    User = get_user_model()
+    if not erros:
+        candidato = User(username=username, email=convite.email)
+        try:
+            validate_password(senha, user=candidato)
+        except ValidationError as erro:
+            for detalhe in erro.error_list:
+                erros.append(_SENHA_ERROS_PT.get(
+                    detalhe.code,
+                    "A senha não atende às regras de segurança."))
+    if erros:
+        _registrar_tentativa(request, token)
+        contexto = _contexto_primeiro_acesso(convite, "", "", valores)
+        contexto["erros"] = erros
+        return render(request, "plataforma/convite_aceitar.html",
+                      contexto)
+
+    nome = (convite.nome or "").strip()
+    primeiro, _, resto = nome.partition(" ")
+    try:
+        with transaction.atomic(using=alias):
+            # Trava convite e registro: dois cliques simultaneos
+            # nao criam duas contas nem vinculam duas vezes.
+            travado = (ConvitePrimeiroAcesso.objects.using(alias)
+                       .select_for_update().get(pk=convite.pk))
+            codigo, mensagem = _estado_primeiro_acesso(travado, alias)
+            if codigo:
+                raise _AceiteRecusado(codigo, mensagem)
+            registro = _registro_primeiro_acesso(
+                travado, alias, travar=True)
+            if registro is None:
+                raise _AceiteRecusado(
+                    "invalido",
+                    "O cadastro deste convite não existe mais. "
+                    "Peça um novo convite à administração.")
+            if User.objects.using(alias).filter(
+                    username__iexact=username).exists():
+                raise _AceiteRecusado(
+                    "", "Este usuário já existe. Escolha outro.")
+            if User.objects.using(alias).filter(
+                    email__iexact=travado.email).exists():
+                # B02: conta existente nunca e vinculada pelo
+                # convite nem pelo e-mail.
+                raise _AceiteRecusado(
+                    "", "Já existe uma conta com este e-mail. "
+                        "Entre pelo login da academia ou peça ajuda "
+                        "à administração.")
+            usuario = User.objects.db_manager(alias).create_user(
+                username=username, email=travado.email,
+                password=senha, first_name=primeiro[:150],
+                last_name=resto[:150], is_superuser=False,
+                is_staff=False, is_active=True)
+            if travado.papel == "aluno":
+                atualizados = (
+                    AlunoEspelho.objects.using(alias)
+                    .filter(cod_aluno=travado.cod_registro,
+                            id_auth__isnull=True)
+                    .update(id_auth=usuario.pk))
+            else:
+                atualizados = (
+                    InstrutorEspelho.objects.using(alias)
+                    .filter(cod_instrutor=travado.cod_registro,
+                            id_auth__isnull=True)
+                    .update(id_auth_id=usuario.pk))
+            if atualizados != 1:
+                raise _AceiteRecusado(
+                    "ja_vinculado",
+                    "Este cadastro já tem login vinculado. Entre "
+                    "pelo login da academia ou peça ajuda à "
+                    "administração.")
+            travado.aceitar(usuario)
+            AuditoriaPlataforma.registrar(
+                "convite_primeiro_acesso_aceito", academia=None,
+                ator=usuario, entidade=travado.papel,
+                entidade_id=travado.cod_registro,
+                detalhes={"email": travado.email,
+                          "papel": travado.papel},
+                ator_rotulo=username)
+            convite = travado
+            usuario_id = usuario.pk
+    except _AceiteRecusado as recusa:
+        _registrar_tentativa(request, token)
+        contexto = _contexto_primeiro_acesso(
+            convite, recusa.codigo, recusa.mensagem, valores)
+        if not recusa.codigo:
+            contexto["erros"] = [recusa.mensagem]
+            contexto["mensagem_estado"] = ""
+        return render(request, "plataforma/convite_aceitar.html",
+                      contexto)
+    except IntegrityError:
+        _registrar_tentativa(request, token)
+        contexto = _contexto_primeiro_acesso(convite, "", "", valores)
+        contexto["erros"] = [
+            "Este usuário já existe ou o convite acabou de ser "
+            "utilizado. Confira e tente de novo."]
+        return render(request, "plataforma/convite_aceitar.html",
+                      contexto)
+
+    cache.delete(_chave_tentativas(request, token))
+    request.session.flush()
+    request.session["username"] = username
+    request.session["user_id"] = usuario_id
+    request.session["papel"] = convite.papel
+    if convite.papel == "aluno":
+        request.session["cod_aluno"] = convite.cod_registro
+    else:
+        request.session["cod_instrutor"] = convite.cod_registro
+    messages.success(
+        request,
+        f"Bem-vindo(a). Sua conta de "
+        f"{PAPEIS_ROTULOS.get(convite.papel, convite.papel)} "
+        "está pronta.")
+    if convite.papel == "aluno":
+        return redirect("perfil", cod_aluno=convite.cod_registro)
+    return redirect("dashboard_instrutor",
+                    cod_instrutor=convite.cod_registro)

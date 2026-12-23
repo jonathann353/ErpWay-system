@@ -613,6 +613,27 @@
     </div>
 </div>
 
+<!-- ===== Modal: convite de primeiro acesso (B02) ===== -->
+<div id="modalConvitePrimeiroAcesso" class="erp-modal hidden">
+    <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalConvitePrimeiroAcesso')" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Primeiro acesso</p>
+        <h2 class="erp-title">Enviar convite</h2>
+        <p class="erp-muted" style="margin-top:10px">Convite para <b id="conviteNome"></b> (<span id="convitePapel"></span>). O link pessoal vale por 7 dias, é de uso único e só vincula este cadastro. Reenviar invalida o link anterior.</p>
+        <div id="conviteErro" class="erp-alert erp-alert-erro" role="alert" style="margin-top:12px;display:none"></div>
+        <form id="formConvitePrimeiroAcesso" method="post" style="margin-top:14px">
+            {% csrf_token %}
+            <div><label class="erp-muted" for="convite-email">E-mail do cadastro</label>
+            <input id="convite-email" name="email" type="email" required class="erp-input" placeholder="nome@exemplo.com"></div>
+            <p class="erp-muted" style="margin-top:8px">Se corrigir o e-mail aqui, ele também é atualizado no cadastro. Conta já existente com este e-mail nunca é vinculada pelo convite.</p>
+            <div class="flex justify-end gap-4" style="margin-top:14px">
+                <button type="button" onclick="closeModal('modalConvitePrimeiroAcesso')" class="erp-btn-ghost">Cancelar</button>
+                <button type="submit" class="erp-btn">Enviar convite</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <nav class="erp-bottombar" aria-label="Navegação principal">
     <a class="ativo" href="{% url 'dashboard' %}">Início</a>
     <button type="button" onclick="openModal('modalAgendarAula')">Agendar aula</button>
@@ -684,7 +705,9 @@
         pdfAluno: "{% url 'gerar_relatorio_pdf' cod_aluno=0 %}",
         editarInstrutor: "{% url 'editar_instrutor' cod_instrutor=0 %}",
         excluirInstrutor: "{% url 'excluir_instrutor' cod_instrutor=0 %}",
-        pdfInstrutor: "{% url 'gerar_relatorio_pdf_instrutor' cod_instrutor=0 %}"
+        pdfInstrutor: "{% url 'gerar_relatorio_pdf_instrutor' cod_instrutor=0 %}",
+        conviteAluno: "{% url 'enviar_convite_primeiro_acesso' papel='aluno' codigo=0 %}",
+        conviteInstrutor: "{% url 'enviar_convite_primeiro_acesso' papel='instrutor' codigo=0 %}"
     };
     function urlComCodigo(modelo, codigo) {
         return modelo.replace(/\/0\/?$/, '/' + encodeURIComponent(codigo) + '/');
@@ -693,6 +716,7 @@
         const cod = esc(aluno.cod_aluno);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="editar" data-cod="${cod}">Editar</button>`
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="convite" data-cod="${cod}">Convite</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-aluno="excluir" data-cod="${cod}">Excluir</button>`
             + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfAluno, aluno.cod_aluno)}">PDF</a>`;
     }
@@ -700,6 +724,7 @@
         const cod = esc(instrutor.cod_instrutor);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="editar" data-cod="${cod}">Editar</button>`
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="convite" data-cod="${cod}">Convite</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-instrutor="excluir" data-cod="${cod}">Excluir</button>`
             + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfInstrutor, instrutor.cod_instrutor)}">PDF</a>`;
     }
@@ -731,6 +756,17 @@
         const el = document.getElementById(id);
         if (el) el.value = valor || '';
     }
+    function abrirConvite(papel, codigo, nome, email, mensagem) {
+        document.getElementById('formConvitePrimeiroAcesso').action =
+            urlComCodigo(papel === 'aluno' ? URLS_ADMIN.conviteAluno : URLS_ADMIN.conviteInstrutor, codigo);
+        preencher('conviteNome', nome);
+        preencher('convitePapel', papel);
+        valorCampo('convite-email', limpaNone(email));
+        const erro = document.getElementById('conviteErro');
+        if (mensagem) { erro.textContent = mensagem; erro.style.display = 'block'; }
+        else { erro.textContent = ''; erro.style.display = 'none'; }
+        openModal('modalConvitePrimeiroAcesso');
+    }
     document.addEventListener('click', function (ev) {
         const btnAluno = ev.target.closest('[data-acao-aluno]');
         if (btnAluno) {
@@ -756,6 +792,8 @@
                 valorCampo('ed-aluno-instrutor', aluno.cod_instrutor);
                 valorCampo('ed-aluno-plano', aluno.cod_plano);
                 openModal('modalEditarAluno');
+            } else if (btnAluno.dataset.acaoAluno === 'convite') {
+                abrirConvite('aluno', aluno.cod_aluno, nomeCompleto, aluno.email, '');
             } else if (btnAluno.dataset.acaoAluno === 'excluir') {
                 document.getElementById('formExcluirAluno').action = urlComCodigo(URLS_ADMIN.excluirAluno, aluno.cod_aluno);
                 preencher('excluirAlunoNome', nomeCompleto);
@@ -785,6 +823,8 @@
                 valorCampo('ed-inst-funcao', instrutor.funcao);
                 valorCampo('ed-inst-status', instrutor.status === 'Ativo' || instrutor.status === 'Inativo' ? instrutor.status : '');
                 openModal('modalEditarInstrutor');
+            } else if (btnInst.dataset.acaoInstrutor === 'convite') {
+                abrirConvite('instrutor', instrutor.cod_instrutor, instrutor.nome, instrutor.email, '');
             } else if (btnInst.dataset.acaoInstrutor === 'excluir') {
                 document.getElementById('formExcluirInstrutor').action = urlComCodigo(URLS_ADMIN.excluirInstrutor, instrutor.cod_instrutor);
                 preencher('excluirInstrutorNome', instrutor.nome);
@@ -947,6 +987,14 @@ document.querySelectorAll('#fatSeg button').forEach(function(b){b.addEventListen
 </script>
 
 <script>
+{% if convite_reabrir %}{{ convite_reabrir|json_script:"convite-reabrir" }}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const dados = JSON.parse(document.getElementById('convite-reabrir').textContent);
+    abrirConvite(dados.papel, dados.codigo, dados.nome, dados.email, dados.mensagem);
+});
+</script>
+{% endif %}
 /* Fechar modal de tres jeitos em todos os modais: X, clique fora, Fechar/Cancelar (+ Escape). */
 (function(){
   function fechar(m){ if(!m) return; m.classList.add('hidden'); m.classList.remove('flex'); }

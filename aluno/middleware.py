@@ -1,6 +1,7 @@
 """Separacao de areas: academia x dono da plataforma.
 
-- Anonimo: so login da academia (/), cadastro, webhook, estaticos e
+- Anonimo: so login da academia (/), pagina de acesso por
+  convite (/register/, sem criar conta), webhook, estaticos e
   o login proprio do dono (/dono/login/). Qualquer outra rota do
   dono cai no login do dono; o resto, no login da academia.
 - Sessao de academia (admin/instrutor/aluno): nunca abre /dono/* --

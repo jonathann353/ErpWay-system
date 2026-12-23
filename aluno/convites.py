@@ -19,16 +19,18 @@ from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.utils import timezone
 
-from .models_plataforma import ConviteAcademia
+from .models_plataforma import ConviteAcademia, ConvitePrimeiroAcesso
 
 logger = logging.getLogger(__name__)
 
 CONVITE_DIAS = 7
 TABELA_VINCULO = "plataforma_vinculo_academia"
+TABELA_PRIMEIRO_ACESSO = "plataforma_convite_primeiro_acesso"
 
 MOTIVO_SMTP_NAO_CONFIGURADO = "smtp_nao_configurado"
 MOTIVO_MIGRATION_PENDENTE = "migration_0004_pendente"
 MOTIVO_FALHA_ENVIO = "falha_no_envio"
+MOTIVO_MIGRATION_0005_PENDENTE = "migration_0005_pendente"
 
 MOTIVOS_ROTULOS = {
     MOTIVO_SMTP_NAO_CONFIGURADO:
@@ -39,6 +41,9 @@ MOTIVOS_ROTULOS = {
     MOTIVO_FALHA_ENVIO:
         "envio pendente: o servidor de e-mail recusou; "
         "reenvie para tentar de novo",
+    MOTIVO_MIGRATION_0005_PENDENTE:
+        "envio pendente: aguardando a migration 0005 "
+        "(convite de aluno/instrutor)",
 }
 
 
@@ -46,15 +51,24 @@ def alias():
     return "erp" if "erp" in settings.DATABASES else "default"
 
 
-def vinculo_disponivel():
-    """True somente com a tabela de vinculo (migration 0004)."""
+def _tabela_disponivel(nome):
     try:
         with connections[alias()].cursor() as cursor:
             tabelas = set(connections[alias()].introspection
                           .table_names(cursor))
     except DatabaseError:
         return False
-    return TABELA_VINCULO in tabelas
+    return nome in tabelas
+
+
+def vinculo_disponivel():
+    """True somente com a tabela de vinculo (migration 0004)."""
+    return _tabela_disponivel(TABELA_VINCULO)
+
+
+def primeiro_acesso_disponivel():
+    """True somente com a tabela do convite aluno/instrutor (0005)."""
+    return _tabela_disponivel(TABELA_PRIMEIRO_ACESSO)
 
 
 def email_configurado():
@@ -150,6 +164,118 @@ def tentar_enviar(request, academia, convite, token):
         logger.warning(
             "Envio do convite da academia %s falhou (%s)",
             academia.pk, type(erro).__name__)
+        return False, MOTIVO_FALHA_ENVIO
+    if not enviados:
+        return False, MOTIVO_FALHA_ENVIO
+    convite.enviado_em = timezone.now()
+    convite.save(update_fields=["enviado_em"])
+    return True, ""
+
+
+# --- Convite de primeiro acesso de aluno/instrutor (B02) ----------
+# Mesmo padrao do convite do responsavel: token cru so no link do
+# e-mail, hash no banco, uso unico, 7 dias, reenvio revoga o
+# anterior e envio honesto sem SMTP/migration.
+
+PAPEIS_PRIMEIRO_ACESSO = ("aluno", "instrutor")
+
+
+def motivo_primeiro_acesso_pendente():
+    """Codigo do motivo atual, ou '' se da para enviar agora."""
+    if not primeiro_acesso_disponivel():
+        return MOTIVO_MIGRATION_0005_PENDENTE
+    if not email_configurado():
+        return MOTIVO_SMTP_NAO_CONFIGURADO
+    return ""
+
+
+def pendente_primeiro_acesso(papel, cod_registro):
+    return (ConvitePrimeiroAcesso.objects
+            .filter(papel=papel, cod_registro=cod_registro,
+                    status=ConvitePrimeiroAcesso.Status.PENDENTE)
+            .order_by("-criado_em").first())
+
+
+def emitir_primeiro_acesso(papel, cod_registro, nome, email,
+                           criado_por=None):
+    """Revoga pendentes do registro e emite novo.
+
+    Retorna (convite, token, era_reenvio). Deve rodar dentro da
+    transacao de quem chamou; o e-mail sai depois do commit.
+    """
+    pendentes = list(ConvitePrimeiroAcesso.objects.filter(
+        papel=papel, cod_registro=cod_registro,
+        status=ConvitePrimeiroAcesso.Status.PENDENTE))
+    for pendente in pendentes:
+        pendente.revogar()
+    convite, token = ConvitePrimeiroAcesso.emitir(
+        papel, cod_registro, nome, email,
+        dias_validade=CONVITE_DIAS, criado_por=criado_por)
+    return convite, token, bool(pendentes)
+
+
+def revogar_primeiro_acesso(papel, cod_registro):
+    """Revoga pendentes do registro; retorna quantos foram.
+
+    Troca de e-mail, inativacao e exclusao chamam isto: convite
+    emitido para um estado que nao existe mais nao pode valer.
+    Sem a tabela (0005 nao aplicada), nao ha convite para revogar.
+    """
+    if not primeiro_acesso_disponivel():
+        return 0
+    revogados = 0
+    for pendente in ConvitePrimeiroAcesso.objects.filter(
+            papel=papel, cod_registro=cod_registro,
+            status=ConvitePrimeiroAcesso.Status.PENDENTE):
+        pendente.revogar()
+        revogados += 1
+    return revogados
+
+
+def link_primeiro_acesso(request, token):
+    caminho = reverse("convite_primeiro_acesso_aceitar", args=[token])
+    base = getattr(settings, "ERP_BASE_URL", "") or ""
+    if base:
+        return base + caminho
+    return request.build_absolute_uri(caminho)
+
+
+def _corpo_email_primeiro_acesso(convite, link):
+    nome = convite.nome or "aluno(a)"
+    papel = "aluno" if convite.papel == "aluno" else "instrutor"
+    return (
+        f"Olá, {nome}.\\n\\n"
+        f"A administração da academia cadastrou você como {papel} "
+        "no ERP Way Systems e convidou você para o primeiro "
+        "acesso.\\n\\n"
+        "Para criar seu usuário e sua senha, abra o link abaixo "
+        f"em até {CONVITE_DIAS} dias:\\n\\n"
+        f"{link}\\n\\n"
+        "O link é pessoal e de uso único: depois de aceitar, ele "
+        "deixa de funcionar. Se você não esperava este convite, "
+        "ignore este e-mail e avise a academia.\\n\\n"
+        "ERP Way Systems\\n"
+    )
+
+
+def tentar_enviar_primeiro_acesso(request, convite, token):
+    """Tenta enviar; retorna (enviado, codigo_do_motivo)."""
+    motivo = motivo_primeiro_acesso_pendente()
+    if motivo:
+        return False, motivo
+    try:
+        enviados = send_mail(
+            subject="Primeiro acesso ao ERP Way Systems",
+            message=_corpo_email_primeiro_acesso(
+                convite, link_primeiro_acesso(request, token)),
+            from_email=settings.DEFAULT_FROM_EMAIL or None,
+            recipient_list=[convite.email],
+            fail_silently=False,
+        )
+    except Exception as erro:
+        logger.warning(
+            "Envio do convite de primeiro acesso %s %s falhou (%s)",
+            convite.papel, convite.cod_registro, type(erro).__name__)
         return False, MOTIVO_FALHA_ENVIO
     if not enviados:
         return False, MOTIVO_FALHA_ENVIO

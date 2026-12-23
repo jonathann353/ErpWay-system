@@ -21,6 +21,10 @@ Cenarios liberados por esta pre-checagem:
 - ``pronto_0004``: 0001-0003 aplicadas, tabelas base presentes e
   so a ``0004`` (vinculo do responsavel) pendente -> aplicar so o
   app ``aluno`` no alias ``erp`` cria a tabela nova.
+- ``pronto_0005``: 0001-0004 aplicadas, 6 de 7 tabelas
+  ``plataforma_*`` presentes e so a ``0005`` (convite de
+  aluno/instrutor, B02) pendente -> aplicar so o app ``aluno`` no
+  alias ``erp`` cria a tabela nova.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -40,8 +44,10 @@ MIGRATIONS_ALUNO = (
     "0002_plataforma_router_models",
     "0003_area_do_dono",
     "0004_vinculo_academia",
+    "0005_convite_primeiro_acesso",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
+MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -59,9 +65,12 @@ TABELAS_PLATAFORMA = (
     "plataforma_convite_academia",
     "plataforma_auditoria",
     "plataforma_vinculo_academia",
+    "plataforma_convite_primeiro_acesso",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
+TABELA_PRIMEIRO_ACESSO = TABELAS_PLATAFORMA[6]
+TABELAS_ATE_0004 = TABELAS_PLATAFORMA[:6]
 COLUNAS_0003 = {
     "plataforma_academia": {
         "nome_responsavel", "status_anterior", "trial_termina_em",
@@ -99,6 +108,9 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         t for t in TABELAS_PLATAFORMA if t in tabelas}
     base_existentes = {t for t in TABELAS_BASE if t in tabelas}
     vinculo_existe = TABELA_VINCULO in tabelas
+    primeiro_acesso_existe = TABELA_PRIMEIRO_ACESSO in tabelas
+    ate_0004_existentes = {
+        t for t in TABELAS_ATE_0004 if t in tabelas}
 
     faltando_vivas = [t for t in TABELAS_VIVAS if t not in tabelas]
     if faltando_vivas:
@@ -129,7 +141,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0003)):
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0004),
+            set(MIGRATIONS_ATE_0003)):
         motivos.append(
             "registros aluno parciais: "
             + ", ".join(sorted(aluno_registradas)))
@@ -152,6 +165,24 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "aluno aplicado, mas registros internos incompletos"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0004):
+        if len(ate_0004_existentes) != len(TABELAS_ATE_0004) \
+                or primeiro_acesso_existe:
+            return "parar", [
+                "0001-0004 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0005"]
+        for tabela, esperadas in COLUNAS_0003.items():
+            faltando = esperadas - set(colunas.get(tabela, {}))
+            if faltando:
+                return "parar", [
+                    f"colunas da 0003 ausentes em {tabela}: "
+                    + ", ".join(sorted(faltando))]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0004 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0005", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0003):
         if len(base_existentes) != len(TABELAS_BASE) or vinculo_existe:
@@ -252,7 +283,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(
                 "Migrations ja aplicadas; nenhum migrate necessario. "
                 "Valide /dono/ e as telas da academia."))
-        elif cenario in ("pronto_aluno", "pronto_0004"):
+        elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

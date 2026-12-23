@@ -31,14 +31,16 @@ from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
-from . import autenticacao, escritas_orm, leituras_orm
+from . import autenticacao, convites, escritas_orm, leituras_orm
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
-from django.db import IntegrityError
+from django.contrib.auth import get_user_model
+from django.core.validators import validate_email
+from django.db import DatabaseError, IntegrityError, transaction
 from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from xml.sax.saxutils import escape as xml_escape
@@ -855,6 +857,7 @@ def editar_aluno(request, cod_aluno):
         logger.exception('Erro ao atualizar aluno %s', cod_aluno)
         messages.error(request, 'Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
         return redirect(destino, **destino_kwargs)
+    _revogar_convite_se_mudou(request, 'aluno', cod_aluno, antes, dados)
     messages.success(request, 'Aluno atualizado com sucesso!')
     # Notificacao e efeito colateral: falha aqui nao pode virar
     # "Erro ao atualizar aluno" depois de o aluno ja ter sido salvo.
@@ -902,12 +905,15 @@ def editar_instrutor(request, cod_instrutor):
     status_novo = status_bool(request.POST.get("status"))
     if status_novo is not None:
         dados["status"] = status_novo
+    antes = _linha('instrutor', 'cod_instrutor', cod_instrutor)
     try:
         escritas_orm.atualizar_instrutor(
             cod_instrutor, dados,
             lambda dados_supabase: supabase.table("instrutor")
             .update(dados_supabase).eq("cod_instrutor", cod_instrutor)
             .execute())
+        _revogar_convite_se_mudou(
+            request, 'instrutor', cod_instrutor, antes, dados)
         messages.success(request, 'Instrutor atualizado com sucesso!')
         _notificar(request, [('instrutor', cod_instrutor)], 'instrutor_editado',
                    'Seu cadastro foi atualizado',
@@ -958,6 +964,8 @@ def excluir_aluno(request, cod_aluno):
         return redirect('dashboard')
     antes = _linha('aluno', 'cod_aluno', cod_aluno)
     ok, msg = _excluir_com_fallback("aluno", "cod_aluno", cod_aluno, 'Aluno')
+    if ok:
+        _revogar_convite_primeiro_acesso(request, 'aluno', cod_aluno)
     (messages.success if ok else messages.error)(request, msg)
     if ok:
         nome_aluno = nome_completo(antes.get('nome'), antes.get('sobrenome')) or 'Aluno'
@@ -975,6 +983,9 @@ def excluir_instrutor(request, cod_instrutor):
     if request.method != "POST":
         return redirect('dashboard')
     ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
+    if ok:
+        _revogar_convite_primeiro_acesso(
+            request, 'instrutor', cod_instrutor)
     (messages.success if ok else messages.error)(request, msg)
     if ok:
         _notificar(request, [('instrutor', cod_instrutor)], 'instrutor_excluido',
@@ -1762,6 +1773,9 @@ def dashboard(request):
         'aulas_experimentais': aulas_experimentais,
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
+        # Erro no modal de convite reabre com o e-mail digitado.
+        'convite_reabrir': request.session.pop(
+            'convite_primeiro_acesso_erro', None),
     })
     
 def cadastrar_instrutor(request):
@@ -2866,51 +2880,168 @@ def gerar_relatorio_pdf_instrutor(request, cod_instrutor):
 ###########
 
 def register_view(request):
-    if request.method == "POST":
-        username = request.POST.get("username")
-        email = request.POST.get("email")
-        password1 = request.POST.get("password1")
-        password2 = request.POST.get("password2")
+    """Cadastro publico fechado (B02): acesso somente por convite.
 
-        if password1 != password2:
-            messages.error(request, "As senhas não coincidem.")
-            return render(request, "accounts/register.html")
+    A rota continua existindo so para explicar o caminho certo.
+    Nenhuma conta nasce aqui -- nem ativa, nem orfa aproveitavel --
+    porque e-mail digitado sem verificacao permitia registrar o
+    e-mail de outra pessoa e depois entrar como ela.
+    """
+    return render(request, "accounts/register.html", status=410)
 
-        if autenticacao.eh_dono_plataforma(username):
-            # Username do dono so nasce pelo comando
-            # criar_dono_plataforma, nunca pelo cadastro publico.
-            messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
-            return render(request, "accounts/register.html")
 
+def _ator_usuario(request):
+    """auth_user do admin da sessao, ou None (auditoria/criado_por)."""
+    user_id = request.session.get('user_id')
+    if not user_id:
+        return None
+    try:
+        return (get_user_model().objects.using(convites.alias())
+                .filter(pk=user_id).first())
+    except (DatabaseError, ValueError, TypeError):
+        return None
+
+
+def _auditar_primeiro_acesso(request, acao, papel, codigo, detalhes):
+    from .models_plataforma import AuditoriaPlataforma
+
+    try:
+        AuditoriaPlataforma.registrar(
+            acao, academia=None, ator=_ator_usuario(request),
+            entidade=papel, entidade_id=codigo, detalhes=detalhes,
+            ator_rotulo=limpar_none(request.session.get('username')))
+    except Exception:
+        logger.exception('Falha ao auditar %s de %s %s',
+                         acao, papel, codigo)
+
+
+def _revogar_convite_primeiro_acesso(request, papel, codigo):
+    try:
+        revogados = convites.revogar_primeiro_acesso(papel, codigo)
+    except Exception:
+        logger.exception('Falha ao revogar convite de %s %s',
+                         papel, codigo)
+        return 0
+    if revogados:
+        _auditar_primeiro_acesso(
+            request, 'convite_primeiro_acesso_revogado', papel, codigo,
+            {'papel': papel})
+    return revogados
+
+
+def _revogar_convite_se_mudou(request, papel, codigo, antes, dados):
+    """Troca de e-mail ou inativacao invalida convite pendente."""
+    email_antes = limpar_none((antes or {}).get('email')).lower()
+    email_novo = limpar_none((dados or {}).get('email')).lower()
+    inativou = (dados or {}).get('status') is False
+    if (email_novo and email_novo != email_antes) or inativou:
+        _revogar_convite_primeiro_acesso(request, papel, codigo)
+
+
+def enviar_convite_primeiro_acesso(request, papel, codigo):
+    """Admin emite/reenvia convite de aluno/instrutor (modal).
+
+    Sem impersonacao: a acao vive na area do admin. O registro
+    precisa estar ativo, com e-mail valido e ainda sem login;
+    conta existente com o mesmo e-mail nunca e vinculada aqui.
+    Sucesso fecha o modal; erro reabre com o e-mail digitado.
+    """
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if papel not in convites.PAPEIS_PRIMEIRO_ACESSO:
+        return HttpResponse(status=404)
+    if request.method != 'POST':
+        return redirect('dashboard')
+    coluna = 'cod_aluno' if papel == 'aluno' else 'cod_instrutor'
+    rotulo = 'Aluno' if papel == 'aluno' else 'Instrutor'
+    registro = _linha(papel, coluna, codigo)
+    email_digitado = (request.POST.get('email') or '').strip().lower()
+    email = email_digitado or limpar_none(registro.get('email')).lower()
+    nome = nome_completo(registro.get('nome'),
+                         registro.get('sobrenome'))
+
+    def erro(mensagem):
+        request.session['convite_primeiro_acesso_erro'] = {
+            'papel': papel, 'codigo': codigo, 'nome': nome,
+            'email': email, 'mensagem': mensagem,
+        }
+        return redirect('dashboard')
+
+    if not registro:
+        return erro(f'{rotulo} não encontrado para convidar.')
+    if status_bool(registro.get('status')) is False:
+        return erro(f'{rotulo} inativo não recebe convite. '
+                    'Reative o cadastro antes.')
+    if registro.get('ID_auth'):
+        return erro(f'{rotulo} já tem login vinculado. '
+                    'Não é preciso convite de primeiro acesso.')
+    try:
+        validate_email(email)
+    except ValidationError:
+        return erro('Informe um e-mail válido para enviar o convite.')
+    if not convites.primeiro_acesso_disponivel():
+        return erro(
+            'Convite de aluno/instrutor aguardando a migration 0005 '
+            'ser aplicada. Nada foi enviado.')
+    # E-mail corrigido no modal grava no cadastro antes de emitir:
+    # o aceite confere o e-mail vigente do registro.
+    if email != limpar_none(registro.get('email')).lower():
         try:
-            existente = leituras_orm.usuario_por_username(
-                username,
-                lambda: (supabase.table("auth_user").select("id")
-                         .eq("username", username).execute().data or [{}])[0] or {})
-            if existente:
-                messages.error(request, "Usuário já existe.")
-                return render(request, "accounts/register.html")
-
-            escritas_orm.criar_usuario({
-                "username": username,
-                "email": email,
-                "password": make_password(password1),
-                "is_superuser": False,
-                "is_staff": False,
-                "is_active": True,
-                "first_name": "",
-                "last_name": "",
-                "date_joined": datetime.now().isoformat(),
-            }, lambda dados_supabase: supabase.table("auth_user")
-                .insert(dados_supabase).execute())
-
-            messages.success(request, "Registro realizado com sucesso! Faça login.")
-            return redirect("login")
+            if papel == 'aluno':
+                escritas_orm.atualizar_aluno(
+                    codigo, {'email': email},
+                    lambda dados: supabase.table('aluno')
+                    .update(dados).eq('cod_aluno', codigo).execute())
+            else:
+                escritas_orm.atualizar_instrutor(
+                    codigo, {'email': email},
+                    lambda dados: supabase.table('instrutor')
+                    .update(dados).eq('cod_instrutor', codigo)
+                    .execute())
         except Exception:
-            messages.error(request, "Erro ao registrar. Verifique os dados ou tente novamente.")
+            logger.exception('Erro ao corrigir e-mail de %s %s',
+                             papel, codigo)
+            return erro('Não foi possível salvar o e-mail agora. '
+                        'Confira e tente de novo.')
+    try:
+        with transaction.atomic(using=convites.alias()):
+            convite, token, era_reenvio = \
+                convites.emitir_primeiro_acesso(
+                    papel, codigo, nome, email,
+                    criado_por=_ator_usuario(request))
+            _auditar_primeiro_acesso(
+                request,
+                'convite_primeiro_acesso_reemitido' if era_reenvio
+                else 'convite_primeiro_acesso_criado',
+                papel, codigo, {'email': email, 'papel': papel})
+    except Exception:
+        logger.exception('Erro ao emitir convite de %s %s',
+                         papel, codigo)
+        return erro('Não foi possível emitir o convite agora. '
+                    'Tente de novo em alguns minutos.')
+    enviado, motivo = convites.tentar_enviar_primeiro_acesso(
+        request, convite, token)
+    if enviado:
+        _auditar_primeiro_acesso(
+            request, 'convite_primeiro_acesso_enviado', papel, codigo,
+            {'email': email, 'papel': papel})
+        messages.success(
+            request,
+            f'Convite de primeiro acesso enviado para {email}. '
+            'O link vale por 7 dias e é de uso único.')
+    else:
+        _auditar_primeiro_acesso(
+            request, 'convite_primeiro_acesso_envio_falhou', papel,
+            codigo, {'email': email, 'papel': papel, 'motivo': motivo})
+        rotulo_motivo = convites.MOTIVOS_ROTULOS.get(
+            motivo, 'envio pendente')
+        messages.warning(
+            request,
+            f'Convite criado para {email}, mas {rotulo_motivo}. '
+            'Reenvie quando estiver configurado; o link anterior '
+            'deixa de valer a cada reenvio.')
+    return redirect('dashboard')
 
-    return render(request, "accounts/register.html")
-    
 def listar_instrutores(request):
     # A lista de instrutores vive na aba Instrutores da dashboard do admin.
     if not so_admin(request):

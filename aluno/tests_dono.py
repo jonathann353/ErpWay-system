@@ -711,8 +711,11 @@ class SeparacaoPapeisTests(AreaDoDonoBase):
             "username": "jonathan-dono", "email": "x@exemplo.com",
             "password1": "segredo-teste-1",
             "password2": "segredo-teste-1"})
-        self.assertEqual(resposta.status_code, 200)
-        self.assertContains(resposta, "Erro ao registrar")
+        # B02: cadastro publico fechado para todo mundo, inclusive
+        # username do dono; nenhuma conta nasce nele.
+        self.assertEqual(resposta.status_code, 410)
+        self.assertContains(resposta, "Acesso por convite",
+                            status_code=410)
 
     def test_auditoria_registra_ator_dono(self):
         self.entrar_como_dono()

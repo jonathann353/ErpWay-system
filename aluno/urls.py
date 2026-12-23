@@ -9,11 +9,21 @@ urlpatterns = [
     # path('instrutor/', views.instrutor_view, name='instrutor'),
     # path('salvar-treino/', views.salvar_treino, name='salvar_treino'),
     path("", views.login_view, name='login'),
+    # Cadastro publico fechado (B02): a rota so explica que o
+    # acesso e por convite; nenhuma conta nasce nela.
     path("register/", views.register_view, name="register"),
     # Aceite do convite de primeiro acesso: link pessoal de uso
     # unico enviado por e-mail ao responsavel pelo contrato.
     path('convite/<str:token>/', views_convite.convite_aceitar,
          name='convite_aceitar'),
+    # Primeiro acesso de aluno/instrutor (B02): convite emitido
+    # pelo admin a partir do modal, aceite de uso unico.
+    path('convite/primeiro-acesso/<str:token>/',
+         views_convite.convite_primeiro_acesso_aceitar,
+         name='convite_primeiro_acesso_aceitar'),
+    path('convite-primeiro-acesso/<str:papel>/<int:codigo>/',
+         views.enviar_convite_primeiro_acesso,
+         name='enviar_convite_primeiro_acesso'),
     path('logout/', views.logout_view, name='logout'),
     path('Aluno/editar/<int:cod_aluno>/', views.editar_aluno, name='editar_aluno'),
     path('buscar/', views.buscar_global, name='buscar_global'),
