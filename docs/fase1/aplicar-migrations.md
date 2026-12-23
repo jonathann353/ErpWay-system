@@ -233,3 +233,44 @@ tabela de convites de primeiro acesso e os convites nela; com
 convites reais pendentes, o caminho seguro é restaurar o backup.
 Desenho completo em
 [`b02-primeiro-acesso-aluno-instrutor.md`](b02-primeiro-acesso-aluno-instrutor.md).
+
+
+## Migration 0006 — isolamento entre academias (pendente)
+
+Depois da `0005` aplicada, a pré-checagem classifica
+`pronto_0006`: nenhuma coluna `academia_id` no domínio e só a
+`0006` pendente. Com `0005` e `0006` pendentes juntas, o
+cenário é `pronto_0005` e o plano mostra as duas, nesta ordem.
+Qualquer coluna de tenant parcial = `parar`, sem `migrate`.
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado
+   só `aluno.0005`/`aluno.0006` pendentes. Qualquer outro
+   `ALTER`/`DROP` = parar.
+3. `python manage.py sqlmigrate aluno 0006 --database=erp` —
+   esperado o `ADD COLUMN academia_id` + FK + índice do convite
+   de primeiro acesso. O DDL do domínio (coluna nullable, FK
+   `ON DELETE RESTRICT`, índice por tabela e unicidade parcial
+   de `codigo_origem`) roda via `RunPython` PostgreSQL e está
+   descrito em
+   [`b01-b03-b05-isolamento.md`](b01-b03-b05-isolamento.md).
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`). Reiniciar o servidor depois:
+   o ORM só passa a filtrar/carimbar tenant com a coluna
+   presente.
+5. Backfill do legado, primeiro dry-run (só contagens):
+   `python manage.py backfill_academia_legado --academia-id <id>`
+   e, conferidas as contagens e com autorização,
+   o mesmo comando com `--aplicar`. Idempotente; rodar de novo
+   atualiza 0.
+6. Validar: pré-checagem em `ja_aplicadas`, testes verdes,
+   admin vinculado vendo só a própria academia e registro
+   legado invisível para ele.
+
+Rollback da 0006 (`migrate aluno 0005 --database=erp`) remove
+colunas, FKs e índices de tenant — e com eles o isolamento e
+os `academia_id` já preenchidos. Com academias reais, o
+caminho seguro é restaurar o backup.
