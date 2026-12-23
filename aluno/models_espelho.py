@@ -19,7 +19,22 @@ from django.conf import settings
 from django.db import models
 
 
-class InstrutorEspelho(models.Model):
+class TenantMixin(models.Model):
+    """Coluna de tenant do dominio (B01, migration 0006).
+
+    Nullable na transicao: registro legado nasce nulo e so entra
+    numa academia pelo backfill explicito. FK de verdade para
+    plataforma_academia e criada pela migration no PostgreSQL;
+    aqui e inteiro para o espelho nao acoplar os dois mundos.
+    """
+
+    academia_id = models.BigIntegerField(blank=True, null=True)
+
+    class Meta:
+        abstract = True
+
+
+class InstrutorEspelho(TenantMixin):
     cod_instrutor = models.AutoField(primary_key=True)
     nome = models.CharField(max_length=100)
     num_confef = models.CharField(max_length=100)
@@ -28,6 +43,9 @@ class InstrutorEspelho(models.Model):
     data_admissao = models.DateField(blank=True, null=True)
     status = models.BooleanField(blank=True, null=True)
     email = models.TextField(blank=True, null=True)
+    # Importacao futura: origem rastreavel, unico por academia.
+    codigo_origem = models.CharField(max_length=80, blank=True, null=True)
+    lote_importacao_id = models.BigIntegerField(blank=True, null=True)
     id_auth = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         models.DO_NOTHING,
@@ -48,7 +66,7 @@ class InstrutorEspelho(models.Model):
         ]
 
 
-class PlanoEspelho(models.Model):
+class PlanoEspelho(TenantMixin):
     id = models.AutoField(primary_key=True)
     slug = models.TextField(unique=True)
     nome = models.TextField()
@@ -61,13 +79,16 @@ class PlanoEspelho(models.Model):
     condicoes = models.TextField(blank=True, null=True)
     criado_em = models.DateTimeField(blank=True, null=True)
     atualizado_em = models.DateTimeField(blank=True, null=True)
+    # Importacao futura: origem rastreavel, unico por academia.
+    codigo_origem = models.CharField(max_length=80, blank=True, null=True)
+    lote_importacao_id = models.BigIntegerField(blank=True, null=True)
 
     class Meta:
         managed = False
         db_table = "planos"
 
 
-class AlunoEspelho(models.Model):
+class AlunoEspelho(TenantMixin):
     cod_aluno = models.AutoField(primary_key=True)
     nome = models.CharField(max_length=100)
     documento = models.CharField(max_length=14, blank=True, null=True, unique=True)
@@ -99,13 +120,16 @@ class AlunoEspelho(models.Model):
     # Sem FK no DDL: vinculo manual com auth_user.id, por convencao.
     id_auth = models.IntegerField(db_column="ID_auth", blank=True, null=True)
     sobrenome = models.TextField(blank=True, null=True)
+    # Importacao futura: origem rastreavel, unico por academia.
+    codigo_origem = models.CharField(max_length=80, blank=True, null=True)
+    lote_importacao_id = models.BigIntegerField(blank=True, null=True)
 
     class Meta:
         managed = False
         db_table = "aluno"
 
 
-class AulaExperimentalEspelho(models.Model):
+class AulaExperimentalEspelho(TenantMixin):
     id = models.BigAutoField(primary_key=True)
     nome = models.TextField()
     email = models.TextField(blank=True, null=True)
@@ -126,7 +150,7 @@ class AulaExperimentalEspelho(models.Model):
         db_table = "aulas_experimentais"
 
 
-class AvaliacaoFisicaEspelho(models.Model):
+class AvaliacaoFisicaEspelho(TenantMixin):
     id = models.AutoField(primary_key=True)
     cod_aluno = models.ForeignKey(
         AlunoEspelho,
@@ -159,7 +183,7 @@ class AvaliacaoFisicaEspelho(models.Model):
         db_table = "avaliacao_fisica"
 
 
-class TreinoEspelho(models.Model):
+class TreinoEspelho(TenantMixin):
     cod_treino = models.AutoField(primary_key=True)
     tipo_treino = models.CharField(max_length=100)
     cod_aluno = models.ForeignKey(
@@ -193,7 +217,7 @@ class TreinoEspelho(models.Model):
         ]
 
 
-class ExercicioEspelho(models.Model):
+class ExercicioEspelho(TenantMixin):
     cod_exercicio = models.AutoField(primary_key=True)
     serie = models.IntegerField()
     repeticao = models.IntegerField(blank=True, null=True)
@@ -215,7 +239,7 @@ class ExercicioEspelho(models.Model):
         db_table = "exercicio"
 
 
-class PagamentoEspelho(models.Model):
+class PagamentoEspelho(TenantMixin):
     id = models.BigAutoField(primary_key=True)
     aluno = models.ForeignKey(
         AlunoEspelho,
@@ -238,7 +262,7 @@ class PagamentoEspelho(models.Model):
         db_table = "pagamentos"
 
 
-class NotificacaoEspelho(models.Model):
+class NotificacaoEspelho(TenantMixin):
     id = models.BigAutoField(primary_key=True)
     destinatario_papel = models.TextField()
     destinatario_codigo = models.BigIntegerField(blank=True, null=True)

@@ -448,9 +448,11 @@ class AuditoriaPlataforma(models.Model):
 
     @classmethod
     def registrar(cls, acao, academia=None, ator=None, entidade="",
-                  entidade_id="", detalhes=None, ip=None, ator_rotulo=""):
+                  entidade_id="", detalhes=None, ip=None, ator_rotulo="",
+                  academia_id=None):
         return cls.objects.create(
-            academia=academia,
+            academia_id=(academia.pk if academia is not None
+                         else academia_id),
             ator=ator,
             ator_rotulo=ator_rotulo or getattr(ator, "username", "") or "",
             acao=acao,
@@ -484,6 +486,11 @@ class ConvitePrimeiroAcesso(models.Model):
         REVOGADO = "revogado", "Revogado"
         EXPIRADO = "expirado", "Expirado"
 
+    # Academia do registro convidado (B01). Nula so no legado
+    # ainda sem backfill; convite de academia vinculada carimba.
+    academia = models.ForeignKey(
+        Academia, null=True, blank=True, on_delete=models.CASCADE,
+        related_name="convites_primeiro_acesso")
     papel = models.CharField(max_length=20, choices=Papel.choices)
     cod_registro = models.PositiveIntegerField()
     nome = models.CharField(max_length=160, blank=True)
@@ -530,10 +537,11 @@ class ConvitePrimeiroAcesso(models.Model):
 
     @classmethod
     def emitir(cls, papel, cod_registro, nome, email,
-               dias_validade=7, criado_por=None):
+               dias_validade=7, criado_por=None, academia_id=None):
         """Cria o convite e devolve ``(convite, token_cru)``."""
         token = secrets.token_urlsafe(32)
         convite = cls.objects.create(
+            academia_id=academia_id,
             papel=papel,
             cod_registro=cod_registro,
             nome=(nome or "")[:160],

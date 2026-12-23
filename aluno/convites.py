@@ -19,6 +19,7 @@ from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.utils import timezone
 
+from . import tenant
 from .models_plataforma import ConviteAcademia, ConvitePrimeiroAcesso
 
 logger = logging.getLogger(__name__)
@@ -189,8 +190,14 @@ def motivo_primeiro_acesso_pendente():
     return ""
 
 
+def _escopo_primeiro_acesso(consulta):
+    if tenant.ativo():
+        return consulta.filter(academia_id=tenant.academia_id())
+    return consulta
+
+
 def pendente_primeiro_acesso(papel, cod_registro):
-    return (ConvitePrimeiroAcesso.objects
+    return (_escopo_primeiro_acesso(ConvitePrimeiroAcesso.objects)
             .filter(papel=papel, cod_registro=cod_registro,
                     status=ConvitePrimeiroAcesso.Status.PENDENTE)
             .order_by("-criado_em").first())
@@ -203,14 +210,16 @@ def emitir_primeiro_acesso(papel, cod_registro, nome, email,
     Retorna (convite, token, era_reenvio). Deve rodar dentro da
     transacao de quem chamou; o e-mail sai depois do commit.
     """
-    pendentes = list(ConvitePrimeiroAcesso.objects.filter(
+    pendentes = list(_escopo_primeiro_acesso(
+        ConvitePrimeiroAcesso.objects).filter(
         papel=papel, cod_registro=cod_registro,
         status=ConvitePrimeiroAcesso.Status.PENDENTE))
     for pendente in pendentes:
         pendente.revogar()
     convite, token = ConvitePrimeiroAcesso.emitir(
         papel, cod_registro, nome, email,
-        dias_validade=CONVITE_DIAS, criado_por=criado_por)
+        dias_validade=CONVITE_DIAS, criado_por=criado_por,
+        academia_id=tenant.academia_id() if tenant.ativo() else None)
     return convite, token, bool(pendentes)
 
 
@@ -224,7 +233,8 @@ def revogar_primeiro_acesso(papel, cod_registro):
     if not primeiro_acesso_disponivel():
         return 0
     revogados = 0
-    for pendente in ConvitePrimeiroAcesso.objects.filter(
+    for pendente in _escopo_primeiro_acesso(
+            ConvitePrimeiroAcesso.objects).filter(
             papel=papel, cod_registro=cod_registro,
             status=ConvitePrimeiroAcesso.Status.PENDENTE):
         pendente.revogar()

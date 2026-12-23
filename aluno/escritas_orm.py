@@ -38,7 +38,9 @@ from django.db import IntegrityError, connections
 from django.utils import timezone
 from django.utils.text import slugify
 
-from .leituras_orm import ALIAS_ERP, orm_configurado
+from . import tenant
+from .leituras_orm import (
+    ALIAS_ERP, _filtrar_tenant, coluna_tenant_existe, orm_configurado)
 from .models_espelho import (
     AlunoEspelho,
     AulaExperimentalEspelho,
@@ -104,6 +106,30 @@ def _escrever(descricao, escrita_orm, fallback_supabase,
         raise
 
 
+def _carimbar(dados):
+    """Grava academia_id do escopo no payload (B01).
+
+    Sem escopo ativo nao mexe; com escopo, o tenant do servidor
+    vence qualquer valor vindo do formulario. Antes da migration
+    0006 a coluna nao existe: nao carimba para nao quebrar a
+    escrita atual (isolamento ativa ao aplicar a 0006).
+    """
+    if tenant.ativo() and coluna_tenant_existe():
+        dados["academia_id"] = tenant.academia_id()
+    return dados
+
+
+def _exigir_tenant(modelo, pk_campo, codigo, rotulo):
+    """Relacao cruzada recusada: registro precisa ser do tenant."""
+    if not tenant.ativo() or not coluna_tenant_existe() or codigo is None:
+        return
+    existe = _filtrar_tenant(
+        modelo.objects.using(ALIAS_ERP)).filter(
+        **{pk_campo: codigo}).exists()
+    if not existe:
+        raise ValueError(f"{rotulo} fora da academia da sessao")
+
+
 def _decimal(valor):
     return Decimal(str(valor))
 
@@ -117,11 +143,12 @@ def salvar_plano(dados, plano_id, fallback_supabase):
     Os dois campos tambem vao no fallback, porque sem eles o insert
     atual seria recusado pelo banco.
     """
-    dados = dict(dados)
+    dados = _carimbar(dict(dados))
     if plano_id:
         def escrita():
             agora = timezone.now()
-            return PlanoEspelho.objects.using(ALIAS_ERP).filter(
+            return _filtrar_tenant(
+                PlanoEspelho.objects.using(ALIAS_ERP)).filter(
                 id=int(plano_id)
             ).update(
                 nome=dados["nome"],
@@ -154,6 +181,7 @@ def salvar_plano(dados, plano_id, fallback_supabase):
             matricula=_decimal(dados.get("matricula") or 0),
             criado_em=agora,
             atualizado_em=agora,
+            academia_id=dados.get("academia_id"),
         )
         return plano.id
 
@@ -163,7 +191,7 @@ def salvar_plano(dados, plano_id, fallback_supabase):
 
 def agendar_aula_experimental(dados, fallback_supabase):
     """Agenda aula experimental; retorna o id quando cria pelo ORM."""
-    dados = dict(dados)
+    dados = _carimbar(dict(dados))
 
     def escrita():
         aula = AulaExperimentalEspelho.objects.using(ALIAS_ERP).create(
@@ -177,7 +205,7 @@ def agendar_aula_experimental(dados, fallback_supabase):
 
 def gravar_notificacoes(linhas, fallback_supabase):
     """Grava as notificacoes de uma vez; retorna quantas foram."""
-    linhas = [dict(linha) for linha in linhas]
+    linhas = [_carimbar(dict(linha)) for linha in linhas]
     if not linhas:
         return 0
 
@@ -201,7 +229,8 @@ def marcar_notificacoes_lidas(papel, codigo, ids, fallback_supabase):
     codigo nulo, como na leitura.
     """
     def escrita():
-        query = NotificacaoEspelho.objects.using(ALIAS_ERP).filter(
+        query = _filtrar_tenant(
+            NotificacaoEspelho.objects.using(ALIAS_ERP)).filter(
             destinatario_papel=papel, lida=False)
         if papel == "admin":
             query = query.filter(destinatario_codigo__isnull=True)
@@ -227,7 +256,7 @@ def registrar_pagamento(registro, fallback_supabase):
     divergencia conhecida); quem aprova carimba em
     :func:`atualizar_status_pagamento`.
     """
-    registro = dict(registro)
+    registro = _carimbar(dict(registro))
 
     def escrita():
         agora = timezone.now()
@@ -241,6 +270,7 @@ def registrar_pagamento(registro, fallback_supabase):
             "criado_em": agora,
             "atualizado_em": agora,
             "data_pagamento": None,
+            "academia_id": registro.get("academia_id"),
         }
         try:
             pagamento, _criado = PagamentoEspelho.objects.using(
@@ -275,7 +305,8 @@ def atualizar_status_pagamento(mp_payment_id, status, fallback_supabase):
             campos["data_pagamento"] = agora
             dados["data_pagamento"] = agora.isoformat()
         dados["atualizado_em"] = agora.isoformat()
-        return PagamentoEspelho.objects.using(ALIAS_ERP).filter(
+        return _filtrar_tenant(
+            PagamentoEspelho.objects.using(ALIAS_ERP)).filter(
             mp_payment_id=str(mp_payment_id)).update(**campos)
 
     return _escrever(
@@ -389,10 +420,15 @@ def criar_aluno(dados, fallback):
     caixa. O login nasce no aceite do convite de primeiro acesso
     emitido pelo admin (B02).
     """
-    preparado = _preparar_aluno(dados)
+    preparado = _carimbar(_preparar_aluno(dados))
 
     def escrita():
+        _exigir_tenant(InstrutorEspelho, "cod_instrutor",
+                       preparado["Cod_instrutor"], "instrutor")
+        _exigir_tenant(PlanoEspelho, "id",
+                       preparado["Cod_plano"], "plano")
         campos = {
+            "academia_id": preparado.get("academia_id"),
             "nome": preparado["nome"],
             "sobrenome": preparado["sobrenome"],
             "documento": preparado["documento"],
@@ -432,6 +468,7 @@ def atualizar_aluno(cod_aluno, dados, fallback):
     # B02: edicao nunca vincula/desvincula login.
     preparado.pop("ID_auth", None)
     preparado.pop("id_auth", None)
+    preparado.pop("academia_id", None)
     if "status" in preparado:
         status = _status_aluno_texto(preparado["status"])
         if status is None:
@@ -455,7 +492,12 @@ def atualizar_aluno(cod_aluno, dados, fallback):
                 "Cod_instrutor": "cod_instrutor_id",
                 "Cod_plano": "cod_plano_id",
             }.get(chave, chave)] = valor
-        return AlunoEspelho.objects.using(ALIAS_ERP).filter(
+        _exigir_tenant(InstrutorEspelho, "cod_instrutor",
+                       campos.get("cod_instrutor_id"), "instrutor")
+        _exigir_tenant(PlanoEspelho, "id",
+                       campos.get("cod_plano_id"), "plano")
+        return _filtrar_tenant(
+            AlunoEspelho.objects.using(ALIAS_ERP)).filter(
             cod_aluno=cod_aluno).update(**campos)
 
     return _escrever(
@@ -488,10 +530,11 @@ def criar_instrutor(dados, fallback):
     Nasce sem login, como o aluno: ``ID_auth`` so e preenchido no
     aceite do convite de primeiro acesso (B02), nunca pelo e-mail.
     """
-    preparado = _preparar_instrutor(dados)
+    preparado = _carimbar(_preparar_instrutor(dados))
 
     def escrita():
         campos = {
+            "academia_id": preparado.get("academia_id"),
             "nome": preparado["nome"],
             "num_confef": preparado["num_confef"],
             "telefone": preparado["telefone"],
@@ -516,12 +559,14 @@ def atualizar_instrutor(cod_instrutor, dados, fallback):
     # B02: edicao nunca vincula/desvincula login.
     preparado.pop("ID_auth", None)
     preparado.pop("id_auth", None)
+    preparado.pop("academia_id", None)
     if not preparado:
         return 0
 
     def escrita():
         campos = dict(preparado)
-        return InstrutorEspelho.objects.using(ALIAS_ERP).filter(
+        return _filtrar_tenant(
+            InstrutorEspelho.objects.using(ALIAS_ERP)).filter(
             cod_instrutor=cod_instrutor).update(**campos)
 
     return _escrever(
@@ -547,11 +592,11 @@ def excluir_ou_inativar(tabela, codigo, fallback):
 
     def escrita():
         try:
-            modelo.objects.using(ALIAS_ERP).filter(
+            _filtrar_tenant(modelo.objects.using(ALIAS_ERP)).filter(
                 **{pk: codigo}).delete()
             return "excluido"
         except IntegrityError:
-            modelo.objects.using(ALIAS_ERP).filter(
+            _filtrar_tenant(modelo.objects.using(ALIAS_ERP)).filter(
                 **{pk: codigo}).update(status=status_inativo)
             return "inativado"
 
@@ -568,9 +613,13 @@ def criar_treino(dados, fallback):
     fallback recebe os dados como estavam, incluindo um eventual
     ``cod_treino`` do cliente, porque a rota antiga o espera.
     """
-    preparado = dict(dados)
+    preparado = _carimbar(dict(dados))
 
     def escrita():
+        _exigir_tenant(AlunoEspelho, "cod_aluno",
+                       _inteiro(preparado["cod_aluno"]), "aluno")
+        _exigir_tenant(InstrutorEspelho, "cod_instrutor",
+                       _inteiro(preparado["cod_instrutor"]), "instrutor")
         treino = TreinoEspelho.objects.using(ALIAS_ERP).create(
             tipo_treino=preparado["tipo_treino"],
             cod_aluno_id=_inteiro(preparado["cod_aluno"]),
@@ -582,6 +631,7 @@ def criar_treino(dados, fallback):
             conclusao=False,
             dia_semana=preparado.get("dia_semana"),
             criado_em=timezone.now(),
+            academia_id=preparado.get("academia_id"),
         )
         return treino.cod_treino
 
@@ -600,18 +650,21 @@ def criar_exercicios(exercicios, fallback):
     """
     preparados = []
     for ex in exercicios:
-        preparados.append({
+        preparados.append(_carimbar({
             "cod_treino": _inteiro(ex.get("cod_treino")),
             "exercicio": _texto(ex.get("exercicio")),
             "serie": _inteiro(ex.get("serie")),
             "repeticao": _inteiro(ex.get("repeticao")),
             "intervalo": _texto(ex.get("intervalo")),
             "carga": float(ex.get("carga") or 0),
-        })
+        }))
     if not preparados:
         return 0
 
     def escrita():
+        for item in preparados:
+            _exigir_tenant(TreinoEspelho, "cod_treino",
+                           item["cod_treino"], "treino")
         ExercicioEspelho.objects.using(ALIAS_ERP).bulk_create([
             ExercicioEspelho(
                 cod_treino_id=item["cod_treino"],
@@ -621,6 +674,7 @@ def criar_exercicios(exercicios, fallback):
                 intervalo=item["intervalo"],
                 carga=item["carga"],
                 concluido=False,
+                academia_id=item.get("academia_id"),
             )
             for item in preparados
         ])
@@ -639,7 +693,7 @@ def salvar_avaliacao(dados, fallback):
     antes. Altura/peso invalidos sao barrados na view, antes da
     escrita, para nao estourar divisao por zero no trigger.
     """
-    preparado = {
+    preparado = _carimbar({
         "cod_aluno": _inteiro(dados.get("cod_aluno")),
         "cod_instrutor": _inteiro(dados.get("cod_instrutor")),
         "data_avaliacao": dados.get("data_avaliacao"),
@@ -648,9 +702,13 @@ def salvar_avaliacao(dados, fallback):
         "imc": dados.get("imc"),
         "meta": dados.get("meta"),
         "observacoes": dados.get("observacoes") or "",
-    }
+    })
 
     def escrita():
+        _exigir_tenant(AlunoEspelho, "cod_aluno",
+                       preparado["cod_aluno"], "aluno")
+        _exigir_tenant(InstrutorEspelho, "cod_instrutor",
+                       preparado["cod_instrutor"], "instrutor")
         avaliacao = AvaliacaoFisicaEspelho.objects.using(
             ALIAS_ERP).create(
                 cod_aluno_id=preparado["cod_aluno"],
@@ -663,6 +721,7 @@ def salvar_avaliacao(dados, fallback):
                 meta=(_decimal(preparado["meta"])
                       if preparado["meta"] is not None else None),
                 observacoes=preparado["observacoes"],
+                academia_id=preparado.get("academia_id"),
             )
         return avaliacao.id
 
@@ -682,7 +741,8 @@ def marcar_exercicio_concluido(cod_exercicio, cod_aluno, fallback):
     def escrita():
         from django.db.models import Q
 
-        return ExercicioEspelho.objects.using(ALIAS_ERP).filter(
+        return _filtrar_tenant(
+            ExercicioEspelho.objects.using(ALIAS_ERP)).filter(
             Q(concluido=False) | Q(concluido__isnull=True),
             cod_exercicio=cod_exercicio,
             cod_treino__cod_aluno_id=cod_aluno,
@@ -696,7 +756,8 @@ def sincronizar_conclusao_treino(cod_treino, cod_aluno, conclusao,
                                  fallback):
     """Grava treino.conclusao no escopo do aluno (idempotente)."""
     def escrita():
-        return TreinoEspelho.objects.using(ALIAS_ERP).filter(
+        return _filtrar_tenant(
+            TreinoEspelho.objects.using(ALIAS_ERP)).filter(
             cod_treino=cod_treino,
             cod_aluno_id=cod_aluno,
         ).update(conclusao=bool(conclusao))

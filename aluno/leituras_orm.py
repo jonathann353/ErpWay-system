@@ -28,6 +28,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connections
 
+from . import tenant
 from .models_espelho import (
     AlunoEspelho,
     AulaExperimentalEspelho,
@@ -80,21 +81,75 @@ def _normalizar(linhas, contexto=None):
     return [_normalizar_linha(linha, contexto) for linha in linhas]
 
 
+_coluna_tenant_cache = {}
+
+
+def coluna_tenant_existe():
+    """True se a migration 0006 ja criou academia_id no dominio.
+
+    Antes dela, o ORM nao pode filtrar/carimbar a coluna (o banco
+    recusaria a consulta) e o isolamento ainda nao esta ativo no
+    banco: a tela segue como antes ate aplicar a 0006. Cache por
+    processo; reiniciar o servidor apos aplicar a migration.
+    """
+    if not orm_configurado():
+        return True
+    if "existe" not in _coluna_tenant_cache:
+        try:
+            conexao = connections[ALIAS_ERP]
+            with conexao.cursor() as cursor:
+                colunas = {
+                    campo.name for campo in
+                    conexao.introspection.get_table_description(
+                        cursor, "aluno")}
+            _coluna_tenant_cache["existe"] = "academia_id" in colunas
+        except Exception:
+            _coluna_tenant_cache["existe"] = False
+    return _coluna_tenant_cache["existe"]
+
+
+def _filtrar_tenant(query):
+    """Restringe a consulta ORM ao tenant da requisicao (B01)."""
+    if tenant.ativo() and coluna_tenant_existe():
+        return query.filter(academia_id=tenant.academia_id())
+    return query
+
+
+def _filtrar_resultado_fallback(resultado):
+    """Pos-filtro do fallback: nunca vaza outra academia (B05)."""
+    if not tenant.ativo():
+        return resultado
+    if isinstance(resultado, dict):
+        if resultado and not tenant.linha_do_tenant(resultado):
+            return {}
+        return resultado
+    if isinstance(resultado, tuple) and len(resultado) == 2 and isinstance(resultado[0], list):
+        linhas = tenant.filtrar_linhas(resultado[0])
+        if len(linhas) == len(resultado[0]):
+            return resultado
+        nao_lidas = sum(1 for linha in linhas if not linha.get("lida"))
+        return linhas, nao_lidas
+    if isinstance(resultado, list):
+        if resultado and all(isinstance(i, dict) for i in resultado):
+            return tenant.filtrar_linhas(resultado)
+        if resultado and tenant.academia_id() is not None:
+            return []
+    return resultado
+
+
 def _ler(descricao, consulta_orm, fallback_supabase):
     """Le pelo ORM quando configurado; senao, pelo caminho atual."""
     if not orm_configurado():
-        return fallback_supabase()
+        return _filtrar_resultado_fallback(fallback_supabase())
     try:
         return consulta_orm()
     except Exception as erro:
-        # Sem traceback com parametros: so a classe do erro e a
-        # leitura afetada. O fallback le o mesmo banco pelo Supabase.
         logger.warning(
             "Leitura ORM de %s falhou (%s); usando fallback anterior",
             descricao,
             type(erro).__name__,
         )
-        return fallback_supabase()
+        return _filtrar_resultado_fallback(fallback_supabase())
 
 
 def planos(fallback_supabase):
@@ -102,7 +157,7 @@ def planos(fallback_supabase):
     return _ler(
         "planos",
         lambda: _normalizar(
-            PlanoEspelho.objects.using(ALIAS_ERP).order_by("id").values()
+            _filtrar_tenant(PlanoEspelho.objects.using(ALIAS_ERP)).order_by("id").values()
         ),
         fallback_supabase,
     )
@@ -112,7 +167,7 @@ def plano_por_id(cod_plano, fallback_supabase):
     """Um plano pelo id, ou dict vazio quando nao existe."""
     def consulta():
         linhas = _normalizar(
-            PlanoEspelho.objects.using(ALIAS_ERP)
+            _filtrar_tenant(PlanoEspelho.objects.using(ALIAS_ERP))
             .filter(id=cod_plano)
             .values()[:1]
         )
@@ -126,9 +181,9 @@ def pagamentos_dashboard(fallback_supabase):
     return _ler(
         "pagamentos do dashboard",
         lambda: _normalizar(
-            PagamentoEspelho.objects.using(ALIAS_ERP)
+            _filtrar_tenant(PagamentoEspelho.objects.using(ALIAS_ERP))
             .order_by("-criado_em", "-id")
-            .values("aluno_id", "valor", "status", "criado_em")
+            .values("aluno_id", "valor", "status", "criado_em", "academia_id")
         ),
         fallback_supabase,
     )
@@ -139,7 +194,7 @@ def pagamentos_do_aluno(cod_aluno, fallback_supabase):
     return _ler(
         "pagamentos do aluno",
         lambda: _normalizar(
-            PagamentoEspelho.objects.using(ALIAS_ERP)
+            _filtrar_tenant(PagamentoEspelho.objects.using(ALIAS_ERP))
             .filter(aluno_id=cod_aluno)
             .order_by("-criado_em", "-id")
             .values()
@@ -153,7 +208,7 @@ def pagamentos_recentes(limite, fallback_supabase):
     return _ler(
         "pagamentos recentes",
         lambda: _normalizar(
-            PagamentoEspelho.objects.using(ALIAS_ERP)
+            _filtrar_tenant(PagamentoEspelho.objects.using(ALIAS_ERP))
             .order_by("-criado_em", "-id")
             .values()[:limite]
         ),
@@ -165,7 +220,7 @@ def pagamento_por_mp_payment_id(mp_payment_id, fallback_supabase):
     """Um pagamento pelo id do Mercado Pago, ou dict vazio."""
     def consulta():
         linhas = _normalizar(
-            PagamentoEspelho.objects.using(ALIAS_ERP)
+            _filtrar_tenant(PagamentoEspelho.objects.using(ALIAS_ERP))
             .filter(mp_payment_id=str(mp_payment_id))
             .values()[:1]
         )
@@ -182,7 +237,7 @@ def aulas_experimentais(fallback_supabase, cod_instrutor=None, limite=20):
     decidido pela view, nunca pelo cliente.
     """
     def consulta():
-        query = AulaExperimentalEspelho.objects.using(ALIAS_ERP)
+        query = _filtrar_tenant(AulaExperimentalEspelho.objects.using(ALIAS_ERP))
         if cod_instrutor is not None:
             query = query.filter(cod_instrutor=cod_instrutor).order_by(
                 "data_aula", "hora_aula", "id"
@@ -202,7 +257,7 @@ def notificacoes_do_destinatario(papel, codigo, fallback_supabase):
     porque quem grava os destinatarios nao mudou.
     """
     def consulta():
-        query = NotificacaoEspelho.objects.using(ALIAS_ERP).filter(
+        query = _filtrar_tenant(NotificacaoEspelho.objects.using(ALIAS_ERP)).filter(
             destinatario_papel=papel
         )
         if papel == "admin":
@@ -272,7 +327,7 @@ def _campo_filtro(tabela, coluna):
 
 def _consultar(tabela, filtros=None, ordem=None, limite=None, campos=None):
     modelo, pk = _MODELOS_COMPARTILHADOS[tabela]
-    query = modelo.objects.using(ALIAS_ERP)
+    query = _filtrar_tenant(modelo.objects.using(ALIAS_ERP))
     if filtros:
         query = query.filter(**filtros)
     query = query.order_by(*(ordem or (pk,)))
@@ -362,6 +417,21 @@ def codigo_por_id_auth(tabela, user_id, fallback):
         return linhas[0].get(coluna_codigo) if linhas else None
 
     return _ler(f"{tabela} por ID_auth", consulta, fallback)
+
+def registro_por_id_auth(tabela, user_id, fallback):
+    """Linha aluno/instrutor vinculada ao auth_user, ou dict vazio.
+
+    Usada no login, antes de existir escopo: e dela que nascem o
+    codigo da sessao e o academia_id do tenant.
+    """
+    campo = _campo_filtro(tabela, "ID_auth")
+
+    def consulta():
+        linhas = _consultar(tabela, {campo: user_id}, limite=1)
+        return linhas[0] if linhas else {}
+
+    return _ler(f"{tabela} por ID_auth (registro)", consulta, fallback)
+
 
 def treinos_do_aluno(cod_aluno, fallback):
     """Linhas de treino do aluno, recentes primeiro."""
@@ -496,7 +566,7 @@ def exercicios_do_treino(cod_treino, fallback):
 def contagem_treinos_instrutor(cod_instrutor, fallback):
     return _ler(
         "contagem de treinos do instrutor",
-        lambda: TreinoEspelho.objects.using(ALIAS_ERP)
+        lambda: _filtrar_tenant(TreinoEspelho.objects.using(ALIAS_ERP))
         .filter(cod_instrutor_id=cod_instrutor).count(),
         fallback,
     )
@@ -505,7 +575,7 @@ def contagem_treinos_instrutor(cod_instrutor, fallback):
 def contagem_avaliacoes_instrutor(cod_instrutor, fallback):
     return _ler(
         "contagem de avaliacoes do instrutor",
-        lambda: AvaliacaoFisicaEspelho.objects.using(ALIAS_ERP)
+        lambda: _filtrar_tenant(AvaliacaoFisicaEspelho.objects.using(ALIAS_ERP))
         .filter(cod_instrutor_id=cod_instrutor).count(),
         fallback,
     )

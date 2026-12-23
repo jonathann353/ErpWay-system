@@ -67,5 +67,6 @@ urlpatterns = [
     path('dono/academias/<int:academia_id>/status/', views_dono.academia_status, name='dono_academia_status'),
     path('dono/academias/<int:academia_id>/convite/<str:acao>/', views_dono.academia_convite, name='dono_academia_convite'),
     path('dono/academias/<int:academia_id>/implantacao/<str:item>/', views_dono.academia_implantacao, name='dono_academia_implantacao'),
+    path('dono/academias/<int:academia_id>/revogar-admin/', views_dono.academia_revogar_admin, name='dono_academia_revogar_admin'),
 
 ]

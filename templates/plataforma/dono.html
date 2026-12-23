@@ -520,8 +520,14 @@
             data-confirmar-url="{% url 'dono_academia_convite' academia.id 'cancelar' %}">Cancelar convite</button>
           {% endif %}
           <button class="btn btn-fantasma" type="button" data-ir-aba="dados">Trocar responsável/e-mail</button>
+          <button class="btn btn-perigo" type="button"
+            data-confirmar="Revogar admin de {{ academia.nome }}?"
+            data-confirmar-texto="O admin vinculado perde o acesso na hora e a sessão dele cai. Os dados da academia ficam guardados."
+            data-confirmar-botao="Revogar admin" data-confirmar-perigo="1"
+            data-confirmar-motivo="nenhum" data-confirmar-valor=""
+            data-confirmar-url="{% url 'dono_academia_revogar_admin' academia.id %}">Revogar admin</button>
         </div>
-        <p class="nota">Ao aceitar pelo link do e-mail, o responsável cria o usuário e a senha, encontra a academia pronta e assume a administração dela como admin. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual, cria um novo e tenta enviar de novo.</p>
+        <p class="nota">Ao aceitar pelo link do e-mail, o responsável cria o usuário e a senha, encontra a academia pronta e assume a administração dela como admin. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual, revoga o acesso do admin anterior, cria um novo convite e tenta enviar de novo.</p>
       </section>
 
       <section class="painel-aba" data-painel="status">

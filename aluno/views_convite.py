@@ -277,6 +277,10 @@ def convite_aceitar(request, token):
     request.session["username"] = username
     request.session["user_id"] = usuario_id
     request.session["papel"] = convite.papel
+    if convite.academia_id:
+        request.session["academia_id"] = convite.academia_id
+        if convite.academia is not None:
+            request.session["academia_nome"] = convite.academia.nome
     request.session["academia_id"] = academia.pk
     request.session["academia_nome"] = academia.nome
     messages.success(
@@ -374,6 +378,15 @@ def _estado_primeiro_acesso(convite, alias=None):
                 f"Este cadastro de {rotulo} já tem login vinculado. "
                 "Entre pelo login da academia ou peça ajuda à "
                 "administração.")
+    if getattr(registro, "academia_id", None) != convite.academia_id:
+        return ("invalido",
+                "Este convite não corresponde mais ao cadastro. "
+                "Peça um novo convite à administração da academia.")
+    if convite.academia_id and convite.academia is not None \
+            and not convite.academia.operante:
+        return ("suspensa",
+                "A academia deste convite está suspensa ou "
+                "cancelada no momento. Fale com a administração.")
     if (registro.email or "").strip().lower() != convite.email:
         return ("email_trocado",
                 "O e-mail do cadastro mudou depois que este convite "
@@ -519,7 +532,8 @@ def convite_primeiro_acesso_aceitar(request, token):
                     "administração.")
             travado.aceitar(usuario)
             AuditoriaPlataforma.registrar(
-                "convite_primeiro_acesso_aceito", academia=None,
+                "convite_primeiro_acesso_aceito",
+                academia_id=travado.academia_id,
                 ator=usuario, entidade=travado.papel,
                 entidade_id=travado.cod_registro,
                 detalhes={"email": travado.email,
@@ -550,6 +564,10 @@ def convite_primeiro_acesso_aceitar(request, token):
     request.session["username"] = username
     request.session["user_id"] = usuario_id
     request.session["papel"] = convite.papel
+    if convite.academia_id:
+        request.session["academia_id"] = convite.academia_id
+        if convite.academia is not None:
+            request.session["academia_nome"] = convite.academia.nome
     if convite.papel == "aluno":
         request.session["cod_aluno"] = convite.cod_registro
     else:

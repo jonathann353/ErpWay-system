@@ -54,6 +54,7 @@ from .models_plataforma import (
     ConfiguracaoAcademia,
     ConviteAcademia,
     ModuloAcademia,
+    VinculoAcademia,
 )
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,8 @@ TABELAS_PLATAFORMA = {
 STATUS_ROTULOS = dict(Academia.Status.choices)
 CATEGORIAS_AUDITORIA = {
     "cadastro": ("academia_criada",),
-    "edicao": ("academia_editada", "responsavel_trocado"),
+    "edicao": ("academia_editada", "responsavel_trocado",
+               "admin_revogado"),
     "convite": ("convite_criado", "convite_reemitido",
                 "convite_cancelado", "convite_enviado",
                 "convite_envio_falhou", "convite_aceito"),
@@ -84,6 +86,7 @@ ACOES_ROTULOS = {
     "academia_criada": "cadastrou a academia",
     "academia_editada": "editou os dados da academia",
     "responsavel_trocado": "trocou o responsável e gerou novo convite",
+    "admin_revogado": "revogou o acesso do admin da academia",
     "convite_criado": "criou o convite do responsável",
     "convite_reemitido": "reemitiu o convite do responsável",
     "convite_cancelado": "cancelou o convite do responsável",
@@ -631,6 +634,46 @@ def _frase_envio(enviado, motivo, email):
             f"{CONVITE_DIAS} dias, mas {rotulo}.")
 
 
+def _revogar_admins(request, usuario, academia, motivo):
+    """B03: desativa vinculos admin ativos, com auditoria.
+
+    A sessao do admin revogado cai na proxima requisicao, porque
+    o middleware revalida o vinculo a cada pedido.
+    """
+    revogados = (VinculoAcademia.objects.using(_alias())
+                 .filter(academia=academia, papel="admin",
+                         ativo=True)
+                 .update(ativo=False))
+    if revogados:
+        _auditar(request, usuario, "admin_revogado", academia,
+                 {"quantidade": revogados, "motivo": motivo})
+    return revogados
+
+
+@require_POST
+def academia_revogar_admin(request, academia_id):
+    """Revogacao manual do admin, na aba Responsavel e convite."""
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    if not _plataforma_disponivel():
+        return _indisponivel(request)
+    academia = get_object_or_404(Academia, pk=academia_id)
+    with transaction.atomic(using=_alias()):
+        revogados = _revogar_admins(
+            request, usuario, academia, "manual")
+    if revogados:
+        messages.success(
+            request,
+            f"Acesso de admin de {academia.nome} revogado. "
+            "A sessao atual dele cai na proxima acao.")
+    else:
+        messages.info(
+            request,
+            f"{academia.nome} nao tinha admin vinculado ativo.")
+    return _voltar()
+
+
 @require_POST
 def academia_criar(request):
     usuario, recusa = _gate(request)
@@ -728,6 +771,8 @@ def academia_editar(request, academia_id):
                 _auditar(request, usuario, "academia_editada", academia,
                          {"campos": alterados})
             if trocou_responsavel:
+                _revogar_admins(request, usuario, academia,
+                                "troca_responsavel")
                 convite, token = _emitir_convite(
                     request, usuario, academia,
                     acao="convite_reemitido")
@@ -746,7 +791,8 @@ def academia_editar(request, academia_id):
         messages.success(
             request,
             "Alterações salvas e refletidas na lista e nos indicadores. "
-            "O convite anterior foi invalidado. "
+            "O convite anterior foi invalidado e o acesso do admin "
+            "anterior foi revogado. "
             + _frase_envio(enviado, motivo,
                            academia.email_responsavel))
     else:

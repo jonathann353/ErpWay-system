@@ -15,8 +15,13 @@
   paralela para a area do dono.
 - Admin vinculado a uma academia (aceite de convite) so opera com
   a academia em trial/ativa: suspensa/cancelada bloqueia a area
-  da academia com mensagem clara, sem apagar nada. Conta legada
-  sem ``academia_id`` na sessao nao muda nesta etapa.
+  da academia com mensagem clara, sem apagar nada.
+- B01/B03: a requisicao de academia roda no escopo de tenant da
+  sessao (``aluno/tenant.py``) e revalida a cada pedido vinculo
+  ativo, academia operante e conta ativa. Revogar o admin ou
+  desativar a conta derruba a sessao na hora. Sessao legada sem
+  academia_id fica no escopo legado (so dados com academia_id
+  nulo), nunca nos dados de uma academia vinculada.
 """
 
 from types import SimpleNamespace
@@ -24,6 +29,7 @@ from types import SimpleNamespace
 from django.http import HttpResponseNotFound
 from django.shortcuts import redirect, render
 
+from . import tenant
 from .autenticacao import PAPEL_DONO_PLATAFORMA
 
 _PUBLICOS = ('/register/', '/webhook/', '/static/', '/favicon.ico',
@@ -59,11 +65,11 @@ class SimpleUserMiddleware:
                         or caminho.startswith(('/static/', '/favicon.ico'))
                         or caminho == '/'):
                     return render(request, '403.html', status=403)
-            elif request.session.get('academia_id') \
+            elif papel in ('admin', 'instrutor', 'aluno') \
                     and caminho != '/' \
                     and not caminho.startswith(_LIVRES_BLOQUEIO) \
                     and not caminho.startswith('/dono/'):
-                bloqueio = _bloqueio_academia(request)
+                bloqueio = _revalidar_sessao(request)
                 if bloqueio is not None:
                     return bloqueio
         else:
@@ -73,6 +79,12 @@ class SimpleUserMiddleware:
                     return redirect('dono_login')
                 return redirect('login')
 
+        if papel in ('admin', 'instrutor', 'aluno') and user_id:
+            token = tenant.definir(request.session.get('academia_id'))
+            try:
+                return self.get_response(request)
+            finally:
+                tenant.restaurar(token)
         return self.get_response(request)
 
 
@@ -115,3 +127,129 @@ def _bloqueio_academia(request):
     return render(request, 'plataforma/academia_bloqueada.html',
                   {'academia_nome': nome, 'mensagem': mensagem},
                   status=403)
+
+
+def _alias_plataforma():
+    from django.conf import settings
+
+    return 'erp' if 'erp' in settings.DATABASES else 'default'
+
+
+def _conta_ativa(user_id):
+    """True/False, ou None quando nao da para conferir.
+
+    Conta inexistente ou is_active falso fecha a porta. Erro de
+    leitura em ambiente sem banco (teste unitario) nao inventa
+    bloqueio; em producao o auth_user vive no alias erp.
+    """
+    from django.contrib.auth import get_user_model
+    from django.db import DatabaseError
+
+    try:
+        usuario = (get_user_model().objects.using(_alias_plataforma())
+                   .filter(pk=user_id).values('is_active').first())
+    except DatabaseError:
+        return None
+    except Exception as erro:
+        if type(erro).__name__ == 'DatabaseOperationForbidden':
+            return None
+        raise
+    if usuario is None:
+        return False
+    return usuario.get('is_active') is not False
+
+
+def _revalidar_sessao(request):
+    """B03: vinculo/academia/conta revalidados a cada requisicao.
+
+    Admin vinculado sem vinculo ativo para a academia da sessao
+    (revogado ao trocar o responsavel ou manualmente na area do
+    dono) perde a sessao na hora. Aluno/instrutor de academia
+    suspensa/cancelada tambem para. Legado sem academia_id segue
+    no escopo nulo, sem alcancar academia vinculada.
+    """
+    from django.db import DatabaseError
+
+    from .models_plataforma import Academia, VinculoAcademia
+
+    papel = request.session.get('papel')
+    academia_id = request.session.get('academia_id')
+    if _conta_ativa(request.session.get('user_id')) is False:
+        request.session.flush()
+        return redirect('login')
+    if not academia_id:
+        return None
+    try:
+        academia = (Academia.objects.using(_alias_plataforma())
+                    .filter(pk=academia_id).first())
+        vinculo_ativo = True
+        if papel == 'admin':
+            vinculo_ativo = (VinculoAcademia.objects
+                             .using(_alias_plataforma())
+                             .filter(usuario_id=request.session.get(
+                                 'user_id'),
+                                 academia_id=academia_id,
+                                 papel='admin', ativo=True).exists())
+    except DatabaseError:
+        academia = None
+        vinculo_ativo = False
+    except Exception as erro:
+        if type(erro).__name__ == 'DatabaseOperationForbidden':
+            return None
+        raise
+    if papel == 'admin' and academia is not None and not vinculo_ativo:
+        request.session.flush()
+        return render(
+            request, 'plataforma/academia_bloqueada.html',
+            {'academia_nome': academia.nome,
+             'mensagem': 'Seu acesso de administrador a esta '
+                         'academia foi revogado. Fale com o dono '
+                         'da plataforma.'},
+            status=403)
+    if academia is not None and academia.operante:
+        return _revalidar_registro(request, academia)
+    return _bloqueio_academia(request)
+
+
+def _revalidar_registro(request, academia):
+    """Aluno/instrutor: registro precisa seguir vinculado/ativo.
+
+    So confere com ORM configurado (dominio no alias erp); sem
+    ORM, o escopo de tenant e a academia operante ja foram
+    conferidos e a view escopa pelo codigo da sessao.
+    """
+    from . import leituras_orm
+
+    if not leituras_orm.orm_configurado():
+        return None
+    papel = request.session.get('papel')
+    if papel not in ('aluno', 'instrutor'):
+        return None
+    from .models_espelho import AlunoEspelho, InstrutorEspelho
+
+    modelo, pk, codigo = (
+        (AlunoEspelho, 'cod_aluno', request.session.get('cod_aluno'))
+        if papel == 'aluno' else
+        (InstrutorEspelho, 'cod_instrutor',
+         request.session.get('cod_instrutor')))
+    try:
+        registro = (modelo.objects.using('erp')
+                    .filter(**{pk: codigo},
+                            id_auth=request.session.get('user_id'))
+                    .values('status', 'academia_id').first()
+                    if papel == 'aluno' else
+                    modelo.objects.using('erp')
+                    .filter(**{pk: codigo},
+                            id_auth_id=request.session.get('user_id'))
+                    .values('status', 'academia_id').first())
+    except Exception:
+        registro = None
+    inativo = (
+        registro is None
+        or registro.get('academia_id') != academia.pk
+        or str(registro.get('status')).strip().lower()
+        in ('false', 'f', '0', 'inativo', 'inativa'))
+    if inativo:
+        request.session.flush()
+        return redirect('login')
+    return None

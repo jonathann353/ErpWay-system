@@ -23,8 +23,10 @@ Cenarios liberados por esta pre-checagem:
   app ``aluno`` no alias ``erp`` cria a tabela nova.
 - ``pronto_0005``: 0001-0004 aplicadas, 6 de 7 tabelas
   ``plataforma_*`` presentes e so a ``0005`` (convite de
-  aluno/instrutor, B02) pendente -> aplicar so o app ``aluno`` no
-  alias ``erp`` cria a tabela nova.
+  aluno/instrutor, B02) pendente -> aplicar so o app ``aluno``
+  no alias ``erp`` aplica a 0005 e a 0006 em sequencia.
+- ``pronto_0006``: 0001-0005 aplicadas, tabelas presentes e so
+  a ``0006`` (academia_id no dominio, B01) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -45,9 +47,11 @@ MIGRATIONS_ALUNO = (
     "0003_area_do_dono",
     "0004_vinculo_academia",
     "0005_convite_primeiro_acesso",
+    "0006_isolamento_academia",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
+MIGRATIONS_ATE_0005 = MIGRATIONS_ALUNO[:5]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -71,6 +75,11 @@ TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
 TABELA_PRIMEIRO_ACESSO = TABELAS_PLATAFORMA[6]
 TABELAS_ATE_0004 = TABELAS_PLATAFORMA[:6]
+TABELAS_DOMINIO_TENANT = (
+    "aluno", "instrutor", "planos", "pagamentos", "notificacoes",
+    "aulas_experimentais", "treino", "exercicio",
+    "avaliacao_fisica",
+)
 COLUNAS_0003 = {
     "plataforma_academia": {
         "nome_responsavel", "status_anterior", "trial_termina_em",
@@ -141,8 +150,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0004),
-            set(MIGRATIONS_ATE_0003)):
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0005),
+            set(MIGRATIONS_ATE_0004), set(MIGRATIONS_ATE_0003)):
         motivos.append(
             "registros aluno parciais: "
             + ", ".join(sorted(aluno_registradas)))
@@ -164,7 +173,42 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         if internas_registradas != migrations_internas:
             return "parar", [
                 "aluno aplicado, mas registros internos incompletos"]
+        sem_tenant = [
+            t for t in TABELAS_DOMINIO_TENANT
+            if "academia_id" not in colunas.get(t, {})]
+        if sem_tenant:
+            return "parar", [
+                "0006 registrada, mas academia_id ausente em: "
+                + ", ".join(sem_tenant)]
+        if "academia_id" not in colunas.get(
+                TABELA_PRIMEIRO_ACESSO, {}):
+            return "parar", [
+                "0006 registrada, mas convite de primeiro acesso "
+                "sem academia_id"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0005):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0005 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0006"]
+        com_tenant = [
+            t for t in TABELAS_DOMINIO_TENANT
+            if "academia_id" in colunas.get(t, {})]
+        if com_tenant:
+            return "parar", [
+                "academia_id ja existe sem registro da 0006 em: "
+                + ", ".join(com_tenant)
+                + "; aplicacao parcial, revisar com backup"]
+        if "academia_id" in colunas.get(TABELA_PRIMEIRO_ACESSO, {}):
+            return "parar", [
+                "convite de primeiro acesso ja tem academia_id "
+                "sem registro da 0006; aplicacao parcial"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0005 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0006", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0004):
         if len(ate_0004_existentes) != len(TABELAS_ATE_0004) \
@@ -283,7 +327,8 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(
                 "Migrations ja aplicadas; nenhum migrate necessario. "
                 "Valide /dono/ e as telas da academia."))
-        elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005"):
+        elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005",
+                         "pronto_0006"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

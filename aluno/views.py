@@ -11,6 +11,7 @@ import io
 import re
 import time
 import unicodedata
+import contextvars
 import matplotlib
 matplotlib.use('Agg')  # sem GUI: o servidor roda fora da thread principal
 import matplotlib.pyplot as plt
@@ -31,7 +32,7 @@ from django.urls import reverse
 from supabase import create_client, Client
 from .decorators import login_required_custom
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
-from . import autenticacao, convites, escritas_orm, leituras_orm
+from . import autenticacao, convites, escritas_orm, leituras_orm, tenant
 from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
@@ -135,8 +136,12 @@ def _paralelo(**tarefas):
             return fn()
         except Exception as e:
             return e
+    # Tenant da requisicao precisa atravessar para as threads,
+    # senao a busca paralela leria sem escopo (B01).
+    contexto = contextvars.copy_context()
     with ThreadPoolExecutor(max_workers=min(8, len(tarefas))) as ex:
-        futuros = {nome: ex.submit(rodar, fn) for nome, fn in tarefas.items()}
+        futuros = {nome: ex.submit(contexto.run, rodar, fn)
+                   for nome, fn in tarefas.items()}
         return {nome: f.result() for nome, f in futuros.items()}
 
 logger = logging.getLogger(__name__)
@@ -199,7 +204,7 @@ def _todos_pagamentos_dashboard_supabase(tamanho_pagina=1000):
     inicio = 0
     while True:
         resp = supabase.table('pagamentos') \
-            .select('aluno, valor, status, criado_em') \
+            .select('aluno, valor, status, criado_em, academia_id') \
             .order('criado_em', desc=True) \
             .range(inicio, inicio + tamanho_pagina - 1).execute()
         pagina = resp.data or []
@@ -271,7 +276,8 @@ def _treinos_semana(cod_instrutor, hoje):
     def _treinos_semana_fallback():
         # criado_em pode nao existir em banco antigo; nesse caso o
         # select falha e caimos para data_inicio, sem quebrar.
-        for colunas in ('cod_treino, data_inicio, criado_em',
+        for colunas in ('cod_treino, data_inicio, criado_em, academia_id',
+                        'cod_treino, data_inicio, criado_em',
                         'cod_treino, data_inicio'):
             try:
                 resp = supabase.table('treino').select(colunas) \
@@ -848,6 +854,17 @@ def editar_aluno(request, cod_aluno):
         for campo in ("documento", "status"):
             dados.pop(campo, None)
     antes = _linha('aluno', 'cod_aluno', cod_aluno)
+    if not antes:
+        return render(request, '403.html', status=403)
+    if eh_admin:
+        # Relacao cruzada recusada antes de qualquer escrita.
+        if dados.get('Cod_instrutor') is not None and not _linha(
+                'instrutor', 'cod_instrutor',
+                dados['Cod_instrutor']):
+            return render(request, '403.html', status=403)
+        if dados.get('Cod_plano') is not None and not _linha(
+                'planos', 'id', dados['Cod_plano']):
+            return render(request, '403.html', status=403)
     try:
         escritas_orm.atualizar_aluno(
             cod_aluno, dados,
@@ -906,6 +923,8 @@ def editar_instrutor(request, cod_instrutor):
     if status_novo is not None:
         dados["status"] = status_novo
     antes = _linha('instrutor', 'cod_instrutor', cod_instrutor)
+    if not antes:
+        return render(request, '403.html', status=403)
     try:
         escritas_orm.atualizar_instrutor(
             cod_instrutor, dados,
@@ -963,6 +982,8 @@ def excluir_aluno(request, cod_aluno):
     if request.method != "POST":
         return redirect('dashboard')
     antes = _linha('aluno', 'cod_aluno', cod_aluno)
+    if not antes:
+        return render(request, '403.html', status=403)
     ok, msg = _excluir_com_fallback("aluno", "cod_aluno", cod_aluno, 'Aluno')
     if ok:
         _revogar_convite_primeiro_acesso(request, 'aluno', cod_aluno)
@@ -982,6 +1003,8 @@ def excluir_instrutor(request, cod_instrutor):
         return render(request, '403.html', status=403)
     if request.method != "POST":
         return redirect('dashboard')
+    if not _linha('instrutor', 'cod_instrutor', cod_instrutor):
+        return render(request, '403.html', status=403)
     ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
     if ok:
         _revogar_convite_primeiro_acesso(
@@ -1015,7 +1038,7 @@ def plano_atual_do_aluno(cod_aluno):
     try:
         linha = leituras_orm.aluno_por_id(
             cod_aluno,
-            lambda: (supabase.table('aluno').select('Cod_plano')
+            lambda: (supabase.table('aluno').select('Cod_plano, academia_id')
                      .eq('cod_aluno', cod_aluno)
                      .execute().data or [{}])[0] or {})
         cod_plano = linha.get('Cod_plano')
@@ -1394,7 +1417,7 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         linha_ex = leituras_orm.exercicio_por_id(
             cod_exercicio,
             lambda: (supabase.table('exercicio')
-                     .select('cod_exercicio, cod_treino, concluido')
+                     .select('cod_exercicio, cod_treino, concluido, academia_id')
                      .eq('cod_exercicio', cod_exercicio)
                      .execute().data or [{}])[0] or {})
         linhas_ex = [linha_ex] if linha_ex else []
@@ -1407,7 +1430,7 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         exercicios = leituras_orm.exercicios_do_treino(
             cod_treino,
             lambda: supabase.table('exercicio')
-            .select('cod_exercicio, concluido')
+            .select('cod_exercicio, concluido, academia_id')
             .eq('cod_treino', cod_treino).execute().data or [])
         if not exercicios:
             exercicios = linhas_ex
@@ -1452,7 +1475,7 @@ def atualizar_status(request, cod_exercicio, cod_aluno):
                 linha_atual = leituras_orm.exercicio_por_id(
                     cod_exercicio,
                     lambda: (supabase.table('exercicio')
-                             .select('concluido')
+                             .select('concluido, academia_id')
                              .eq('cod_exercicio', cod_exercicio)
                              .execute().data or [{}])[0] or {})
                 linhas_atual = [linha_atual] if linha_atual else []
@@ -1539,6 +1562,16 @@ def cadastrar_aluno(request):
             messages.error(request, 'Informe nome, e-mail e instrutor do aluno.')
             return redirect('dashboard')
 
+        if not _linha('instrutor', 'cod_instrutor',
+                      aluno['Cod_instrutor']):
+            messages.error(
+                request, 'Instrutor fora da sua academia.')
+            return redirect('dashboard')
+        if str(aluno.get('Cod_plano') or '').strip().isdigit() \
+                and not _linha('planos', 'id', aluno['Cod_plano']):
+            messages.error(request, 'Plano fora da sua academia.')
+            return redirect('dashboard')
+
         def fallback_api(dados):
             response = api.post(
                 'https://api-flask-academia.onrender.com/inserir/aluno',
@@ -1612,7 +1645,7 @@ def dashboard(request):
         pagamentos=_todos_pagamentos_dashboard,
         avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
             lambda: supabase.table("avaliacao_fisica")
-            .select("cod_instrutor").limit(1000).execute().data or []),
+            .select("cod_instrutor, academia_id").limit(1000).execute().data or []),
         agenda=lambda: leituras_orm.aulas_experimentais(
             lambda: supabase.table("aulas_experimentais").select("*")
             .order("data_aula", desc=False).limit(20).execute().data or []),
@@ -1830,6 +1863,8 @@ def gerenciar_plano(request):
     dados = {"nome": nome, "valor_mensal": valor_mensal, "matricula": matricula}
     plano_id = request.POST.get('plano_id')
     try:
+        if plano_id and not _linha('planos', 'id', plano_id):
+            return render(request, '403.html', status=403)
         if plano_id:
             escritas_orm.salvar_plano(
                 dados, plano_id,
@@ -1840,7 +1875,7 @@ def gerenciar_plano(request):
                 codigos = leituras_orm.codigos_alunos_do_plano(
                     int(plano_id),
                     lambda: [a.get('cod_aluno') for a in (
-                        supabase.table('aluno').select('cod_aluno')
+                        supabase.table('aluno').select('cod_aluno, academia_id')
                         .eq('Cod_plano', int(plano_id)).limit(500)
                         .execute().data or [])])
                 _notificar(request,
@@ -1872,6 +1907,13 @@ def agendar_aula_experimental(request):
     hora_aula = request.POST.get('hora_aula')
     if not (nome and cod_instrutor and data_aula and hora_aula):
         messages.error(request, 'Preencha nome, instrutor, data e horário da aula experimental.')
+        return redirect('dashboard')
+    if not _linha('instrutor', 'cod_instrutor', cod_instrutor):
+        messages.error(request, 'Instrutor fora da sua academia.')
+        return redirect('dashboard')
+    if request.POST.get('cod_plano_interesse') and not _linha(
+            'planos', 'id', request.POST['cod_plano_interesse']):
+        messages.error(request, 'Plano fora da sua academia.')
         return redirect('dashboard')
     try:
         escritas_orm.agendar_aula_experimental({
@@ -1982,6 +2024,35 @@ def _vinculo_admin(user_id):
     except (DatabaseError, ValueError, TypeError):
         return None
 
+def _academia_operante(academia_id):
+    """True sem academia (legado) ou academia trial/ativa."""
+    if not academia_id:
+        return True
+    from .models_plataforma import Academia
+
+    try:
+        academia = (Academia.objects.using(convites.alias())
+                    .filter(pk=academia_id).first())
+    except DatabaseError:
+        return False
+    return academia is not None and academia.operante
+
+
+def _sessao_tenant(request, registro):
+    academia_id = (registro or {}).get('academia_id')
+    if academia_id:
+        request.session['academia_id'] = academia_id
+        from .models_plataforma import Academia
+
+        try:
+            academia = (Academia.objects.using(convites.alias())
+                        .filter(pk=academia_id).first())
+        except DatabaseError:
+            academia = None
+        if academia is not None:
+            request.session['academia_nome'] = academia.nome
+
+
 def login_view(request):
     if request.method == 'POST':
         username = (request.POST.get('username') or '').strip()
@@ -2066,32 +2137,58 @@ def login_view(request):
                         request.session['papel'] = 'admin'
                         return redirect('dashboard')
 
-                    # Verifica se é instrutor
-                    cod_instrutor = leituras_orm.codigo_por_id_auth(
+                    # Verifica se é instrutor: o registro vinculado
+                    # define codigo e tenant da sessao (B01).
+                    registro_instrutor = leituras_orm.registro_por_id_auth(
                         'instrutor', user['id'],
-                        lambda: ((supabase.table("instrutor")
-                                  .select("cod_instrutor")
-                                  .eq("ID_auth", user['id'])
-                                  .execute().data or [{}])[0] or {})
-                        .get('cod_instrutor'))
+                        lambda: (supabase.table("instrutor")
+                                 .select("*")
+                                 .eq("ID_auth", user['id'])
+                                 .execute().data or [{}])[0] or {})
+                    cod_instrutor = registro_instrutor.get(
+                        'cod_instrutor')
+                    if cod_instrutor and status_bool(
+                            registro_instrutor.get('status')) is False:
+                        cod_instrutor = None
 
                     if cod_instrutor:
+                        if not _academia_operante(
+                                registro_instrutor.get('academia_id')):
+                            request.session.flush()
+                            return render(
+                                request, 'accounts/login.html',
+                                {'error': 'A academia está suspensa '
+                                          'ou cancelada no momento. '
+                                          'Fale com a administração.'})
                         request.session['papel'] = 'instrutor'
                         request.session['cod_instrutor'] = cod_instrutor
+                        _sessao_tenant(request, registro_instrutor)
                         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
 
-                    # Verifica se é aluno
-                    cod_aluno = leituras_orm.codigo_por_id_auth(
+                    # Verifica se é aluno: registro define tenant.
+                    registro_aluno = leituras_orm.registro_por_id_auth(
                         'aluno', user['id'],
-                        lambda: ((supabase.table("aluno")
-                                  .select("cod_aluno")
-                                  .eq("ID_auth", user['id'])
-                                  .execute().data or [{}])[0] or {})
-                        .get('cod_aluno'))
+                        lambda: (supabase.table("aluno")
+                                 .select("*")
+                                 .eq("ID_auth", user['id'])
+                                 .execute().data or [{}])[0] or {})
+                    cod_aluno = registro_aluno.get('cod_aluno')
+                    if cod_aluno and status_bool(
+                            registro_aluno.get('status')) is False:
+                        cod_aluno = None
 
                     if cod_aluno:
+                        if not _academia_operante(
+                                registro_aluno.get('academia_id')):
+                            request.session.flush()
+                            return render(
+                                request, 'accounts/login.html',
+                                {'error': 'A academia está suspensa '
+                                          'ou cancelada no momento. '
+                                          'Fale com a administração.'})
                         request.session['papel'] = 'aluno'
                         request.session['cod_aluno'] = cod_aluno
+                        _sessao_tenant(request, registro_aluno)
                         return redirect('perfil', cod_aluno=cod_aluno)
 
                     request.session.flush()
@@ -2174,7 +2271,7 @@ def dashboard_instrutor(request, cod_instrutor=None):
         return leituras_orm.avaliacoes_do_instrutor(
             cod_instrutor,
             lambda: supabase.table('avaliacao_fisica')
-            .select('id, data_avaliacao, cod_aluno')
+            .select('id, data_avaliacao, cod_aluno, academia_id')
             .eq('cod_instrutor', cod_instrutor)
             .order('data_avaliacao', desc=True).execute().data or [])
 
@@ -2228,7 +2325,7 @@ def dashboard_instrutor(request, cod_instrutor=None):
         linhas = leituras_orm.ultimos_treinos_dos_alunos(
             ids_alunos,
             lambda: supabase.table('treino')
-            .select('cod_aluno, data_inicio, tipo_treino')
+            .select('cod_aluno, data_inicio, tipo_treino, academia_id')
             .in_('cod_aluno', ids_alunos)
             .order('data_inicio', desc=True).execute().data or [])
         mapa = {}
@@ -2859,11 +2956,11 @@ def gerar_relatorio_pdf_instrutor(request, cod_instrutor):
                 "Cod_instrutor", cod_instrutor).execute().data or [])
         total_treinos = leituras_orm.contagem_treinos_instrutor(
             cod_instrutor,
-            lambda: len(supabase.table("treino").select("cod_treino").eq(
+            lambda: len(supabase.table("treino").select("cod_treino, academia_id").eq(
                 "cod_instrutor", cod_instrutor).execute().data or []))
         total_avaliacoes = leituras_orm.contagem_avaliacoes_instrutor(
             cod_instrutor,
-            lambda: len(supabase.table("avaliacao_fisica").select("id").eq(
+            lambda: len(supabase.table("avaliacao_fisica").select("id, academia_id").eq(
                 "cod_instrutor", cod_instrutor).execute().data or []))
         pdf_bytes = _pdf_relatorio_instrutor(
             instrutor_data, alunos, total_treinos, total_avaliacoes)
@@ -2907,7 +3004,8 @@ def _auditar_primeiro_acesso(request, acao, papel, codigo, detalhes):
 
     try:
         AuditoriaPlataforma.registrar(
-            acao, academia=None, ator=_ator_usuario(request),
+            acao, academia_id=request.session.get('academia_id'),
+            ator=_ator_usuario(request),
             entidade=papel, entidade_id=codigo, detalhes=detalhes,
             ator_rotulo=limpar_none(request.session.get('username')))
     except Exception:
@@ -3379,46 +3477,54 @@ def webhook_mercadopago(request):
             data = json.loads(request.body)
             payment_id = data.get('data', {}).get('id')
             if not payment_id:
-                return JsonResponse({"error": "ID do pagamento ausente"}, status=400)
+                return JsonResponse(
+                    {"error": "ID do pagamento ausente"}, status=400)
             payment_id = str(payment_id)
-
             if not assinatura_webhook_valida(request, payment_id):
-                return JsonResponse({"error": "Assinatura inválida"}, status=401)
-
+                return JsonResponse(
+                    {"error": "Assinatura inválida"}, status=401)
             pagamento = sdk.payment().get(payment_id)
             status = pagamento["response"].get("status")
-
-            if status:
-                pag = leituras_orm.pagamento_por_mp_payment_id(
-                    payment_id,
-                    lambda: (supabase.table('pagamentos').select('*')
-                             .eq('mp_payment_id', payment_id).limit(1)
-                             .execute().data or [{}])[0] or {})
+            if not status:
+                return JsonResponse(
+                    {"error": "Status não encontrado"}, status=400)
+            # Sem sessao: o tenant nasce do proprio pagamento.
+            pag = leituras_orm.pagamento_por_mp_payment_id(
+                payment_id,
+                lambda: (supabase.table('pagamentos').select('*')
+                         .eq('mp_payment_id', payment_id).limit(1)
+                         .execute().data or [{}])[0] or {})
+            with tenant.escopo(pag.get('academia_id')):
                 escritas_orm.atualizar_status_pagamento(
                     payment_id, status,
                     lambda dados_supabase: supabase.table('pagamentos')
                     .update(dados_supabase)
                     .eq("mp_payment_id", payment_id).execute())
                 if pag and str(pag.get('status') or '') != str(status):
-                    cod_aluno_pag = pag.get('aluno')
-                    linha_aluno = _linha('aluno', 'cod_aluno', cod_aluno_pag)
-                    nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
-                    aprovado = str(status).lower() in ('approved', 'aprovado')
-                    _notificar(request,
-                               [('admin', None)],
-                               'pagamento_aprovado' if aprovado else 'pagamento_status',
-                               'Pagamento aprovado' if aprovado else 'Status do pagamento atualizado',
-                               f"Mensalidade de {nome_aluno}: status {status}.",
-                               'pagamento', None,
-                               ator=('sistema', None, 'Mercado Pago'))
-                return JsonResponse({"status": "updated"})
-            else:
-                return JsonResponse({"error": "Status não encontrado"}, status=400)
-
-        except Exception as e:
-            logger.exception("Erro inesperado no webhook do Mercado Pago")
-            return JsonResponse({"error": "Erro interno ao processar o webhook."}, status=500)
-
+                    linha_aluno = _linha(
+                        'aluno', 'cod_aluno', pag.get('aluno'))
+                    nome_aluno = nome_completo(
+                        linha_aluno.get('nome'),
+                        linha_aluno.get('sobrenome')) or 'Aluno'
+                    aprovado = str(status).lower() in (
+                        'approved', 'aprovado')
+                    _notificar(
+                        request, [('admin', None)],
+                        'pagamento_aprovado' if aprovado
+                        else 'pagamento_status',
+                        'Pagamento aprovado' if aprovado
+                        else 'Status do pagamento atualizado',
+                        f"Mensalidade de {nome_aluno}: "
+                        f"status {status}.",
+                        'pagamento', None,
+                        ator=('sistema', None, 'Mercado Pago'))
+            return JsonResponse({"status": "updated"})
+        except Exception:
+            logger.exception(
+                "Erro inesperado no webhook do Mercado Pago")
+            return JsonResponse(
+                {"error": "Erro interno ao processar o webhook."},
+                status=500)
     return JsonResponse({"message": "Only POST allowed"}, status=400)
 
 
@@ -3461,6 +3567,8 @@ def atualizar_status_pagamento(request, payment_id):
             lambda: (supabase.table('pagamentos').select('*')
                      .eq('mp_payment_id', payment_id).limit(1)
                      .execute().data or [{}])[0] or {})
+        if not pag:
+            return render(request, '403.html', status=403)
         escritas_orm.atualizar_status_pagamento(
             payment_id, status,
             lambda dados_supabase: supabase.table('pagamentos')

@@ -436,6 +436,8 @@ class ColdStartApiTests(SimpleTestCase):
         sessao(self.client, "admin")
         with patch.object(views.api, "post",
                           side_effect=views.requests.exceptions.ReadTimeout()) as post_mock, \
+                patch.object(views, "_linha",
+                             return_value={"cod_instrutor": 1}), \
                 patch.object(views, "_api_get") as get_mock:
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Teste", "email": "teste@exemplo.com",
@@ -1201,6 +1203,8 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         sessao(self.client, "admin")
         with patch.object(views.escritas_orm, "criar_aluno",
                           return_value=5), \
+                patch.object(views, "_linha",
+                             return_value={"cod_instrutor": 2}), \
                 patch.object(views, "_notificar") as notificar:
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Aluno", "cpf": "123", "email": "a@x.com",
@@ -1569,12 +1573,18 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
 
     def test_tudo_aplicado_e_ja_aplicadas(self):
         from aluno.management.commands.preparar_migrations_fase1 import (
-            COLUNAS_0003, MIGRATIONS_ALUNO, TABELAS_PLATAFORMA)
+            COLUNAS_0003, MIGRATIONS_ALUNO, TABELAS_DOMINIO_TENANT,
+            TABELAS_PLATAFORMA)
 
         tabelas, colunas, internas = self._base()
         tabelas |= set(TABELAS_PLATAFORMA)
         for tabela, nomes in COLUNAS_0003.items():
             colunas[tabela] = {nome: None for nome in nomes}
+        for tabela in TABELAS_DOMINIO_TENANT:
+            colunas.setdefault(tabela, {})["academia_id"] = None
+        colunas.setdefault(
+            "plataforma_convite_primeiro_acesso", {}
+        )["academia_id"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(
