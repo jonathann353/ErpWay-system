@@ -45,6 +45,7 @@
             <div><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>{{ aluno.status }}{% if aluno.nome_instrutor %} · instrutor {{ aluno.nome_instrutor }}{% endif %}</span></div>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
+        {% include "trial_somente_leitura.html" %}
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
 
@@ -97,8 +98,12 @@
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
                 <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</div>
                 <p class="sub" style="margin:6px 0 16px">{% if plano_nome %}Plano {{ plano_nome }}. {% endif %}Valor direto do seu plano atual. O QR Code abre nesta mesma página.</p>
-                <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
-                {% if pix_pendente %}<button type="button" class="erp-btn erp-btn-ghost btn-cancelar-pix" data-mp-id="{{ pix_pendente.mp_payment_id }}" style="width:100%;margin-top:10px">Cancelar Pix pendente (R$ {{ pix_pendente.valor_fmt }})</button>{% endif %}
+                {% if pix_manual_ativo %}
+                <button id="btnNovoPagamento" class="erp-btn" style="width:100%" {% if somente_leitura %}disabled title="Somente leitura: período de teste encerrado"{% endif %}>Pagar com Pix</button>
+                {% else %}
+                <p class="pv-note">Pagamento por Pix está desativado nesta academia. Fale com a administração para pagar a mensalidade.</p>
+                {% endif %}
+                {% if pix_pendente %}<button type="button" class="erp-btn erp-btn-ghost btn-cancelar-pix" data-mp-id="{{ pix_pendente.mp_payment_id }}" style="width:100%;margin-top:10px" {% if somente_leitura %}disabled title="Somente leitura: período de teste encerrado"{% endif %}>Cancelar Pix pendente (R$ {{ pix_pendente.valor_fmt }})</button>{% endif %}
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
                 <div class="erp-panel-head" style="margin-top:20px"><div><h2>Pagamentos anteriores</h2></div>
                     {% if pagamentos|length > 1 %}<button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>{% endif %}</div>
@@ -285,7 +290,7 @@
                 {% else %}
                 <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
                     {% csrf_token %}
-                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído" title="Marcar como feito"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído" title="Marcar como feito" {% if somente_leitura %}disabled{% endif %}><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
                 </form>
                 {% endif %}
             </li>
@@ -604,7 +609,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const modalPagamento = document.getElementById('modalPagamento');
     const fecharModalPagamento = document.getElementById('fecharModalPagamento');
 
-    btnNovoPagamento.addEventListener('click', () => {
+    if (btnNovoPagamento) btnNovoPagamento.addEventListener('click', () => {
         modalPagamento.classList.remove('hidden');
     });
     fecharModalPagamento.addEventListener('click', () => {

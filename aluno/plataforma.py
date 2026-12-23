@@ -40,6 +40,34 @@ MODULOS_PADRAO = {
     "relatorios_pdf": True,
 }
 
+# B04: so estes modulos tem operacao real no codigo hoje. Ligar
+# flag de metodo ainda nao implementado nao finge funcionar: a
+# area do dono recusa a ativacao com aviso honesto.
+MODULOS_IMPLEMENTADOS = frozenset({
+    "pix_manual", "aulas_experimentais", "notificacoes",
+    "relatorios_pdf",
+})
+
+# Limite de alunos ativos por plano SaaS (tabela proposta em
+# 2026-12-23, ainda nao confirmada como preco/cobranca: aqui e so
+# limite operacional configuravel neste unico lugar).
+LIMITES_ALUNOS_ATIVOS_PLANO = {
+    "Essencial": 100,
+    "Profissional": 300,
+    "Premium": 700,
+}
+
+
+def modulo_implementado(nome):
+    return nome in MODULOS_IMPLEMENTADOS
+
+
+def limite_alunos_ativos(plano_saas):
+    """Limite do plano, ou None sem plano conhecido (sem travar)."""
+    return LIMITES_ALUNOS_ATIVOS_PLANO.get(
+        (plano_saas or "").strip().title())
+
+
 # Politicas padrao de uma academia nova; cada academia ajusta as
 # suas na area do dono ou na propria administracao, sem codigo novo.
 CONFIG_PADRAO_ACADEMIA = {

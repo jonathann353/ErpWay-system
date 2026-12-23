@@ -59,6 +59,7 @@
       <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div><b>{{ instrutor_nome }}</b><span>Instrutor{% if dia %} · {{ dia }}{% endif %}</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </header>
+        {% include "trial_somente_leitura.html" %}
 
     <!-- ===== KPIs ===== -->
     <section class="erp-kpi-grid" aria-label="Resumo">

@@ -60,7 +60,7 @@
       <article class="kpi">
         <p class="rotulo">Em trial <span class="icone tom-amarelo">◷</span></p>
         <p class="valor">{{ kpis.trial }}</p>
-        <p class="nota">{{ kpis.trial_vencendo }} trial(s) vencendo em até 3 dias</p>
+        <p class="nota">{{ kpis.trial_vencendo }} vencendo em até 3 dias · {{ kpis.trial_vencido }} vencido(s) somente leitura</p>
       </article>
       <article class="kpi">
         <p class="rotulo">Ativas <span class="icone tom-verde">✓</span></p>
@@ -470,7 +470,7 @@
           </span>
         </div>
         {% endfor %}
-        <p class="nota">Uso e limites do plano (alunos e instrutores) aparecem aqui quando as tabelas de domínio tiverem a academia vinculada. Nenhum número é estimado nesta fase.</p>
+        <p class="nota">Uso do plano {{ academia.plano_saas|default:"sem plano" }}: {% if resumo.uso_alunos_ativos is not None %}<b>{{ resumo.uso_alunos_ativos }}</b> aluno(s) ativo(s){% if resumo.limite_alunos_ativos %} de {{ resumo.limite_alunos_ativos }}{% endif %}.{% else %}uso ainda não conferível (domínio sem academia vinculada). Nenhum número é estimado.{% endif %}</p>
       </section>
 
       <section class="painel-aba" data-painel="modulos">
@@ -486,7 +486,8 @@
             <input type="hidden" name="ativo" value="{% if modulo.ativo %}1{% else %}0{% endif %}">
             <button type="button" role="switch" data-switch-modulo
               aria-checked="{% if modulo.ativo %}true{% else %}false{% endif %}"
-              aria-label="{{ modulo.rotulo }}"></button>
+              aria-label="{{ modulo.rotulo }}"
+              {% if not modulo.implementado %}disabled title="Ainda não implementado: entra em fase seguinte"{% endif %}></button>
           </form>
         </div>
         {% endfor %}
@@ -534,7 +535,8 @@
         <div class="status-atual">
           <span><b>Status atual</b>
             <span class="meta" style="display:block">
-              {% if resumo.dias_trial is not None %}Trial termina em {{ academia.trial_termina_em|date:"d/m/Y" }} ({{ resumo.dias_trial }} dia(s)).
+              {% if resumo.trial_vencido %}Trial terminou em {{ academia.trial_termina_em|date:"d/m/Y" }}. A academia está somente leitura: consulta os dados, mas não opera.
+              {% elif resumo.dias_trial is not None %}Trial termina em {{ academia.trial_termina_em|date:"d/m/Y" }} ({{ resumo.dias_trial }} dia(s)).
               {% elif academia.status == "suspensa" %}Acesso pausado; nada foi apagado.
               {% elif academia.status == "cancelada" %}Cadastro encerrado; dados guardados e auditados.
               {% else %}Academia operando normalmente.{% endif %}</span></span>
@@ -550,6 +552,14 @@
               data-confirmar-botao="Converter para ativa" data-confirmar-perigo="0"
               data-confirmar-motivo="opcional" data-confirmar-valor="ativar"
               data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Converter para ativa</button></div>
+          <div class="transicao"><b>Prorrogar trial</b>
+            <p>Adiciona 14 dias ao período de teste e a academia volta a operar.</p>
+            <button class="btn btn-pequeno" type="button"
+              data-confirmar="Prorrogar o trial de {{ academia.nome }}?"
+              data-confirmar-texto="O trial ganha mais 14 dias e a operação volta a funcionar."
+              data-confirmar-botao="Prorrogar trial" data-confirmar-perigo="0"
+              data-confirmar-motivo="opcional" data-confirmar-valor="prorrogar_trial"
+              data-confirmar-url="{% url 'dono_academia_status' academia.id %}">Prorrogar trial</button></div>
           {% endif %}
           {% if academia.status == "trial" or academia.status == "ativa" %}
           <div class="transicao"><b>Suspender</b>

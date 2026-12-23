@@ -39,7 +39,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import autenticacao, convites
+from . import autenticacao, convites, plataforma
 from .forms_plataforma import (
     MODULOS_PAGAMENTO,
     PLANOS_SAAS,
@@ -326,8 +326,10 @@ def _resumo_academia(academia, agora, motivo_codigo=""):
         "implantacao_feitos": feitos,
         "implantacao_pct": feitos * 20,
         "dias_trial": dias_trial,
-        "status_rotulo": STATUS_ROTULOS.get(academia.status,
-                                            academia.status),
+        "trial_vencido": academia.trial_vencido_em(agora),
+        "uso_alunos_ativos": academia.uso_alunos_ativos(),
+        "limite_alunos_ativos": academia.limite_alunos_ativos,
+        "status_rotulo": academia.status_efetivo_rotulo,
     }
 
 
@@ -455,8 +457,8 @@ def dono_dashboard(request):
     }
     if not disponivel:
         contexto.update({
-            "kpis": {"trial": 0, "ativas": 0, "suspensas": 0,
-                     "canceladas": 0, "convites": 0},
+            "kpis": {"trial": 0, "trial_vencido": 0, "ativas": 0,
+                     "suspensas": 0, "canceladas": 0, "convites": 0},
             "alertas": [], "resumos": [], "filtrados": [],
             "visiveis": [], "convites_pendentes": [], "auditoria": [],
             "filtros": {"q": "", "status": "", "plano": "",
@@ -506,7 +508,9 @@ def dono_dashboard(request):
         r for r in resumos if r["convite_estado"] == "pendente"]
     trial_vencendo = [
         r for r in resumos
-        if r["dias_trial"] is not None and r["dias_trial"] <= 3]
+        if r["dias_trial"] is not None and r["dias_trial"] <= 3
+        and not r["trial_vencido"]]
+    trial_vencido = [r for r in resumos if r["trial_vencido"]]
     convite_expirando = [
         r for r in convites_validos
         if r["convite"].expira_em <= agora + timedelta(days=2)]
@@ -528,6 +532,14 @@ def dono_dashboard(request):
             "meta": (f"Faltam {resumo['dias_trial']} dia(s) de trial "
                      f"no plano {resumo['academia'].plano_saas or '-'}. "
                      "Converta para ativa ou combine a prorrogacao."),
+            "aba": "status"})
+    for resumo in trial_vencido:
+        alertas.append({
+            "tipo": "trial_vencido", "resumo": resumo,
+            "titulo": f"Trial vencido: {resumo['academia'].nome}",
+            "meta": ("Período de teste encerrado; a academia está "
+                     "somente leitura. Converta para ativa ou "
+                     "prorrogue o trial."),
             "aba": "status"})
     for resumo in resumos:
         if resumo["academia"].status == Academia.Status.SUSPENSA:
@@ -570,8 +582,11 @@ def dono_dashboard(request):
 
     contexto.update({
         "kpis": {
-            "trial": sum(1 for a in academias
-                         if a.status == Academia.Status.TRIAL),
+            "trial": sum(1 for r in resumos
+                         if r["academia"].status
+                         == Academia.Status.TRIAL
+                         and not r["trial_vencido"]),
+            "trial_vencido": len(trial_vencido),
             "ativas": sum(1 for a in academias
                           if a.status == Academia.Status.ATIVA),
             "suspensas": sum(1 for a in academias
@@ -818,6 +833,15 @@ def academia_modulo(request, academia_id, modulo):
         messages.error(request, "Estado do módulo inválido.")
         return _voltar_com_erro(request, academia, "modulos")
     ativo = ativo == "1"
+    if ativo and not plataforma.modulo_implementado(modulo):
+        rotulo = dict((nome, rotulo) for nome, rotulo, *_ in
+                      MODULOS_PAGAMENTO)[modulo]
+        messages.error(
+            request,
+            f"{rotulo} ainda não está implementado: a flag não foi "
+            "ligada para não fingir que funciona. Ele entra em "
+            "fase seguinte, atrás desta mesma flag.")
+        return _voltar_com_erro(request, academia, "modulos")
     with transaction.atomic(using=_alias()):
         registro, _criado = ModuloAcademia.objects.update_or_create(
             academia=academia, modulo=modulo,
@@ -849,6 +873,8 @@ def academia_status(request, academia_id):
     destino = None
     if acao == "ativar" and atual == Academia.Status.TRIAL:
         destino = Academia.Status.ATIVA
+    elif acao == "prorrogar_trial" and atual == Academia.Status.TRIAL:
+        destino = Academia.Status.TRIAL
     elif acao == "suspender" and atual in (
             Academia.Status.TRIAL, Academia.Status.ATIVA):
         destino = Academia.Status.SUSPENSA
@@ -878,16 +904,33 @@ def academia_status(request, academia_id):
             academia.trial_termina_em = timezone.now() \
                 + timedelta(days=TRIAL_DIAS)
             academia.status_anterior = ""
+        if acao == "prorrogar_trial":
+            base = max(timezone.now(),
+                       academia.trial_termina_em or timezone.now())
+            academia.trial_termina_em = base + timedelta(
+                days=TRIAL_DIAS)
         academia.status = destino
         academia.save(update_fields=[
             "status", "status_anterior", "trial_termina_em",
             "atualizado_em"])
         _auditar(request, usuario, "status_alterado", academia,
-                 {"de": atual, "para": destino, "motivo": motivo})
-    messages.success(
-        request,
-        f"{academia.nome} agora está "
-        f"{STATUS_ROTULOS[destino].lower()}. Nada foi apagado.")
+                 {"de": atual, "para": destino, "motivo": motivo,
+                  "acao": acao,
+                  "trial_termina_em": (
+                      academia.trial_termina_em.isoformat()
+                      if academia.trial_termina_em else None)})
+    if acao == "prorrogar_trial":
+        messages.success(
+            request,
+            f"Trial de {academia.nome} prorrogado por "
+            f"{TRIAL_DIAS} dias, até "
+            f"{academia.trial_termina_em:%d/%m/%Y}. "
+            "A operação volta a funcionar.")
+    else:
+        messages.success(
+            request,
+            f"{academia.nome} agora está "
+            f"{STATUS_ROTULOS[destino].lower()}. Nada foi apagado.")
     return _voltar()
 
 

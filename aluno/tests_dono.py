@@ -276,15 +276,14 @@ class ModulosStatusConviteTests(AreaDoDonoBase):
             nome="Academia Sul", email_responsavel="sul@exemplo.com")
         self.client.post(
             reverse("dono_academia_modulo",
-                    args=[self.academia.pk, "baixa_manual"]),
-            {"ativo": "1"})
+                    args=[self.academia.pk, "pix_manual"]),
+            {"ativo": "0"})
         self.academia.refresh_from_db()
         outra.refresh_from_db()
-        self.assertTrue(self.academia.modulo_ativo("baixa_manual"))
-        self.assertFalse(outra.modulo_ativo("baixa_manual"))
-        self.assertTrue(self.academia.modulo_ativo("pix_manual"))
+        self.assertFalse(self.academia.modulo_ativo("pix_manual"))
+        self.assertTrue(outra.modulo_ativo("pix_manual"))
         self.assertTrue(AuditoriaPlataforma.objects.filter(
-            acao="modulo_ativado").exists())
+            acao="modulo_desativado").exists())
 
     def test_modulo_desconhecido_403(self):
         resposta = self.client.post(
@@ -377,8 +376,8 @@ class ModalFechaNoSucessoTests(AreaDoDonoBase):
             self.academia, config={"cobranca": "separada"}))
         self.assert_volta_sem_modal(self.client.post(
             reverse("dono_academia_modulo",
-                    args=[self.academia.pk, "baixa_manual"]),
-            {"ativo": "1"}))
+                    args=[self.academia.pk, "pix_manual"]),
+            {"ativo": "0"}))
         self.assert_volta_sem_modal(self.client.post(
             reverse("dono_academia_convite",
                     args=[self.academia.pk, "reenviar"])))
@@ -502,11 +501,11 @@ class ListagemTests(AreaDoDonoBase):
         self.assertContains(resposta, "Mostrando 1 de 1")
         self.client.post(
             reverse("dono_academia_modulo",
-                    args=[self.sul.pk, "boleto_hibrido"]),
-            {"ativo": "1"})
+                    args=[self.sul.pk, "pix_manual"]),
+            {"ativo": "0"})
         resposta = self.client.get(
-            reverse("dono_dashboard"), {"modulo": "boleto_hibrido"})
-        self.assertContains(resposta, "Mostrando 1 de 1")
+            reverse("dono_dashboard"), {"modulo": "pix_manual"})
+        self.assertContains(resposta, "Mostrando 3 de 3")
         resposta = self.client.get(
             reverse("dono_dashboard"), {"status": "ativa"})
         self.assertContains(resposta, "Nenhuma academia encontrada")

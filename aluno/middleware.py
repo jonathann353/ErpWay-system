@@ -25,9 +25,12 @@
 """
 
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
-from django.http import HttpResponseNotFound
+from django.contrib import messages
+from django.http import HttpResponseNotFound, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 
 from . import tenant
 from .autenticacao import PAPEL_DONO_PLATAFORMA
@@ -40,6 +43,17 @@ _PUBLICOS = ('/register/', '/webhook/', '/static/', '/favicon.ico',
 _LIVRES_BLOQUEIO = ('/logout/', '/static/', '/favicon.ico',
                     '/convite/', '/dono/login/')
 
+# B04: no trial vencido (somente leitura) estas escritas seguem
+# livres -- sair, marcar notificacao como lida e o webhook que
+# reconcilia pagamento ja gerado (sem sessao de academia).
+_LIVRES_SOMENTE_LEITURA = ('/logout/', '/notificacoes/lidas/',
+                           '/webhook/', '/convite/', '/dono/')
+_METODOS_ESCRITA = ('POST', 'PUT', 'PATCH', 'DELETE')
+MENSAGEM_SOMENTE_LEITURA = (
+    'Período de teste encerrado: a academia está somente leitura. '
+    'Você pode consultar os dados, mas não cadastrar, editar, '
+    'cobrar ou operar até a assinatura ser ativada.')
+
 
 class SimpleUserMiddleware:
     def __init__(self, get_response):
@@ -47,6 +61,10 @@ class SimpleUserMiddleware:
 
     def __call__(self, request):
         caminho = request.path
+        request.academia_obj = None
+        request.somente_leitura = False
+        request.trial_termina_em = None
+        request.pix_manual_ativo = True
 
         if caminho.startswith('/plataforma/') or caminho == '/plataforma':
             return HttpResponseNotFound('Pagina nao encontrada.')
@@ -80,12 +98,42 @@ class SimpleUserMiddleware:
                 return redirect('login')
 
         if papel in ('admin', 'instrutor', 'aluno') and user_id:
+            if request.somente_leitura \
+                    and request.method in _METODOS_ESCRITA \
+                    and caminho != '/' \
+                    and not caminho.startswith(_LIVRES_SOMENTE_LEITURA):
+                return _recusa_somente_leitura(request)
             token = tenant.definir(request.session.get('academia_id'))
             try:
                 return self.get_response(request)
             finally:
                 tenant.restaurar(token)
         return self.get_response(request)
+
+
+def _recusa_somente_leitura(request):
+    """B04: escrita de dominio recusada no servidor, com motivo."""
+    caminho = request.path
+    if request.headers.get('X-Requested-With') == 'fetch' \
+            or caminho.startswith(('/pagamento/', '/notificacoes/')):
+        return JsonResponse(
+            {'error': MENSAGEM_SOMENTE_LEITURA}, status=403)
+    messages.error(request, MENSAGEM_SOMENTE_LEITURA)
+    referer = urlparse(request.headers.get('Referer') or '')
+    if referer.path and referer.netloc in (
+            '', request.get_host()):
+        return redirect(referer.path)
+    papel = request.session.get('papel')
+    if papel == 'instrutor' and request.session.get('cod_instrutor'):
+        return redirect(reverse(
+            'dashboard_instrutor',
+            kwargs={'cod_instrutor':
+                    request.session['cod_instrutor']}))
+    if papel == 'aluno' and request.session.get('cod_aluno'):
+        return redirect(reverse(
+            'perfil',
+            kwargs={'cod_aluno': request.session['cod_aluno']}))
+    return redirect('dashboard')
 
 
 def _bloqueio_academia(request):
@@ -207,6 +255,14 @@ def _revalidar_sessao(request):
                          'da plataforma.'},
             status=403)
     if academia is not None and academia.operante:
+        request.academia_obj = academia
+        request.somente_leitura = academia.somente_leitura
+        request.trial_termina_em = academia.trial_termina_em
+        try:
+            request.pix_manual_ativo = academia.modulo_ativo(
+                'pix_manual')
+        except DatabaseError:
+            request.pix_manual_ativo = True
         return _revalidar_registro(request, academia)
     return _bloqueio_academia(request)
 

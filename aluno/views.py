@@ -535,6 +535,68 @@ def so_admin(request):
 def so_instrutor(request):
     return request.session.get('papel') == 'instrutor'
 
+def _academia_sessao(request):
+    """Academia vinculada da sessao, ou None (legado sem tenant)."""
+    academia = getattr(request, 'academia_obj', None)
+    if academia is not None:
+        return academia
+    academia_id = request.session.get('academia_id')
+    if not academia_id:
+        return None
+    from django.db import DatabaseError
+
+    from .models_plataforma import Academia
+
+    try:
+        academia = (Academia.objects.using(convites.alias())
+                    .filter(pk=academia_id).first())
+    except DatabaseError:
+        return None
+    request.academia_obj = academia
+    return academia
+
+def _modulo_ativo(request, nome):
+    """B04: flag da academia governa; legado sem tenant segue ligado."""
+    academia = _academia_sessao(request)
+    if academia is None:
+        return True
+    try:
+        return academia.modulo_ativo(nome)
+    except Exception:
+        logger.exception('Falha ao ler modulo %s da academia', nome)
+        return True
+
+def _alunos_ativos_agora():
+    alunos = leituras_orm.alunos(
+        lambda: _api_dados(
+            'https://api-flask-academia.onrender.com/listar/aluno'))
+    return sum(1 for aluno in alunos
+               if status_bool(aluno.get('status')) is True)
+
+def _limite_alunos_atingido(request):
+    """(atingido, limite, plano) p/ cadastro/ativacao de aluno.
+
+    Sem academia/plano conhecido nao trava (legado). Contagem e a
+    mesma fonte das telas, ja filtrada pelo tenant (B01).
+    """
+    academia = _academia_sessao(request)
+    if academia is None or academia.limite_alunos_ativos is None:
+        return False, None, ''
+    try:
+        ativos = _alunos_ativos_agora()
+    except Exception:
+        logger.exception('Falha ao contar alunos ativos p/ limite')
+        return False, academia.limite_alunos_ativos, academia.plano_saas
+    return (ativos >= academia.limite_alunos_ativos,
+            academia.limite_alunos_ativos, academia.plano_saas)
+
+def _mensagem_limite(limite, plano):
+    return (
+        f'Limite do plano {plano} atingido: {limite} alunos ativos. '
+        'Para cadastrar ou ativar outro aluno, faca upgrade do '
+        'plano ou inative um aluno. Nenhum aluno existente foi '
+        'alterado.')
+
 def aluno_do_instrutor(request, cod_aluno):
     if not so_instrutor(request):
         return False
@@ -614,6 +676,8 @@ def _notificar(request, destinatarios, tipo, titulo, mensagem,
     gerar reload na tela de quem acabou de agir. Falha (tabela
     ausente) e registrada e ignorada: a escrita principal ja ocorreu.
     """
+    if not _modulo_ativo(request, 'notificacoes'):
+        return 0
     papel_ator, codigo_ator, nome_ator = ator or _ator(request)
     vistos, linhas = set(), []
     for papel, codigo in destinatarios or []:
@@ -865,6 +929,12 @@ def editar_aluno(request, cod_aluno):
         if dados.get('Cod_plano') is not None and not _linha(
                 'planos', 'id', dados['Cod_plano']):
             return render(request, '403.html', status=403)
+    if eh_admin and dados.get('status') is True \
+            and status_bool(antes.get('status')) is not True:
+        atingido, limite, plano = _limite_alunos_atingido(request)
+        if atingido:
+            messages.error(request, _mensagem_limite(limite, plano))
+            return redirect(destino, **destino_kwargs)
     try:
         escritas_orm.atualizar_aluno(
             cod_aluno, dados,
@@ -1571,6 +1641,11 @@ def cadastrar_aluno(request):
                 and not _linha('planos', 'id', aluno['Cod_plano']):
             messages.error(request, 'Plano fora da sua academia.')
             return redirect('dashboard')
+        if aluno['status']:
+            atingido, limite, plano = _limite_alunos_atingido(request)
+            if atingido:
+                messages.error(request, _mensagem_limite(limite, plano))
+                return redirect('dashboard')
 
         def fallback_api(dados):
             response = api.post(
@@ -1901,6 +1976,11 @@ def agendar_aula_experimental(request):
         return render(request, '403.html', status=403)
     if request.method != 'POST':
         return redirect('dashboard')
+    if not _modulo_ativo(request, 'aulas_experimentais'):
+        messages.error(
+            request,
+            'Aulas experimentais estão desativadas nesta academia.')
+        return redirect('dashboard')
     nome = (request.POST.get('nome') or '').strip()
     cod_instrutor = request.POST.get('cod_instrutor')
     data_aula = request.POST.get('data_aula')
@@ -1942,6 +2022,10 @@ def agendar_aula_experimental(request):
 def relatorio_csv(request):
     if not so_admin(request):
         return render(request, '403.html', status=403)
+    if not _modulo_ativo(request, 'relatorios_pdf'):
+        messages.error(
+            request, 'Relatórios estão desativados nesta academia.')
+        return redirect('dashboard')
     try:
         alunos = leituras_orm.alunos(
             lambda: _api_dados(
@@ -2828,6 +2912,8 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
 def gerar_relatorio_pdf(request, cod_aluno):
     if not (so_admin(request) or pode_ver_aluno(request, cod_aluno)):
         return render(request, '403.html', status=403)
+    if not _modulo_ativo(request, 'relatorios_pdf'):
+        return render(request, '403.html', status=403)
 
     try:
         # Leituras pelo ORM; escopo ja conferido em pode_ver_aluno
@@ -2945,6 +3031,8 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
 def gerar_relatorio_pdf_instrutor(request, cod_instrutor):
     """Admin gera o PDF do instrutor a partir da área dele."""
     if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if not _modulo_ativo(request, 'relatorios_pdf'):
         return render(request, '403.html', status=403)
     try:
         instrutor_data = _linha('instrutor', 'cod_instrutor', cod_instrutor)
@@ -3276,6 +3364,14 @@ def criar_pagamento_pix(request, cod_aluno):
     quer_json = request.headers.get('X-Requested-With') == 'fetch'
 
     if request.method == 'POST':
+        if not _modulo_ativo(request, 'pix_manual'):
+            mensagem = (
+                'Pagamento por Pix está desativado nesta academia. '
+                'Fale com a administração para pagar a mensalidade.')
+            if quer_json:
+                return JsonResponse({'error': mensagem}, status=403)
+            messages.error(request, mensagem)
+            return redirect('perfil', cod_aluno=cod_aluno)
         nome = request.POST.get('nome')
         email = request.POST.get('email')
         documento_tipo = request.POST.get('identificationType')

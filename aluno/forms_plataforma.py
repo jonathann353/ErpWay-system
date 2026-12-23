@@ -133,6 +133,7 @@ def modulos_pagamento_efetivos(academia):
     return [
         {"nome": nome, "rotulo": rotulo, "tag": tag,
          "descricao": descricao,
+         "implementado": plataforma.modulo_implementado(nome),
          "ativo": plataforma.modulo_ativo(efetivos, nome)}
         for nome, rotulo, tag, descricao in MODULOS_PAGAMENTO
     ]

@@ -93,6 +93,55 @@ class Academia(models.Model):
     def operante(self):
         return self.status in {self.Status.TRIAL, self.Status.ATIVA}
 
+    def trial_vencido_em(self, agora=None):
+        """B04: trial expira pela data, sem depender de job."""
+        return (
+            self.status == self.Status.TRIAL
+            and self.trial_termina_em is not None
+            and self.trial_termina_em <= (agora or timezone.now()))
+
+    @property
+    def trial_vencido(self):
+        return self.trial_vencido_em()
+
+    @property
+    def somente_leitura(self):
+        """Decisao de Jonathan: trial vencido le, nao opera."""
+        return self.trial_vencido
+
+    @property
+    def status_efetivo_rotulo(self):
+        if self.trial_vencido:
+            return "Trial vencido (somente leitura)"
+        return dict(self.Status.choices).get(self.status, self.status)
+
+    @property
+    def limite_alunos_ativos(self):
+        return plataforma.limite_alunos_ativos(self.plano_saas)
+
+    def uso_alunos_ativos(self):
+        """Alunos ativos reais do dominio, ou None se nao der p/ ler.
+
+        Antes da migration 0006 a coluna academia_id nao existe no
+        banco real: devolve None (uso nao conferivel), nunca numero
+        inventado. Status ativo segue a normalizacao das telas.
+        """
+        from django.db import DatabaseError, transaction
+
+        from .models_espelho import AlunoEspelho
+
+        alias = self._state.db or "default"
+        try:
+            with transaction.atomic(using=alias):
+                return (AlunoEspelho.objects.using(alias)
+                        .filter(academia_id=self.pk,
+                                status__in=[
+                                    "true", "True", "TRUE", "t", "1",
+                                    "ativo", "Ativo", "ATIVA", "ativa"])
+                        .count())
+        except DatabaseError:
+            return None
+
     def configuracao_efetiva(self):
         """Politicas da academia sobre os padroes da plataforma."""
         try:

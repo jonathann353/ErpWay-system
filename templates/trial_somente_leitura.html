@@ -1,0 +1,6 @@
+{% if somente_leitura %}
+<div class="erp-panel" role="alert" style="border-color:#ffd000;margin:0 0 18px">
+  <b>Período de teste encerrado — somente leitura.</b>
+  <span class="erp-muted">O trial terminou em {{ trial_termina_em|date:"d/m/Y" }}. Você pode consultar os dados e relatórios, mas não cadastrar, editar, cobrar ou operar até a assinatura ser ativada. Fale com a administração da academia.</span>
+</div>
+{% endif %}

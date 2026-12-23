@@ -32,6 +32,7 @@
             <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{{ user.username|first|upper }}</div><div><b>{{ user.username }}</b><span>Administrador</span></div>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
+        {% include "trial_somente_leitura.html" %}
 
         <section class="erp-kpi-grid" aria-label="Indicadores">
             <article class="erp-kpi-card"><p class="rotulo">Alunos ativos</p><p class="valor">{{ total_ativos }}</p><p>{{ total_alunos }} cadastrados no total</p></article>
