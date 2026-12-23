@@ -150,3 +150,23 @@ confirmar o comportamento de antes:
 
 Qualquer diferença é regressão da refatoração: reportar a
 tela e a linha exata do erro (nunca log cru nem segredo).
+
+## 12. Fase 4 — API Flask aposentada no ERP
+
+A Fase 4 remove do ERP o cliente da API Flask, a URL do
+Render, o retry de cold start e a `API_FLASK_KEY`
+(`docs/fase4/aposentadoria-api-flask.md`). Com o ORM
+configurado nada muda na tela; sem ORM, o fallback é o
+Supabase direto, como no resto do sistema. Na validação:
+
+- Repetir o essencial do item 11 (logins, dashboard,
+  perfil/GIF/exercício, instrutor, Pix de teste, convites,
+  dono, relatórios/importação, trial somente leitura).
+- Cadastrar aluno, criar treino e exercícios, marcar
+  exercício feito e salvar avaliação: mesmos resultados
+  de antes, sem esperar a API acordar.
+- Apagar `API_FLASK_KEY` do `.env` local: o sistema sobe e
+  opera igual; a variável não é mais lida.
+- Não desligar nada no Render ainda: desligar o serviço,
+  revogar a chave e arquivar o repositório da API são
+  passos futuros, depois desta validação.
