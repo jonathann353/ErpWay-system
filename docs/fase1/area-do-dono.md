@@ -163,11 +163,11 @@ nesta etapa.**
 
 ## Aplicação futura das migrations
 
-Etapa separada, com autorização própria, nesta ordem:
-
-1. backup completo do Supabase conferido fora dos repositórios;
-2. `python manage.py migrate --plan --database=erp`;
-3. `python manage.py migrate --database=erp --fake-initial`;
-4. validar `/dono/` cadastrando uma academia de teste,
-   editando os dados, trocando o e-mail do responsável,
-   ligando/desligando um módulo e mudando o status com motivo.
+Etapa separada, com autorizacao propria, pelo roteiro provado em
+`aplicar-migrations.md`: pre-checagem somente leitura
+(`preparar_migrations_fase1`), backup completo conferido, comando
+exato conforme o cenario e validacao cadastrando/editando uma
+academia de teste, trocando o e-mail do responsavel, ligando e
+desligando um modulo e mudando o status com motivo. Nao usar
+`--fake-initial` para tudo: provado inseguro com registros
+internos ausentes/parciais.

@@ -55,27 +55,12 @@ de uma base conhecida. **Nada foi aplicado no banco**: nenhum
 
 ## Estratégia para o primeiro `migrate` de verdade (etapa futura)
 
-Quando a primeira tabela nova nascer (migration `0002` em diante,
-models `managed=True`), a aplicação no PostgreSQL segue esta ordem,
-em etapa própria e com validação do Jonathan:
-
-1. **Backup antes**: `pg_dump` completo (schema + dados) para fora
-   dos repositórios, com hash conferido — mesmo cuidado do roteiro
-   de `exportar-ddl-real.md`. Sem backup conferido, sem `migrate`.
-2. Conferir o plano sem aplicar:
-   `python manage.py migrate --plan --database=erp`.
-3. Aplicar com `--fake-initial`:
-   `python manage.py migrate --database=erp --fake-initial`.
-   As tabelas internas do Django (`auth_*`, `django_*`) já existem
-   no Supabase, então as migrations iniciais delas são apenas
-   registradas como aplicadas, sem recriar nada. A baseline do
-   `aluno` é no-op em DDL de qualquer forma; o único efeito é o
-   registro em `django_migrations`.
-4. Pré-requisito **feito**: o database router
-   (`erpway/database_router.py`) roteia as tabelas da plataforma
-   para o alias `erp` e recusa criá-las no SQLite local. A
-   migration `0002` e o roteiro de aplicação estão em
-   `plataforma-router-models.md`.
+A aplicacao segue o roteiro provado em `aplicar-migrations.md`:
+pre-checagem somente leitura (`preparar_migrations_fase1`), backup
+completo conferido e o comando exato conforme o cenario. A
+sequencia antiga com `--fake-initial` para tudo foi provada
+insegura com registros internos ausentes/parciais (quebra no meio,
+depois de criar as tabelas novas) e nao deve ser usada.
 
 Rollback desta etapa é só reverter o commit: como nada foi aplicado
 em banco nenhum, não há schema para desfazer.

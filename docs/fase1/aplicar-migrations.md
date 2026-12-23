@@ -1,0 +1,169 @@
+# Fase 1 — Aplicar as migrations no PostgreSQL (roteiro seguro)
+
+Roteiro para a etapa separada, com autorização própria, de aplicar
+`aluno.0001` (baseline `managed=False`, sem DDL), `aluno.0002` (5
+tabelas `plataforma_*`) e `aluno.0003` (colunas da área do dono) no
+alias `erp`. **Nada aqui foi aplicado ainda.**
+
+## Por que a sequência antiga estava errada
+
+A sequência anterior terminava em
+`migrate --database=erp --fake-initial`. Simulação em PostgreSQL
+efêmero (schema interno atual, sem tabelas `plataforma_*`) provou:
+
+- Registros internos **completos** em `django_migrations`: funciona,
+  mas o `--fake-initial` é desnecessário — só falta o app `aluno`.
+- Registros internos **ausentes ou só com as iniciais**: o
+  `--fake-initial` registra apenas as migrations *iniciais* cujas
+  tabelas existem e **executa de verdade** as seguintes dos apps
+  internos. Ele cria as tabelas `plataforma_*` e depois quebra em
+  `contenttypes.0002`, que tenta remover a coluna
+  `django_content_type.name`, já inexistente no schema atual.
+  Resultado: aplicação pela metade.
+- `migrate --plan` não avisa o que será fake: ele lista as
+  operações como se fossem executar. Plano sozinho não prova
+  segurança; quem classifica o cenário é a pré-checagem abaixo.
+- `migrate` **sem** `--database=erp` (distraído, no SQLite local)
+  não cria as tabelas da plataforma (o router bloqueia), mas marca
+  `aluno.0002/0003` como aplicadas no `django_migrations` do SQLite.
+  Nunca rode `migrate` sem `--database=erp` nesta etapa.
+
+## Passo 0 — Pré-checagem somente leitura (não grava nada)
+
+Na branch `fase1`, com o `.env` local preenchido:
+
+```bash
+python manage.py validar_conexao_orm
+python manage.py preparar_migrations_fase1
+python manage.py showmigrations --database=erp
+python manage.py migrate --plan --database=erp
+python manage.py sqlmigrate aluno 0001 --database=erp
+python manage.py sqlmigrate aluno 0002 --database=erp
+python manage.py sqlmigrate aluno 0003 --database=erp
+```
+
+Esperado:
+
+- `validar_conexao_orm`: `Conexao ORM somente leitura OK: 10 tabelas
+  vivas encontradas.`
+- `preparar_migrations_fase1`: um destes cenários —
+  `pronto_aluno`, `pronto_registrar_internas` ou `ja_aplicadas`.
+  Se sair `parar`, **pare**: não rode `migrate` nenhum; guarde a
+  saída (não contém segredo nem dado pessoal) e revise o cenário.
+- `showmigrations`: no cenário `pronto_aluno`, só `aluno.0001/0002/
+  0003` desmarcadas; no `pronto_registrar_internas`, tudo
+  desmarcado.
+- `migrate --plan`: no `pronto_aluno`, só as 3 do `aluno`.
+  Qualquer `ALTER`/`DROP` em tabela existente no plano = parar.
+- `sqlmigrate 0001`: só `(no-op)`. `0002`: só `CREATE TABLE`/
+  `CREATE INDEX`/FK das 5 `plataforma_*`. `0003`: só `ADD COLUMN`
+  em `plataforma_academia` e `plataforma_convite_academia`.
+
+## Passo 1 — Backup completo novo, conferido
+
+Sem backup conferido, sem `migrate`. No Git Bash, na pasta fora dos
+repositórios, com host/usuário do Session pooler (os mesmos do
+`.env` local; não cole valores no chat) e senha só pelo prompt:
+
+```bash
+cd /e/backups-erpway
+PGDUMP="/c/Program Files/PostgreSQL/16/bin/pg_dump.exe"
+PGRESTORE="/c/Program Files/PostgreSQL/16/bin/pg_restore.exe"
+DB_HOST=<host do Session pooler, do .env local>
+DB_USER=<usuario do Session pooler, do .env local>
+export PGSSLMODE=require
+"$PGDUMP" -h "$DB_HOST" -p 5432 -U "$DB_USER" -d postgres -W \
+  -Fc --schema=public --no-owner --no-privileges \
+  -f backup-antes-migrations-fase1.dump
+ls -lh backup-antes-migrations-fase1.dump
+"$PGRESTORE" --list backup-antes-migrations-fase1.dump | head -n 40
+sha256sum backup-antes-migrations-fase1.dump
+```
+
+Esperado: arquivo com tamanho maior que zero, `pg_restore --list`
+listando tabelas e dados do schema `public` (incluindo `aluno`,
+`auth_user` e `django_migrations`) e um hash SHA-256 anotado. Se o
+dump falhar, vier vazio ou a lista não abrir, parar aqui. O backup
+contém dados: fica fora dos repositórios e não é compartilhado.
+
+Limite honesto: `--list` prova que o arquivo abre e tem conteúdo;
+restauração de verdade só se prova restaurando num banco
+descartável, o que é etapa própria antes de produção.
+
+## Passo 2 — Aplicação (só com autorização separada)
+
+Conforme o cenário da pré-checagem, depois do backup conferido:
+
+Cenário `pronto_aluno` — um comando só:
+
+```bash
+python manage.py migrate aluno --database=erp
+```
+
+Esperado: `aluno.0001` (no-op), `aluno.0002` e `aluno.0003`
+aplicadas, nesta ordem, sem tocar em tabela existente.
+
+Cenário `pronto_registrar_internas` — registrar as internas
+(`--fake` só grava em `django_migrations`, sem DDL) nesta ordem
+provada em simulação, conferindo cada saída, e só depois o aluno:
+
+```bash
+python manage.py migrate contenttypes --database=erp --fake
+python manage.py migrate auth --database=erp --fake
+python manage.py migrate admin --database=erp --fake
+python manage.py migrate sessions --database=erp --fake
+python manage.py showmigrations --database=erp
+python manage.py migrate aluno --database=erp
+```
+
+Esperado: cada interna termina em `FAKED`; no `showmigrations`,
+só `aluno.0001/0002/0003` desmarcadas antes do último comando.
+
+Critérios de parada durante a aplicação: qualquer erro, qualquer
+`ALTER`/`DROP` inesperado em tabela existente, ou saída diferente
+da esperada. Não repita o comando por cima de um erro sem revisar:
+anote a última migration aplicada no `showmigrations` e o erro
+exato (sem segredos) antes de decidir.
+
+## Passo 3 — Validação pós-aplicação
+
+```bash
+python manage.py preparar_migrations_fase1
+python manage.py showmigrations --database=erp
+python manage.py validar_conexao_orm
+python manage.py test aluno --settings=erpway.test_settings
+python manage.py runserver
+```
+
+Esperado: pré-checagem em `ja_aplicadas`, tudo marcado no
+`showmigrations`, testes verdes e o aviso de migrations não
+aplicadas some do `runserver`. No navegador:
+
+1. `/dono/login/` com a conta separada do dono; a área abre sem o
+   aviso de tabelas não aplicadas.
+2. Cadastrar uma academia de teste e cair na edição; editar um
+   dado errado e conferir o reflexo na lista.
+3. Trocar o e-mail do responsável (convite antigo invalida, novo
+   fica pendente), ligar/desligar um módulo e mudar o status com
+   motivo; conferir tudo na auditoria.
+4. Admin da academia continua recebendo 403 em `/dono/`; as três
+   telas da academia, notificações e Pix (gerar e cancelar sem
+   pagar) seguem como antes.
+
+## Rollback honesto
+
+- Voltar o app `aluno` para `0001`
+  (`python manage.py migrate aluno 0001 --database=erp`) desfaz
+  `0003` e `0002`: **apaga as 5 tabelas `plataforma_*` e todos os
+  dados nelas** (academias, convites, auditoria). Provado em
+  simulação: reaplicar depois recria as tabelas vazias.
+- `migrate aluno zero --database=erp` também remove o registro da
+  baseline; as tabelas vivas legadas não são tocadas (a baseline é
+  `managed=False`).
+- Os registros `--fake` das internas não têm DDL para desfazer;
+  removê-los é apagar linhas de `django_migrations`, o que só faz
+  sentido restaurando o backup.
+- Se algo der errado no meio ou dados novos importarem, o caminho
+  seguro é restaurar o backup do Passo 1 num banco limpo e
+  reapontar o `.env` — não prometa reversão fina de schema com
+  dados dentro.

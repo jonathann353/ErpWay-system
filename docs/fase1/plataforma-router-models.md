@@ -17,8 +17,8 @@ como estavam.
     `allow_migrate` continua recusando essas tabelas no `default`:
     um `migrate` distraído não cria tabela de produto no SQLite;
   - os demais apps não são bloqueados no `erp`, para o primeiro
-    `migrate --database=erp --fake-initial` poder registrar as
-    migrations internas do Django cujas tabelas já existem;
+    registro das migrations internas do Django cujas tabelas já
+    existem ser possível (roteiro em `aplicar-migrations.md`);
   - models espelho e `auth_user` não mudam: espelhos já usam
     `.using("erp")` nas camadas de leitura/escrita.
   - Nos testes (`erpway.test_settings`) o router sai de cena e as
@@ -88,25 +88,13 @@ como estavam.
 
 ## Aplicação futura (etapa própria, com validação do Jonathan)
 
-Quando a área do dono for entrar, a aplicação no PostgreSQL segue
-esta ordem — sem backup conferido, sem `migrate`:
-
-1. **Backup completo** (schema + dados) com `pg_dump` para fora dos
-   repositórios, hash conferido, mesmo cuidado de
-   `exportar-ddl-real.md`.
-2. Conferir o plano sem aplicar:
-   `python manage.py migrate --plan --database=erp`.
-   Esperado: migrations internas do Django como fake/registro e a
-   `aluno.0002` criando só as 5 tabelas `plataforma_*`. Se o plano
-   mostrar `ALTER`/`DROP` em tabela existente, parar e revisar.
-3. Aplicar:
-   `python manage.py migrate --database=erp --fake-initial`.
-   As tabelas internas (`auth_*`, `django_*`) já existem, então as
-   migrations iniciais delas só são registradas; a baseline `0001`
-   é no-op; a `0002` cria as tabelas novas. O router impede que
-   qualquer tabela da plataforma nasça no SQLite local.
-4. Validar: `validar_conexao_orm`, suíte de testes, três telas e
-   uma academia de demonstração criada pela área do dono.
+A aplicacao segue o roteiro provado em `aplicar-migrations.md`:
+pre-checagem somente leitura (`preparar_migrations_fase1`), backup
+completo conferido e o comando exato conforme o cenario
+(`migrate aluno --database=erp`, registrando as internas com
+`--fake` antes apenas quando nao ha registro nenhum). A sequencia
+antiga com `--fake-initial` para tudo foi provada insegura com
+registros internos ausentes/parciais e nao deve ser usada.
 
 Rollback antes da aplicação é só reverter o commit. Depois de
 aplicada, desfazer a `0002` apaga as tabelas novas (ainda vazias no
