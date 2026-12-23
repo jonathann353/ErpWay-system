@@ -15,12 +15,12 @@ Na pasta do repositório ERP, branch `fase1`:
 ```
 git pull
 python -m pip install -r requirements.txt
-python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos aluno.tests_fase6 aluno.tests_regressao_nomes --settings=erpway.test_settings
+python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos aluno.tests_fase6 aluno.tests_regressao_nomes aluno.tests_pre_migration --settings=erpway.test_settings
 python manage.py check
 python manage.py makemigrations --check --dry-run
 ```
 
-Esperado: **273 testes OK**, check sem issues, nenhuma
+Esperado: **280 testes OK**, check sem issues, nenhuma
 migration nova detectada. (A lista explícita de módulos é a
 suíte completa; `manage.py test aluno` sozinho encontra só
 parte dos testes.)
@@ -31,7 +31,12 @@ parte dos testes.)
 python manage.py runserver
 ```
 
-- Admin, instrutor e aluno abrem como antes, identidade
+- Admin, instrutor e aluno abrem como antes (correção de
+  2026-12-23: antes das migrations as três telas deram 500 por
+  leitura ORM pedindo `academia_id` e contexto paralelo
+  reutilizado; agora a leitura pede só as colunas que existem,
+  a escrita segue pelo caminho legado e cada busca paralela tem
+  seu contexto), identidade
   grafite/amarelo, rodapé "© 2026 ERP Way. Todos os direitos
   reservados.".
 - Aviso de migrations não aplicadas no runserver pode ser do

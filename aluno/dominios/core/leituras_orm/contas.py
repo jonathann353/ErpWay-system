@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from ....models_espelho import NotificacaoEspelho
 from .base import (
     ALIAS_ERP, _campo_filtro, _consultar, _filtrar_tenant, _ler,
-    _normalizar,
+    _normalizar, _valores,
     orm_configurado,
 )
 
@@ -24,7 +24,8 @@ def notificacoes_do_destinatario(papel, codigo, fallback_supabase):
             query = query.filter(destinatario_codigo__isnull=True)
         else:
             query = query.filter(destinatario_codigo=codigo)
-        linhas = _normalizar(query.order_by("-id").values()[:30])
+        linhas = _normalizar(_valores(
+            query.order_by("-id"), NotificacaoEspelho)[:30])
         nao_lidas = query.filter(lida=False).count()
         return linhas, nao_lidas
 

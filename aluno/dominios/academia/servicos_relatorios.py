@@ -337,11 +337,11 @@ def pdf_relatorio_instrutor(contexto, cod_instrutor):
                 "Cod_instrutor", cod_instrutor).execute().data or [])
         total_treinos = leituras_orm.contagem_treinos_instrutor(
             cod_instrutor,
-            lambda: len(base.supabase.table("treino").select("cod_treino, academia_id").eq(
+            lambda: len(base.supabase.table("treino").select('*').eq(
                 "cod_instrutor", cod_instrutor).execute().data or []))
         total_avaliacoes = leituras_orm.contagem_avaliacoes_instrutor(
             cod_instrutor,
-            lambda: len(base.supabase.table("avaliacao_fisica").select("id, academia_id").eq(
+            lambda: len(base.supabase.table("avaliacao_fisica").select('*').eq(
                 "cod_instrutor", cod_instrutor).execute().data or []))
         return _pdf_relatorio_instrutor(
             instrutor_data, alunos, total_treinos, total_avaliacoes)

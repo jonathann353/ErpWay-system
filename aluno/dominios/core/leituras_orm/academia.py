@@ -5,7 +5,7 @@ from ....models_espelho import (
 )
 from .base import (
     ALIAS_ERP, _MODELOS_COMPARTILHADOS, _campo_filtro, _consultar, _filtrar_tenant,
-    _ler, _normalizar,
+    _ler, _normalizar, _valores,
 )
 
 def planos(fallback_supabase):
@@ -13,7 +13,9 @@ def planos(fallback_supabase):
     return _ler(
         "planos",
         lambda: _normalizar(
-            _filtrar_tenant(PlanoEspelho.objects.using(ALIAS_ERP)).order_by("id").values()
+            _valores(_filtrar_tenant(
+                PlanoEspelho.objects.using(ALIAS_ERP)).order_by("id"),
+                PlanoEspelho)
         ),
         fallback_supabase,
     )
@@ -23,9 +25,9 @@ def plano_por_id(cod_plano, fallback_supabase):
     """Um plano pelo id, ou dict vazio quando nao existe."""
     def consulta():
         linhas = _normalizar(
-            _filtrar_tenant(PlanoEspelho.objects.using(ALIAS_ERP))
-            .filter(id=cod_plano)
-            .values()[:1]
+            _valores(
+                _filtrar_tenant(PlanoEspelho.objects.using(ALIAS_ERP))
+                .filter(id=cod_plano), PlanoEspelho)[:1]
         )
         return linhas[0] if linhas else {}
 
@@ -47,7 +49,7 @@ def aulas_experimentais(fallback_supabase, cod_instrutor=None, limite=20):
             )
         else:
             query = query.order_by("data_aula", "hora_aula", "id")
-        return _normalizar(query.values()[:limite])
+        return _normalizar(_valores(query, AulaExperimentalEspelho)[:limite])
 
     return _ler("aulas experimentais", consulta, fallback_supabase)
 

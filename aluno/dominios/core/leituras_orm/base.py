@@ -72,6 +72,8 @@ def _normalizar_linha(linha, contexto=None):
         elif isinstance(valor, (datetime, date, time)):
             valor = valor.isoformat()
         normalizada[chave] = valor
+    # Banco pre-0006 nao tem a coluna: legado e None, nao inventado.
+    normalizada.setdefault("academia_id", None)
     return normalizada
 
 
@@ -101,6 +103,28 @@ def coluna_tenant_existe():
         except Exception:
             _coluna_tenant_cache["existe"] = False
     return _coluna_tenant_cache["existe"]
+
+
+# Colunas que so nascem na migration 0006. Antes dela, selecionar
+# qualquer uma derruba a leitura ORM (ProgrammingError) e a tela
+# cai para o fallback; a leitura tem que pedir so o que existe.
+_CAMPOS_PRE_0006 = ("academia_id", "codigo_origem",
+                    "lote_importacao_id")
+
+
+def _valores(query, modelo, campos=None):
+    """query.values() sem as colunas da 0006 enquanto ela falta.
+
+    Sem ``campos``, pede todos os campos do model espelho menos
+    os pre-0006; com ``campos``, remove os pre-0006 da lista. A
+    linha normalizada ganha ``academia_id=None`` (legado), nunca
+    um valor inventado.
+    """
+    if campos is None:
+        campos = [campo.name for campo in modelo._meta.fields]
+    if not coluna_tenant_existe():
+        campos = [c for c in campos if c not in _CAMPOS_PRE_0006]
+    return query.values(*campos)
 
 
 def _filtrar_tenant(query):
@@ -157,7 +181,7 @@ def _consultar(tabela, filtros=None, ordem=None, limite=None, campos=None):
     if filtros:
         query = query.filter(**filtros)
     query = query.order_by(*(ordem or (pk,)))
-    linhas = query.values(*campos) if campos else query.values()
+    linhas = _valores(query, modelo, campos)
     if limite is not None:
         linhas = linhas[:limite]
     return _normalizar(linhas, contexto=tabela)

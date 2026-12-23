@@ -404,7 +404,7 @@ def dados_dashboard_instrutor(cod_instrutor):
         return leituras_orm.avaliacoes_do_instrutor(
             cod_instrutor,
             lambda: base.supabase.table('avaliacao_fisica')
-            .select('id, data_avaliacao, cod_aluno, academia_id')
+            .select('*')
             .eq('cod_instrutor', cod_instrutor)
             .order('data_avaliacao', desc=True).execute().data or [])
 
@@ -457,7 +457,7 @@ def dados_dashboard_instrutor(cod_instrutor):
         linhas = leituras_orm.ultimos_treinos_dos_alunos(
             ids_alunos,
             lambda: base.supabase.table('treino')
-            .select('cod_aluno, data_inicio, tipo_treino, academia_id')
+            .select('*')
             .in_('cod_aluno', ids_alunos)
             .order('data_inicio', desc=True).execute().data or [])
         mapa = {}

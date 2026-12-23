@@ -303,21 +303,27 @@ def _revalidar_registro(request, academia):
         if papel == 'aluno' else
         (InstrutorEspelho, 'cod_instrutor',
          request.session.get('cod_instrutor')))
+    # Pre-0006 a coluna academia_id nao existe: pedir so o status
+    # e nao comparar academia, senao a consulta falha, o registro
+    # vira None e a sessao e derrubada sem motivo.
+    coluna_existe = leituras_orm.coluna_tenant_existe()
+    campos = ('status', 'academia_id') if coluna_existe else ('status',)
     try:
         registro = (modelo.objects.using('erp')
                     .filter(**{pk: codigo},
                             id_auth=request.session.get('user_id'))
-                    .values('status', 'academia_id').first()
+                    .values(*campos).first()
                     if papel == 'aluno' else
                     modelo.objects.using('erp')
                     .filter(**{pk: codigo},
                             id_auth_id=request.session.get('user_id'))
-                    .values('status', 'academia_id').first())
+                    .values(*campos).first())
     except Exception:
         registro = None
     inativo = (
         registro is None
-        or registro.get('academia_id') != academia.pk
+        or (coluna_existe
+            and registro.get('academia_id') != academia.pk)
         or str(registro.get('status')).strip().lower()
         in ('false', 'f', '0', 'inativo', 'inativa'))
     if inativo:

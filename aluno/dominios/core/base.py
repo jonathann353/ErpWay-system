@@ -141,10 +141,13 @@ def _paralelo(**tarefas):
         except Exception as e:
             return e
     # Tenant da requisicao precisa atravessar para as threads,
-    # senao a busca paralela leria sem escopo (B01).
-    contexto = contextvars.copy_context()
+    # senao a busca paralela leria sem escopo (B01). Um Context
+    # por tarefa: o mesmo Context nao pode ser entered por duas
+    # threads ao mesmo tempo (RuntimeError na maquina do dono,
+    # 2026-12-23, nas tres telas antes das migrations).
     with ThreadPoolExecutor(max_workers=min(8, len(tarefas))) as ex:
-        futuros = {nome: ex.submit(contexto.run, rodar, fn)
+        futuros = {nome: ex.submit(
+                       contextvars.copy_context().run, rodar, fn)
                    for nome, fn in tarefas.items()}
         return {nome: f.result() for nome, f in futuros.items()}
 

@@ -54,6 +54,12 @@ def _escrever(descricao, escrita_orm, fallback_supabase,
     """
     if not orm_configurado():
         return fallback_supabase()
+    if not coluna_tenant_existe():
+        # Pre-0006: o insert ORM pediria academia_id/codigo_origem/
+        # lote_importacao_id, colunas que ainda nao existem. A
+        # escrita segue pelo caminho legado (Supabase), como antes
+        # da Fase 1; o isolamento ativa ao aplicar a 0006.
+        return fallback_supabase()
     if not _conexao_disponivel():
         return fallback_supabase()
     try:
@@ -85,8 +91,15 @@ def _carimbar(dados):
     0006 a coluna nao existe: nao carimba para nao quebrar a
     escrita atual (isolamento ativa ao aplicar a 0006).
     """
-    if tenant.ativo() and coluna_tenant_existe():
-        dados["academia_id"] = tenant.academia_id()
+    if coluna_tenant_existe():
+        if tenant.ativo():
+            dados["academia_id"] = tenant.academia_id()
+    else:
+        # Payload do fallback nao pode levar coluna que o banco
+        # pre-0006 ainda nao tem, nem com valor nulo.
+        for campo in ("academia_id", "codigo_origem",
+                      "lote_importacao_id"):
+            dados.pop(campo, None)
     return dados
 
 def _exigir_tenant(modelo, pk_campo, codigo, rotulo):

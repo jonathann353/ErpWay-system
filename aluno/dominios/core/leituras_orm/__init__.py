@@ -20,6 +20,7 @@ from .base import (  # noqa: F401
     _ler,
     _normalizar,
     _normalizar_linha,
+    _valores,
     coluna_tenant_existe,
     logger,
     orm_configurado,

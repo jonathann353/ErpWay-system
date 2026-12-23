@@ -390,7 +390,7 @@ def dados_dashboard():
         pagamentos=_todos_pagamentos_dashboard,
         avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
             lambda: base.supabase.table("avaliacao_fisica")
-            .select("cod_instrutor, academia_id").limit(1000).execute().data or []),
+            .select('*').limit(1000).execute().data or []),
         agenda=lambda: leituras_orm.aulas_experimentais(
             lambda: base.supabase.table("aulas_experimentais").select("*")
             .order("data_aula", desc=False).limit(20).execute().data or []),
@@ -611,7 +611,7 @@ def gerenciar_plano(contexto, dados_post):
                 codigos = leituras_orm.codigos_alunos_do_plano(
                     int(plano_id),
                     lambda: [a.get('cod_aluno') for a in (
-                        base.supabase.table('aluno').select('cod_aluno, academia_id')
+                        base.supabase.table('aluno').select('*')
                         .eq('Cod_plano', int(plano_id)).limit(500)
                         .execute().data or [])])
                 _notificar(contexto,

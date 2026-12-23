@@ -17,7 +17,8 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 from aluno.dominios.pagamentos import pix as pix_mod
-from aluno.dominios.core.leituras_orm import ALIAS_ERP, orm_configurado
+from aluno.dominios.core.leituras_orm import (
+    ALIAS_ERP, _valores, orm_configurado)
 from aluno.models_espelho import PagamentoEspelho
 from aluno.models_plataforma import AuditoriaPlataforma
 
@@ -40,11 +41,13 @@ class Command(BaseCommand):
         limite = timezone.now() - timedelta(
             hours=max(1, options["horas"]))
         try:
-            pagamentos = list(
+            # _valores: pre-0006 nao pede academia_id, que ainda
+            # nao existe; o comando segue somente leitura.
+            pagamentos = list(_valores(
                 PagamentoEspelho.objects.using(ALIAS_ERP)
-                .order_by("criado_em", "id")
-                .values("id", "status", "mp_payment_id", "qr_code",
-                        "criado_em", "academia_id"))
+                .order_by("criado_em", "id"), PagamentoEspelho,
+                ("id", "status", "mp_payment_id", "qr_code",
+                 "criado_em", "academia_id")))
         except DatabaseError as exc:
             raise CommandError(
                 "Falha ao ler pagamentos "

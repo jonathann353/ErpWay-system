@@ -196,7 +196,7 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         linha_ex = leituras_orm.exercicio_por_id(
             cod_exercicio,
             lambda: (base.supabase.table('exercicio')
-                     .select('cod_exercicio, cod_treino, concluido, academia_id')
+                     .select('*')
                      .eq('cod_exercicio', cod_exercicio)
                      .execute().data or [{}])[0] or {})
         linhas_ex = [linha_ex] if linha_ex else []
@@ -209,7 +209,7 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         exercicios = leituras_orm.exercicios_do_treino(
             cod_treino,
             lambda: base.supabase.table('exercicio')
-            .select('cod_exercicio, concluido, academia_id')
+            .select('*')
             .eq('cod_treino', cod_treino).execute().data or [])
         if not exercicios:
             exercicios = linhas_ex
@@ -262,7 +262,7 @@ def marcar_exercicio(contexto, cod_exercicio, cod_aluno, status):
                 linha_atual = leituras_orm.exercicio_por_id(
                     cod_exercicio,
                     lambda: (base.supabase.table('exercicio')
-                             .select('concluido, academia_id')
+                             .select('*')
                              .eq('cod_exercicio', cod_exercicio)
                              .execute().data or [{}])[0] or {})
                 linhas_atual = [linha_atual] if linha_atual else []

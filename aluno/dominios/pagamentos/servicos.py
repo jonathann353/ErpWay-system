@@ -43,7 +43,7 @@ def _todos_pagamentos_dashboard_supabase(tamanho_pagina=1000):
     inicio = 0
     while True:
         resp = base.supabase.table('pagamentos') \
-            .select('aluno, valor, status, criado_em, academia_id') \
+            .select('*') \
             .order('criado_em', desc=True) \
             .range(inicio, inicio + tamanho_pagina - 1).execute()
         pagina = resp.data or []
@@ -63,7 +63,7 @@ def plano_atual_do_aluno(cod_aluno):
     try:
         linha = leituras_orm.aluno_por_id(
             cod_aluno,
-            lambda: (base.supabase.table('aluno').select('Cod_plano, academia_id')
+            lambda: (base.supabase.table('aluno').select('*')
                      .eq('cod_aluno', cod_aluno)
                      .execute().data or [{}])[0] or {})
         cod_plano = linha.get('Cod_plano')
