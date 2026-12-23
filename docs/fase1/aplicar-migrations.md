@@ -274,3 +274,21 @@ Rollback da 0006 (`migrate aluno 0005 --database=erp`) remove
 colunas, FKs e índices de tenant — e com eles o isolamento e
 os `academia_id` já preenchidos. Com academias reais, o
 caminho seguro é restaurar o backup.
+
+## Migrations 0007 e 0008 — 2FA e importador (pendentes)
+
+Depois da `0006`, a pré-checagem classifica `pronto_0007`
+(dois fatores do dono, B07) e, aplicada ela, `pronto_0008`
+(importador/onboarding: `plataforma_lote_importacao`,
+`plataforma_item_importacao` e
+`plataforma_conferencia_cadastro`). Com várias pendentes
+juntas, o cenário nomeia a primeira e o plano mostra todas,
+nesta ordem. Tabela nova existindo sem registro, ou registro
+sem tabela, é `parar`.
+
+Mesmo ritual: backup novo conferido, `migrate --plan
+--database=erp` e `sqlmigrate` conferidos (só `CREATE TABLE`/
+índices das tabelas novas), autorização separada e
+`python manage.py migrate aluno --database=erp`. Sem aplicar,
+o 2FA do dono e o importador avisam que aguardam a migration
+e nada é gravado.

@@ -1,12 +1,12 @@
-# Roteiro de validação noturna — B02, isolamento, B04, B06+B07
+# Roteiro de validação noturna — B02, isolamento, B04, B06+B07, importador
 
 Um roteiro só, na ordem, para testar tudo de uma vez na
 máquina local. **Não aplicar migrations neste roteiro**:
-`0005`, `0006` e `0007` estão geradas e não aplicadas; aplicar
+`0005`, `0006`, `0007` e `0008` estão geradas e não aplicadas; aplicar
 é passo separado, com backup conferido, plano e autorização.
 Sem aplicar, o esperado é o sistema avisar honestamente onde a
 migration falta (convite de primeiro acesso, isolamento no
-banco e ativação do 2FA), sem quebrar as telas.
+banco, ativação do 2FA e importador), sem quebrar as telas.
 
 ## 1. Atualizar e rodar os testes
 
@@ -15,12 +15,12 @@ Na pasta do repositório ERP, branch `fase1`:
 ```
 git pull
 python -m pip install -r requirements.txt
-python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 --settings=erpway.test_settings
+python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao --settings=erpway.test_settings
 python manage.py check
 python manage.py makemigrations --check --dry-run
 ```
 
-Esperado: **223 testes OK**, check sem issues, nenhuma
+Esperado: **240 testes OK**, check sem issues, nenhuma
 migration nova detectada. (A lista explícita de módulos é a
 suíte completa; `manage.py test aluno` sozinho encontra só
 parte dos testes.)
@@ -89,10 +89,23 @@ python manage.py reconciliar_pix
 Esperado: contagens e ids mascarados, "nada foi gravado".
 Sem o alias `erp` configurado, ele avisa e não lê nada.
 
+## 9. Importador e onboarding
+
+- Como admin vinculado, abrir **Importação** no menu: sem a
+  `0008` aplicada, a tela avisa que aguarda a migration e não
+  grava nada. Baixar o modelo CSV funciona.
+- Como aluno/instrutor, **Meu cadastro** abre ou avisa da
+  migration, sem travar o uso; instrutor vê **Conferência**
+  no menu.
+- Importação de verdade (prévia, confirmar, desfazer, fila
+  aluno → OK instrutor → validar admin) só depois do passo
+  de migrations, com planilha de teste.
+
 ## Depois do roteiro
 
 Reportar o que passou e o que quebrou, com print ou a linha
 exata do erro (nunca log cru nem segredo). O passo seguinte,
 separado e com autorização, é aplicar `0005` → `0006` →
-`0007` com backup conferido e plano, fazer o backfill do
-isolamento e só então ativar o 2FA do dono.
+`0007` → `0008` com backup conferido e plano, fazer o
+backfill do isolamento, ativar o 2FA do dono e testar a
+importação com planilha de teste.
