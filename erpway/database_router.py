@@ -12,9 +12,10 @@ Este router cuida somente dos models novos da plataforma
   permitida no ``default`` -- tabela de produto nao nasce no SQLite
   local por um ``migrate`` distraido;
 - os demais apps nao sao bloqueados no ``erp``: o primeiro
-  ``migrate --database=erp --fake-initial`` precisa poder registrar
-  as migrations internas do Django cujas tabelas ja existem no
-  PostgreSQL (ver docs/fase1/plataforma-router-models.md).
+  registro das migrations internas do Django cujas tabelas ja
+  existem no PostgreSQL precisa ser possivel (ver
+  docs/fase1/aplicar-migrations.md; --fake-initial para tudo foi
+  provado inseguro com registros parciais).
 """
 
 from django.conf import settings

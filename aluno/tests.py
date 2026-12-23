@@ -1336,7 +1336,7 @@ class PlataformaRouterTests(SimpleTestCase):
         from django.contrib.auth.models import User
 
         router = self._router()
-        # auth/django precisam poder registrar o fake-initial no erp;
+        # auth/django precisam poder registrar as internas no erp;
         # espelho segue explicito nas camadas, sem o router decidir.
         self.assertIsNone(router.allow_migrate("erp", "auth", "user"))
         self.assertIsNone(router.allow_migrate("default", "auth", "user"))
@@ -1503,3 +1503,90 @@ class PlataformaModelsTests(TestCase):
             registro.save()
         with self.assertRaises(ValueError):
             registro.delete()
+
+
+class PrepararMigrationsFase1Tests(SimpleTestCase):
+    """Pre-checagem somente leitura da aplicacao das migrations."""
+
+    def _base(self):
+        from aluno.management.commands.preparar_migrations_fase1 import (
+            COLUNAS_INTERNAS_ATUAIS, TABELAS_INTERNAS, TABELAS_VIVAS)
+
+        tabelas = set(TABELAS_VIVAS) | set(TABELAS_INTERNAS)
+        colunas = {}
+        for (tabela, coluna), tamanho in COLUNAS_INTERNAS_ATUAIS.items():
+            colunas.setdefault(tabela, {})[coluna] = tamanho
+        internas = {
+            ("admin", "0001_initial"), ("auth", "0001_initial"),
+            ("contenttypes", "0001_initial"),
+            ("contenttypes", "0002_remove_content_type_name"),
+            ("sessions", "0001_initial"),
+        }
+        return tabelas, colunas, internas
+
+    def _classificar(self, registros, tabelas, colunas, internas):
+        from aluno.management.commands.preparar_migrations_fase1 import (
+            classificar)
+
+        return classificar(registros, tabelas, colunas, internas)
+
+    def test_internas_completas_libera_so_o_app_aluno(self):
+        tabelas, colunas, internas = self._base()
+        cenario, motivos = self._classificar(
+            set(internas), tabelas, colunas, internas)
+        self.assertEqual(cenario, "pronto_aluno")
+        self.assertEqual(motivos, [])
+
+    def test_sem_registros_libera_registrar_internas_antes(self):
+        tabelas, colunas, internas = self._base()
+        cenario, _ = self._classificar(set(), tabelas, colunas, internas)
+        self.assertEqual(cenario, "pronto_registrar_internas")
+
+    def test_registros_parciais_mandam_parar(self):
+        # So as iniciais registradas: --fake-initial executaria as
+        # internas seguintes sobre o schema atual e quebraria no meio.
+        tabelas, colunas, internas = self._base()
+        registros = {c for c in internas if c[1] == "0001_initial"}
+        cenario, motivos = self._classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual(cenario, "parar")
+        self.assertTrue(any("parciais" in m for m in motivos))
+
+    def test_schema_interno_antigo_manda_parar(self):
+        tabelas, colunas, internas = self._base()
+        colunas["django_content_type"]["name"] = 100
+        cenario, motivos = self._classificar(
+            set(), tabelas, colunas, internas)
+        self.assertEqual(cenario, "parar")
+        self.assertTrue(any("coluna name" in m for m in motivos))
+
+    def test_plataforma_pela_metade_manda_parar(self):
+        tabelas, colunas, internas = self._base()
+        tabelas.add("plataforma_academia")
+        cenario, _ = self._classificar(
+            set(internas), tabelas, colunas, internas)
+        self.assertEqual(cenario, "parar")
+
+    def test_tudo_aplicado_e_ja_aplicadas(self):
+        from aluno.management.commands.preparar_migrations_fase1 import (
+            COLUNAS_0003, MIGRATIONS_ALUNO, TABELAS_PLATAFORMA)
+
+        tabelas, colunas, internas = self._base()
+        tabelas |= set(TABELAS_PLATAFORMA)
+        for tabela, nomes in COLUNAS_0003.items():
+            colunas[tabela] = {nome: None for nome in nomes}
+        registros = set(internas) | {
+            ("aluno", nome) for nome in MIGRATIONS_ALUNO}
+        cenario, motivos = self._classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual(cenario, "ja_aplicadas")
+        self.assertEqual(motivos, [])
+
+    def test_sem_alias_erp_falha_sem_gravar(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            call_command("preparar_migrations_fase1", stdout=StringIO())

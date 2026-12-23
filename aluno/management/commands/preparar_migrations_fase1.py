@@ -1,0 +1,239 @@
+"""Pre-checagem somente leitura para aplicar as migrations da Fase 1.
+
+Classifica o alias ``erp`` sem gravar nada e sem mostrar segredo ou
+dado pessoal. A sequencia antiga (``--fake-initial`` para tudo) so e
+segura num subconjunto dos cenarios: ela registra apenas as
+migrations *iniciais* cujas tabelas existem e executa de verdade as
+seguintes dos apps internos. Se os registros internos estiverem
+ausentes/parciais mas o schema ja for o atual, isso quebra no meio
+(ex.: ``contenttypes.0002`` tenta remover a coluna ``name``, que ja
+nao existe) depois de ja ter criado as tabelas da plataforma.
+
+Cenarios liberados por esta pre-checagem:
+
+- ``pronto_aluno``: registros internos completos, ``aluno`` sem
+  registro e sem tabelas ``plataforma_*`` -> aplicar so o app
+  ``aluno`` no alias ``erp`` (0001 e no-op; 0002/0003 criam).
+- ``pronto_registrar_internas``: nenhum registro em
+  ``django_migrations``, tabelas internas ja no schema atual e sem
+  ``plataforma_*`` -> registrar (``--fake``) os apps internos nesta
+  ordem e so depois aplicar ``aluno``.
+- ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
+
+Qualquer outro estado (registros parciais/inconsistentes, tabelas da
+plataforma pela metade, schema interno divergente) e ``parar``:
+backup e revisao manual antes de qualquer ``migrate``.
+"""
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connections
+from django.db.migrations.loader import MigrationLoader
+
+APPS_INTERNOS = ("admin", "auth", "contenttypes", "sessions")
+ORDEM_REGISTRO_INTERNO = ("contenttypes", "auth", "admin", "sessions")
+MIGRATIONS_ALUNO = (
+    "0001_baseline_fase1",
+    "0002_plataforma_router_models",
+    "0003_area_do_dono",
+)
+TABELAS_VIVAS = (
+    "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
+    "planos", "pagamentos", "auth_user", "aulas_experimentais",
+    "notificacoes",
+)
+TABELAS_INTERNAS = (
+    "auth_group", "auth_group_permissions", "auth_permission",
+    "auth_user", "auth_user_groups", "auth_user_user_permissions",
+    "django_admin_log", "django_content_type", "django_session",
+)
+TABELAS_PLATAFORMA = (
+    "plataforma_academia",
+    "plataforma_configuracao_academia",
+    "plataforma_modulo_academia",
+    "plataforma_convite_academia",
+    "plataforma_auditoria",
+)
+COLUNAS_0003 = {
+    "plataforma_academia": {
+        "nome_responsavel", "status_anterior", "trial_termina_em",
+        "implantacao_dados_conferidos", "implantacao_config_revisada",
+    },
+    "plataforma_convite_academia": {"enviado_em"},
+}
+# Schema interno atual esperado antes de registrar qualquer --fake:
+# (tabela, coluna) -> tamanho maximo (None = so existir).
+COLUNAS_INTERNAS_ATUAIS = {
+    ("django_content_type", "app_label"): 100,
+    ("django_content_type", "model"): 100,
+    ("auth_user", "username"): 150,
+    ("auth_user", "email"): 254,
+    ("auth_user", "first_name"): 150,
+    ("auth_user", "last_name"): 150,
+    ("auth_permission", "name"): 255,
+    ("auth_group", "name"): 150,
+}
+
+
+def classificar(registros, tabelas, colunas, migrations_internas):
+    """Retorna (cenario, motivos). Funcao pura, provada por testes.
+
+    ``registros``: set de (app, nome) em django_migrations.
+    ``tabelas``: set de tabelas existentes.
+    ``colunas``: {tabela: {coluna: tamanho_ou_None}}.
+    ``migrations_internas``: set de (app, nome) dos apps internos.
+    """
+    motivos = []
+    internas_registradas = registros & migrations_internas
+    aluno_registradas = {
+        nome for app, nome in registros if app == "aluno"}
+    plataforma_existentes = {
+        t for t in TABELAS_PLATAFORMA if t in tabelas}
+
+    faltando_vivas = [t for t in TABELAS_VIVAS if t not in tabelas]
+    if faltando_vivas:
+        motivos.append(
+            "tabelas vivas ausentes: " + ", ".join(faltando_vivas))
+    faltando_internas = [t for t in TABELAS_INTERNAS if t not in tabelas]
+    if faltando_internas:
+        motivos.append(
+            "tabelas internas ausentes: " + ", ".join(faltando_internas))
+
+    # Schema interno precisa ser o atual para qualquer --fake ser
+    # honesto; coluna name em django_content_type = schema antigo.
+    if "name" in colunas.get("django_content_type", {}):
+        motivos.append(
+            "django_content_type ainda tem a coluna name (schema "
+            "anterior a contenttypes.0002); nao registrar --fake")
+    for (tabela, coluna), tamanho in COLUNAS_INTERNAS_ATUAIS.items():
+        atual = colunas.get(tabela, {}).get(coluna, "ausente")
+        if atual == "ausente":
+            motivos.append(f"coluna ausente: {tabela}.{coluna}")
+        elif atual is not None and tamanho is not None and atual != tamanho:
+            motivos.append(
+                f"tamanho divergente: {tabela}.{coluna}={atual} "
+                f"(esperado {tamanho})")
+
+    if plataforma_existentes and len(plataforma_existentes) != len(
+            TABELAS_PLATAFORMA):
+        motivos.append(
+            "tabelas plataforma_* pela metade: "
+            + ", ".join(sorted(plataforma_existentes)))
+    if aluno_registradas and aluno_registradas != set(MIGRATIONS_ALUNO):
+        motivos.append(
+            "registros aluno parciais: "
+            + ", ".join(sorted(aluno_registradas)))
+
+    if motivos:
+        return "parar", motivos
+
+    if aluno_registradas == set(MIGRATIONS_ALUNO):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "aluno registrado como aplicado, mas tabelas "
+                "plataforma_* ausentes (registro sem tabela)"]
+        for tabela, esperadas in COLUNAS_0003.items():
+            faltando = esperadas - set(colunas.get(tabela, {}))
+            if faltando:
+                return "parar", [
+                    f"colunas da 0003 ausentes em {tabela}: "
+                    + ", ".join(sorted(faltando))]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "aluno aplicado, mas registros internos incompletos"]
+        return "ja_aplicadas", []
+
+    if plataforma_existentes:
+        return "parar", [
+            "tabelas plataforma_* existem sem registro completo do "
+            "app aluno; nao reaplicar por cima"]
+
+    if internas_registradas == migrations_internas:
+        return "pronto_aluno", []
+    if not registros:
+        return "pronto_registrar_internas", []
+    return "parar", [
+        "registros internos parciais/inconsistentes: "
+        f"{len(internas_registradas)} de {len(migrations_internas)}; "
+        "--fake-initial executaria migrations internas nao-iniciais "
+        "sobre schema atual e quebraria no meio"]
+
+
+class Command(BaseCommand):
+    help = (
+        "Pre-checagem somente leitura das migrations da Fase 1 no "
+        "alias erp: classifica o cenario e diz o proximo comando "
+        "seguro, sem gravar nada."
+    )
+
+    def handle(self, *args, **options):
+        if "erp" not in settings.DATABASES:
+            raise CommandError(
+                "Alias erp nao configurado: preencha ERP_DB_HOST, "
+                "ERP_DB_NAME, ERP_DB_USER e ERP_DB_PASSWORD no .env "
+                "local. Nada foi lido nem gravado.")
+        conexao = connections["erp"]
+        try:
+            with conexao.cursor() as cursor:
+                if conexao.vendor == "postgresql":
+                    cursor.execute("SET TRANSACTION READ ONLY")
+                tabelas = set(conexao.introspection.table_names(cursor))
+                colunas = {}
+                for tabela in tabelas:
+                    descricao = conexao.introspection.get_table_description(
+                        cursor, tabela)
+                    colunas[tabela] = {
+                        campo.name: campo.internal_size
+                        for campo in descricao
+                    }
+                registros = set()
+                if "django_migrations" in tabelas:
+                    cursor.execute(
+                        "SELECT app, name FROM django_migrations")
+                    registros = {(app, nome) for app, nome in cursor.fetchall()}
+            loader = MigrationLoader(conexao, load=False)
+            loader.load_disk()
+            migrations_internas = {
+                chave for chave in loader.disk_migrations
+                if chave[0] in APPS_INTERNOS
+            }
+        except Exception as exc:
+            raise CommandError(
+                "Falha na pre-checagem somente leitura "
+                f"({exc.__class__.__name__}). Confira o .env local e "
+                "rode validar_conexao_orm. Nada foi gravado."
+            ) from exc
+        finally:
+            conexao.close()
+
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, migrations_internas)
+        self.stdout.write(f"Cenario: {cenario}")
+        self.stdout.write(
+            f"Registros em django_migrations: {len(registros)}; "
+            f"tabelas plataforma_*: "
+            f"{sum(t in tabelas for t in TABELAS_PLATAFORMA)} de "
+            f"{len(TABELAS_PLATAFORMA)}.")
+        if cenario == "parar":
+            for motivo in motivos:
+                self.stdout.write(self.style.ERROR(f"PARAR: {motivo}"))
+            raise CommandError(
+                "Pre-checagem mandou parar. Nao rode migrate; faca o "
+                "backup e revise o cenario com o roteiro em "
+                "docs/fase1/aplicar-migrations.md.")
+        if cenario == "ja_aplicadas":
+            self.stdout.write(self.style.SUCCESS(
+                "Migrations ja aplicadas; nenhum migrate necessario. "
+                "Valide /dono/ e as telas da academia."))
+        elif cenario == "pronto_aluno":
+            self.stdout.write(self.style.SUCCESS(
+                "Registros internos completos. Apos backup conferido "
+                "e plano conferido, o comando de aplicacao e: "
+                "python manage.py migrate aluno --database=erp"))
+        else:
+            ordem = ", ".join(ORDEM_REGISTRO_INTERNO)
+            self.stdout.write(self.style.SUCCESS(
+                "Sem registros e schema interno atual. Apos backup "
+                "conferido, registrar as internas com --fake nesta "
+                f"ordem ({ordem}) e so depois: "
+                "python manage.py migrate aluno --database=erp"))
