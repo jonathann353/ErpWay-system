@@ -82,10 +82,15 @@ implementada sobre esses models, com a migration `0003`
 (ver [`docs/fase1/area-do-dono.md`](docs/fase1/area-do-dono.md)).
 O convite de primeiro acesso do responsavel (e-mail SMTP por
 ambiente, aceite em `/convite/<token>/` e vinculo admin-academia)
-esta implementado com a migration `0004` gerada e nao aplicada --
-sem ela ou sem SMTP, o envio fica pendente com o motivo, nunca
+esta implementado com a migration `0004` aplicada no banco de
+teste -- sem SMTP, o envio fica pendente com o motivo, nunca
 fingido (ver
 [`docs/fase1/convite-primeiro-acesso.md`](docs/fase1/convite-primeiro-acesso.md)).
+O B02 fecha o cadastro publico e o vinculo automatico por e-mail:
+aluno/instrutor nasce sem login e recebe convite de primeiro
+acesso do admin, com a migration `0005` gerada e nao aplicada
+(ver
+[`docs/fase1/b02-primeiro-acesso-aluno-instrutor.md`](docs/fase1/b02-primeiro-acesso-aluno-instrutor.md)).
 Aplicar migrations e etapa separada, com backup e autorizacao
 propria (ver
 [`docs/fase1/aplicar-migrations.md`](docs/fase1/aplicar-migrations.md)).

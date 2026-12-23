@@ -3,10 +3,12 @@
 Roteiro para a etapa separada, com autorização própria, de aplicar
 as migrations do app `aluno` no alias `erp`. Estado atual:
 `aluno.0001` (baseline `managed=False`, sem DDL), `aluno.0002` (5
-tabelas `plataforma_*`) e `aluno.0003` (colunas da área do dono)
-**já aplicadas** no banco de teste; `aluno.0004` (tabela
-`plataforma_vinculo_academia`, do convite de primeiro acesso)
-gerada e **não aplicada** — ver a seção da 0004 no fim.
+tabelas `plataforma_*`), `aluno.0003` (colunas da área do dono) e
+`aluno.0004` (tabela `plataforma_vinculo_academia`, do convite do
+responsável) **já aplicadas** no banco de teste; `aluno.0005`
+(tabela `plataforma_convite_primeiro_acesso`, do convite de
+aluno/instrutor do B02) gerada e **não aplicada** — ver a seção
+da 0005 no fim.
 
 ## Por que a sequência antiga estava errada
 
@@ -199,3 +201,35 @@ Aplicar continua sendo etapa separada, com autorização própria:
 Rollback da 0004 (`migrate aluno 0003 --database=erp`) apaga a
 tabela de vínculos e os vínculos nela; com vínculos reais, o
 caminho seguro é restaurar o backup.
+
+
+## Migration 0005 — convite de aluno/instrutor (pendente)
+
+Depois de 0001–0004 aplicadas, a pré-checagem
+`preparar_migrations_fase1` classifica o cenário como
+`pronto_0005`: 6 de 7 tabelas `plataforma_*` presentes e só a
+`0005` pendente. Aplicar continua sendo etapa separada, com
+autorização própria:
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado só
+   `aluno.0005_convite_primeiro_acesso`. Qualquer `ALTER`/`DROP`
+   em tabela existente = parar.
+3. `python manage.py sqlmigrate aluno 0005 --database=erp` —
+   esperado só `CREATE TABLE plataforma_convite_primeiro_acesso`
+   e índices.
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`).
+5. Validar: pré-checagem em `ja_aplicadas` (7 de 7 tabelas),
+   testes verdes e, com SMTP configurado no `.env` local,
+   convite de aluno de teste chegando e aceite vinculando só
+   aquele registro.
+
+Rollback da 0005 (`migrate aluno 0004 --database=erp`) apaga a
+tabela de convites de primeiro acesso e os convites nela; com
+convites reais pendentes, o caminho seguro é restaurar o backup.
+Desenho completo em
+[`b02-primeiro-acesso-aluno-instrutor.md`](b02-primeiro-acesso-aluno-instrutor.md).
