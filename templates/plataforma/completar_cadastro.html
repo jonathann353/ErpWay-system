@@ -1,0 +1,49 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Completar cadastro | ERP Way</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+</head>
+<body class="way-preview">
+<div class="pv-wrap pv-layout">
+<main class="erp-page" style="max-width:760px;margin:0 auto;width:100%">
+  <header class="pv-head"><div><div class="k">Primeiro acesso</div>
+  <h1>Complete seu cadastro</h1>
+  <p>Essencial primeiro. Você usa o sistema normal enquanto completa; pode pular e voltar depois pelo lembrete. CPF, telefone e e-mail novos só valem depois da validação da administração.</p></div></header>
+  {% include "trial_somente_leitura.html" %}
+  {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
+  <section class="erp-panel">
+    {% if faltantes %}<p class="erp-muted">Ainda faltam: {{ faltantes|join:", " }}.</p>{% endif %}
+    <form method="post" class="erp-form">
+      {% csrf_token %}
+      <label class="erp-field">Nome<input class="erp-input" name="nome" value="{{ registro.nome }}" required></label>
+      {% if papel == "aluno" %}
+      <label class="erp-field">Sobrenome<input class="erp-input" name="sobrenome" value="{{ registro.sobrenome|default:'' }}"></label>
+      <label class="erp-field">CPF<input class="erp-input" name="documento" value="{{ registro.documento|default:'' }}" inputmode="numeric" autocomplete="off"></label>
+      <label class="erp-field">Data de nascimento<input class="erp-input" type="date" name="data_nascimento" value="{{ registro.data_nascimento|date:'Y-m-d' }}"></label>
+      <label class="erp-field">Sexo<input class="erp-input" name="sexo" value="{{ registro.sexo|default:'' }}"></label>
+      {% else %}
+      <label class="erp-field">Registro profissional (Confef)<input class="erp-input" name="num_confef" value="{{ registro.num_confef }}"></label>
+      <label class="erp-field">Função<input class="erp-input" name="funcao" value="{{ registro.funcao }}"></label>
+      {% endif %}
+      <label class="erp-field">Telefone / WhatsApp<input class="erp-input" name="telefone" value="{{ registro.telefone|default:'' }}" inputmode="tel"></label>
+      <label class="erp-field">E-mail<input class="erp-input" type="email" name="email" value="{% if '@pendente.erpway.local' not in registro.email %}{{ registro.email|default:'' }}{% endif %}"></label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+        <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Salvar cadastro</button>
+        <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="pular">Pular por agora</button>
+        <a class="erp-btn erp-btn-ghost" href="{{ voltar_url }}">Voltar</a>
+      </div>
+    </form>
+  </section>
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados.</div></footer>
+</main>
+</div>
+<nav class="erp-bottombar" aria-label="Navegação principal">
+  <a href="{{ voltar_url }}">Início</a>
+  <a class="ativo" href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+</nav>
+</body>
+</html>

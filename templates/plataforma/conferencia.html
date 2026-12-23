@@ -1,0 +1,72 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conferência de cadastros | ERP Way</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+<style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:520px}</style>
+</head>
+<body class="way-preview">
+<div class="pv-wrap pv-layout">
+<aside class="pv-side" aria-label="Menu lateral">
+  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+  <nav class="pv-side-nav">
+    <a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
+    <a class="pv-side-item ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
+    <a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+  </nav>
+  <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Instrutor</span></div>
+  <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
+</aside>
+<main class="erp-page">
+  <header class="pv-head"><div><div class="k">Área do instrutor</div>
+  <h1>Conferência dos meus alunos</h1>
+  <p>Você confere o que conhece: aluno seu, plano e treino. Dado pessoal e financeiro quem valida é o admin, depois do seu OK.</p></div></header>
+  {% include "trial_somente_leitura.html" %}
+  {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
+  {% if aviso %}<section class="erp-panel"><p>{{ aviso }}</p></section>{% endif %}
+  <section class="erp-panel">
+    {% if fila %}
+    <div class="imp-scroll"><table class="imp-table"><thead><tr><th>Aluno</th><th>Estado</th><th>Pendências</th><th>Ações</th></tr></thead>
+    <tbody>{% for item in fila %}<tr>
+      <td>{{ item.nome }}</td><td>{{ item.conferencia.get_estado_display }}</td>
+      <td>{{ item.conferencia.campos_pendentes|join:", "|default:"—" }}</td>
+      <td>
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="ok"><input type="hidden" name="cod_aluno" value="{{ item.conferencia.cod_registro }}">
+        <button class="erp-btn erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Dar OK</button></form>
+        <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirSinalizar('{{ item.conferencia.cod_registro }}','{{ item.nome|escapejs }}')">Sinalizar</button>
+      </td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="erp-muted">Nenhum aluno seu aguardando conferência.</p>{% endif %}
+  </section>
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados.</div></footer>
+</main>
+</div>
+<div id="modalSinalizar" class="erp-modal hidden" role="dialog" aria-modal="true">
+  <div class="erp-modal-card">
+    <button type="button" class="pv-x" style="float:right" onclick="fecharSinalizar()" aria-label="Fechar">✕</button>
+    <h2>Sinalizar divergência</h2>
+    <p>Aluno: <b id="sinalizarNome"></b>. Descreva o que está errado no plano, treino ou vínculo.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="acao" value="sinalizar">
+      <input type="hidden" name="cod_aluno" id="sinalizarCod">
+      <label class="erp-field">Divergência<textarea class="erp-textarea" name="divergencia" required></textarea></label>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+        <button type="button" class="erp-btn-ghost" onclick="fecharSinalizar()">Cancelar</button>
+        <button type="submit" class="erp-btn">Sinalizar</button>
+      </div></form>
+  </div>
+</div>
+<nav class="erp-bottombar" aria-label="Navegação principal">
+  <a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
+  <a class="ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
+  <a href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+</nav>
+<script>
+function abrirSinalizar(cod,nome){document.getElementById('sinalizarCod').value=cod;document.getElementById('sinalizarNome').textContent=nome;var m=document.getElementById('modalSinalizar');m.classList.remove('hidden');m.classList.add('flex');}
+function fecharSinalizar(){var m=document.getElementById('modalSinalizar');m.classList.remove('flex');m.classList.add('hidden');}
+document.getElementById('modalSinalizar').addEventListener('click',function(e){if(e.target===this)fecharSinalizar();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharSinalizar();});
+</script>
+</body>
+</html>

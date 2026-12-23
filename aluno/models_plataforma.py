@@ -667,3 +667,181 @@ class DoisFatoresDono(models.Model):
         if using:
             consulta = consulta.using(using)
         return consulta.filter(usuario_id=usuario_id).first()
+
+
+class LoteImportacao(models.Model):
+    """Lote de importacao assistida de uma academia.
+
+    O arquivo enviado nunca fica guardado: so o hash, as
+    contagens e a conferencia pos-importacao. Cada registro
+    criado aponta para o lote (``lote_importacao_id`` no
+    dominio + ``ItemImportacao`` aqui), o que permite desfazer
+    o lote enquanto nada tiver movimentacao propria.
+    """
+
+    class Status(models.TextChoices):
+        IMPORTADO = "importado", "Importado"
+        DESFEITO = "desfeito", "Desfeito"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="lotes_importacao")
+    ator = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="importacoes")
+    ator_rotulo = models.CharField(max_length=160, blank=True)
+    arquivo_hash = models.CharField(max_length=64)
+    nome_arquivo = models.CharField(max_length=180, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices,
+        default=Status.IMPORTADO)
+    contagens = models.JSONField(default=dict, blank=True)
+    conferencia = models.JSONField(default=dict, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    desfeito_em = models.DateTimeField(null=True, blank=True)
+    desfeito_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="importacoes_desfeitas")
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_lote_importacao"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "-criado_em"],
+                         name="lote_imp_academia_idx"),
+        ]
+
+    def __str__(self):
+        return f"Lote {self.pk} ({self.status}) em {self.academia}"
+
+
+class ItemImportacao(models.Model):
+    """Um registro tocado por um lote de importacao.
+
+    ``acao`` separa o que o lote criou do que ja existia
+    (reimportacao idempotente): desfazer so remove o criado.
+    ``dados_iniciais`` guarda a situacao financeira de corte
+    (proximo vencimento, divida conhecida) sem inventar
+    historico de pagamentos.
+    """
+
+    class Entidade(models.TextChoices):
+        INSTRUTOR = "instrutor", "Instrutor"
+        PLANO = "plano", "Plano"
+        ALUNO = "aluno", "Aluno"
+
+    class Acao(models.TextChoices):
+        CRIADO = "criado", "Criado"
+        EXISTENTE = "existente", "Ja existia"
+
+    lote = models.ForeignKey(
+        LoteImportacao, on_delete=models.CASCADE,
+        related_name="itens")
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="itens_importacao")
+    entidade = models.CharField(max_length=20, choices=Entidade.choices)
+    cod_registro = models.PositiveIntegerField()
+    codigo_origem = models.CharField(max_length=80, blank=True)
+    acao = models.CharField(max_length=20, choices=Acao.choices)
+    dados_iniciais = models.JSONField(default=dict, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_item_importacao"
+        ordering = ["lote_id", "entidade", "cod_registro"]
+        indexes = [
+            models.Index(fields=["academia", "entidade",
+                                 "codigo_origem"],
+                         name="item_imp_origem_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["lote", "entidade", "cod_registro"],
+                name="item_importacao_unico_no_lote"),
+        ]
+
+    def __str__(self):
+        return (f"{self.entidade} {self.cod_registro} "
+                f"({self.acao}) no lote {self.lote_id}")
+
+
+class ConferenciaCadastro(models.Model):
+    """Fila de conferencia do onboarding (aluno/instrutor).
+
+    Estados: pendente -> completado (pelo proprio aluno/
+    instrutor no primeiro acesso) -> ok_instrutor (instrutor
+    confere aluno dele, plano e treino) -> validado (admin).
+    Divergencia sinalizada pelo instrutor volta para correcao;
+    admin nao valida sinalizado sem resolver/devolver. Dado
+    sensivel novo (CPF, telefone, e-mail) fica pendente aqui
+    ate a validacao do admin, com rastro de autor e data.
+    """
+
+    class Papel(models.TextChoices):
+        ALUNO = "aluno", "Aluno"
+        INSTRUTOR = "instrutor", "Instrutor"
+
+    class Estado(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        COMPLETADO = "completado", "Completado"
+        OK_INSTRUTOR = "ok_instrutor", "OK do instrutor"
+        SINALIZADO = "sinalizado", "Divergencia sinalizada"
+        VALIDADO = "validado", "Validado"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="conferencias_cadastro")
+    papel = models.CharField(max_length=20, choices=Papel.choices)
+    cod_registro = models.PositiveIntegerField()
+    estado = models.CharField(
+        max_length=20, choices=Estado.choices,
+        default=Estado.PENDENTE)
+    campos_pendentes = models.JSONField(default=list, blank=True)
+    divergencia = models.TextField(blank=True)
+    # Sensivel aguardando validacao do admin: nao sobrescreve o
+    # dado confirmado ate o admin validar.
+    documento_pendente = models.CharField(
+        max_length=20, blank=True)
+    telefone_pendente = models.CharField(max_length=30, blank=True)
+    email_pendente = models.EmailField(blank=True)
+    completado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="cadastros_completados")
+    completado_em = models.DateTimeField(null=True, blank=True)
+    ok_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="cadastros_ok")
+    ok_em = models.DateTimeField(null=True, blank=True)
+    validado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="cadastros_validados")
+    validado_em = models.DateTimeField(null=True, blank=True)
+    lembrete_adiado_em = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_conferencia_cadastro"
+        ordering = ["estado", "papel", "cod_registro"]
+        indexes = [
+            models.Index(fields=["academia", "estado"],
+                         name="conf_academia_estado_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "papel", "cod_registro"],
+                name="conferencia_unica_por_registro"),
+        ]
+
+    def __str__(self):
+        return (f"Conferencia {self.papel} {self.cod_registro} "
+                f"({self.estado})")

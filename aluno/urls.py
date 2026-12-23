@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_convite, views_dono
+from . import views, views_convite, views_dono, views_importacao
 
 urlpatterns = [
     # path('politica-privacidade/', views.Politica_Privacidade, name="politica_privacidade"),
@@ -24,6 +24,17 @@ urlpatterns = [
     path('convite-primeiro-acesso/<str:papel>/<int:codigo>/',
          views.enviar_convite_primeiro_acesso,
          name='enviar_convite_primeiro_acesso'),
+    # Importacao assistida e onboarding: admin importa/valida na
+    # academia dele, instrutor da OK nos alunos dele, aluno e
+    # instrutor completam o proprio cadastro. Dono nao entra.
+    path('importacao/', views_importacao.importacao_view,
+         name='importacao'),
+    path('importacao/modelo.csv', views_importacao.modelo_planilha,
+         name='importacao_modelo'),
+    path('conferencia/', views_importacao.conferencia_instrutor,
+         name='conferencia_instrutor'),
+    path('completar-cadastro/', views_importacao.completar_cadastro,
+         name='completar_cadastro'),
     path('logout/', views.logout_view, name='logout'),
     path('Aluno/editar/<int:cod_aluno>/', views.editar_aluno, name='editar_aluno'),
     path('buscar/', views.buscar_global, name='buscar_global'),
