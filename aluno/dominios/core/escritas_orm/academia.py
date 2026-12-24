@@ -239,6 +239,9 @@ def criar_instrutor(dados, fallback):
             "data_admissao": preparado.get("data_admissao"),
             "id_auth_id": None,
         }
+        if not coluna_sobrenome_instrutor_existe():
+            # INSERT com sobrenome=None pediria a coluna pre-0010.
+            campos.pop("sobrenome", None)
         instrutor = InstrutorEspelho.objects.using(ALIAS_ERP).create(
             **campos)
         return instrutor.cod_instrutor

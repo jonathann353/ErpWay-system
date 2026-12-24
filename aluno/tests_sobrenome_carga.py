@@ -186,3 +186,109 @@ class SobrenomeCargaTests(DuasAcademiasBase):
                  "intervalo": "90s", "carga": 10},
                 lambda cod: False)
         self.assertEqual(erro.exception.status, 403)
+
+
+class Pre0010Tests(DuasAcademiasBase):
+    """Schema sem instrutor.sobrenome: nenhuma rota pede a coluna."""
+
+    def _pre_0010(self):
+        from contextlib import ExitStack
+        pilha = ExitStack()
+        from aluno.dominios.contas import servicos_convite
+        for modulo in (leituras_base, leituras_orm,
+                       servicos_convite):
+            pilha.enter_context(patch.object(
+                modulo, "coluna_sobrenome_instrutor_existe",
+                return_value=False))
+        return pilha
+
+    def _cliente_instrutor(self):
+        instrutor = self.dados["a"]["instrutor"]
+        usuario = get_user_model().objects.create_user("igor-pre0010")
+        instrutor.id_auth = usuario
+        instrutor.save(update_fields=["id_auth"])
+        cliente = Client()
+        session = cliente.session
+        session.update({
+            "user_id": usuario.pk, "username": usuario.username,
+            "papel": "instrutor",
+            "cod_instrutor": instrutor.cod_instrutor,
+            "academia_id": self.academia_a.pk,
+            "academia_nome": self.academia_a.nome})
+        session.save()
+        cliente.cookies[settings.SESSION_COOKIE_NAME] = \
+            session.session_key
+        return cliente, instrutor
+
+    def test_completar_cadastro_instrutor_abre_e_recusa_sobrenome(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        cliente, instrutor = self._cliente_instrutor()
+        nome_antes = instrutor.nome
+        with self._pre_0010():
+            with CaptureQueriesContext(connection) as consultas:
+                resposta = cliente.get(reverse("completar_cadastro"))
+            self.assertEqual(resposta.status_code, 200)
+            self.assertContains(resposta, "Complete seu cadastro")
+            self.assertFalse(any(
+                '"instrutor"."sobrenome"' in q["sql"]
+                for q in consultas), consultas.captured_queries)
+            # Sobrenome preenchido: recusa com aviso, sem salvar
+            # nem o nome que veio junto (nada parcial).
+            resposta = cliente.post(reverse("completar_cadastro"), {
+                "nome": "Nome Trocado", "sobrenome": "Silva",
+                "ciencia_privacidade": "on"})
+            self.assertEqual(resposta.status_code, 200)
+            self.assertContains(resposta, "0010")
+            instrutor.refresh_from_db()
+            self.assertEqual(instrutor.nome, nome_antes)
+            # Sem sobrenome salva normal, sem pedir a coluna.
+            with CaptureQueriesContext(connection) as consultas:
+                resposta = cliente.post(
+                    reverse("completar_cadastro"), {
+                        "nome": nome_antes, "sobrenome": "",
+                        "funcao": "Musculação",
+                        "ciencia_privacidade": "on"})
+            self.assertEqual(resposta.status_code, 302)
+            self.assertFalse(any(
+                '"instrutor"."sobrenome"' in q["sql"]
+                for q in consultas))
+
+    def test_fila_lgpd_convite_e_validar_admin_pre_0010(self):
+        from types import SimpleNamespace
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from aluno.dominios.academia import onboarding
+        from aluno.dominios.contas import servicos_convite
+        from aluno.dominios.core import lgpd
+        from aluno.models_plataforma import ConferenciaCadastro
+        instrutor = self.dados["a"]["instrutor"]
+        conferencia = ConferenciaCadastro.objects.create(
+            academia=self.academia_a, papel="instrutor",
+            cod_registro=instrutor.cod_instrutor,
+            estado=ConferenciaCadastro.Estado.COMPLETADO,
+            telefone_pendente="51999990000")
+        with self._pre_0010():
+            with CaptureQueriesContext(connection) as consultas:
+                fila = onboarding.fila(self.academia_a)
+                titular = lgpd.exportar_titular(
+                    "instrutor", instrutor.cod_instrutor,
+                    self.academia_a.pk)
+                academia = lgpd.exportar_academia(self.academia_a)
+                registro = servicos_convite._registro_primeiro_acesso(
+                    SimpleNamespace(
+                        papel="instrutor",
+                        cod_registro=instrutor.cod_instrutor),
+                    "default")
+                self.assertIsNone(registro.sobrenome)
+                onboarding.validar_admin(
+                    self.academia_a, conferencia.pk, self.admin_a)
+            self.assertTrue(fila)
+            self.assertNotIn("sobrenome", titular["cadastro"])
+            self.assertNotIn(
+                "sobrenome", academia["instrutores"][0])
+            self.assertFalse(any(
+                '"instrutor"."sobrenome"' in q["sql"]
+                for q in consultas), consultas.captured_queries)
+        instrutor.refresh_from_db()
+        self.assertEqual(instrutor.telefone, "51999990000")

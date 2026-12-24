@@ -139,6 +139,20 @@ def coluna_sobrenome_instrutor_existe():
     return _coluna_sobrenome_cache["existe"]
 
 
+def marcar_sobrenome_instrutor_ausente(registro):
+    """Pre-0010: sobrenome=None sem disparar o lazy load do defer.
+
+    defer("sobrenome") so adia a coluna: acessar registro.sobrenome
+    (template do completar cadastro, fila) faz o Django buscar a
+    coluna que ainda nao existe e derruba a tela com
+    ProgrammingError. Marcar None no __dict__ fecha esse caminho.
+    """
+    if registro is not None and \
+            not coluna_sobrenome_instrutor_existe():
+        registro.__dict__["sobrenome"] = None
+    return registro
+
+
 # Colunas que so nascem na migration 0006. Antes dela, selecionar
 # qualquer uma derruba a leitura ORM (ProgrammingError) e a tela
 # cai para o fallback; a leitura tem que pedir so o que existe.

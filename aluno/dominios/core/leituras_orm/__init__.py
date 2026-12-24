@@ -22,6 +22,7 @@ from .base import (  # noqa: F401
     _normalizar_linha,
     _valores,
     coluna_sobrenome_instrutor_existe,
+    marcar_sobrenome_instrutor_ausente,
     coluna_tenant_existe,
     logger,
     orm_configurado,

@@ -31,7 +31,8 @@ from django.utils import timezone
 
 from ..core import lgpd
 from ..core.leituras_orm import (
-    coluna_sobrenome_instrutor_existe, coluna_tenant_existe)
+    coluna_sobrenome_instrutor_existe, coluna_tenant_existe,
+    marcar_sobrenome_instrutor_ausente)
 from ..core.servicos import Resultado
 from ..contas import autenticacao
 
@@ -328,7 +329,10 @@ def _registro_primeiro_acesso(convite, alias, travar=False):
         consulta = consulta.defer("sobrenome")
     if travar:
         consulta = consulta.select_for_update()
-    return consulta.first()
+    registro = consulta.first()
+    if convite.papel == "instrutor":
+        marcar_sobrenome_instrutor_ausente(registro)
+    return registro
 
 
 def _estado_primeiro_acesso(convite, alias=None):

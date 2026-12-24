@@ -50,7 +50,10 @@ def registro(papel, codigo):
             leituras_orm.coluna_sobrenome_instrutor_existe():
         # Pre-0010: nao selecionar a coluna que ainda nao existe.
         consulta = consulta.defer("sobrenome")
-    return consulta.first()
+    reg = consulta.first()
+    if papel == "instrutor":
+        leituras_orm.marcar_sobrenome_instrutor_ausente(reg)
+    return reg
 
 
 def campos_faltantes(papel, reg):
@@ -315,7 +318,14 @@ def validar_admin(academia, conferencia_id, ator):
                 raise ErroOnboarding(
                     "E-mail pendente ja existe em outro aluno.")
             reg.email = conferencia.email_pendente
-        reg.save(using=uso)
+        if conferencia.papel == "instrutor" and not \
+                leituras_orm.coluna_sobrenome_instrutor_existe():
+            # save() completo pediria a coluna pre-0010.
+            campos = [c.name for c in reg._meta.fields
+                      if c.name not in ("cod_instrutor", "sobrenome")]
+            reg.save(using=uso, update_fields=campos)
+        else:
+            reg.save(using=uso)
         conferencia.documento_pendente = ""
         conferencia.telefone_pendente = ""
         conferencia.email_pendente = ""

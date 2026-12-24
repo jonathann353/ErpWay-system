@@ -175,6 +175,8 @@ def _registro_titular(papel, codigo, academia_id):
             leituras_orm.coluna_sobrenome_instrutor_existe():
         consulta = consulta.defer("sobrenome")
     registro = consulta.first()
+    if papel == "instrutor":
+        leituras_orm.marcar_sobrenome_instrutor_ausente(registro)
     if registro is None:
         return None
     if academia_id is not None and \
@@ -281,6 +283,8 @@ def _instrutores_academia(uso, academia_id):
         academia_id=academia_id).order_by("cod_instrutor")
     if not leituras_orm.coluna_sobrenome_instrutor_existe():
         consulta = consulta.defer("sobrenome")
+        return [leituras_orm.marcar_sobrenome_instrutor_ausente(i)
+                for i in consulta]
     return consulta
 
 
