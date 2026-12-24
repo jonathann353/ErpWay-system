@@ -21,6 +21,7 @@ from .base import (  # noqa: F401
     _normalizar,
     _normalizar_linha,
     _valores,
+    coluna_sobrenome_instrutor_existe,
     coluna_tenant_existe,
     logger,
     orm_configurado,

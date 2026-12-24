@@ -292,3 +292,15 @@ Mesmo ritual: backup novo conferido, `migrate --plan
 `python manage.py migrate aluno --database=erp`. Sem aplicar,
 o 2FA do dono e o importador avisam que aguardam a migration
 e nada é gravado.
+
+
+## Migration 0010 — sobrenome do instrutor (pendente)
+
+Aluno já tinha `sobrenome` no DDL real; instrutor ganha a
+coluna `sobrenome text` (nullable) na `0010`. Depois da `0009`
+aplicada, a pré-checagem classifica `pronto_0010`. Mesmo
+ritual: backup novo conferido, plano conferido, autorização
+separada e `python manage.py migrate aluno --database=erp`,
+reiniciando o servidor depois. Sem aplicar, o sistema abre
+normal, não seleciona a coluna e recusa sobrenome de
+instrutor preenchido com aviso — nada se perde em silêncio.

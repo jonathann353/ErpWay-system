@@ -30,7 +30,8 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
 from ..core import lgpd
-from ..core.leituras_orm import coluna_tenant_existe
+from ..core.leituras_orm import (
+    coluna_sobrenome_instrutor_existe, coluna_tenant_existe)
 from ..core.servicos import Resultado
 from ..contas import autenticacao
 
@@ -322,6 +323,9 @@ def _registro_primeiro_acesso(convite, alias, travar=False):
         # Pre-0006: nao selecionar colunas que ainda nao existem.
         consulta = consulta.defer(
             "academia_id", "codigo_origem", "lote_importacao_id")
+    if convite.papel == "instrutor" and not \
+            coluna_sobrenome_instrutor_existe():
+        consulta = consulta.defer("sobrenome")
     if travar:
         consulta = consulta.select_for_update()
     return consulta.first()

@@ -16,7 +16,7 @@ from ..core import base, escritas_orm, leituras_orm
 from ..core.base import (
     _completar, _fallback_aluno, _fallback_treinos_aluno, _foto_url,
     _hoje_sp, _log_erro_consulta, _parse_data, formatar_brl,
-    limpar_none, status_bool, status_texto,
+    limpar_none, nome_completo, status_bool, status_texto,
 )
 from ..pagamentos.servicos import (
     consultar_planos_supabase, plano_atual_do_aluno,
@@ -93,7 +93,7 @@ def dados_perfil(cod_aluno):
         if isinstance(_buscas['instrutores'], Exception):
             raise _buscas['instrutores']
         mapa_instrutores = {
-            int(instrutor.get('cod_instrutor')): instrutor.get('nome')
+            int(instrutor.get('cod_instrutor')): nome_completo(instrutor.get('nome'), instrutor.get('sobrenome'))
             for instrutor in (_buscas['instrutores'] or [])
             if isinstance(instrutor, dict)
             and instrutor.get('cod_instrutor') is not None
@@ -134,6 +134,8 @@ def dados_perfil(cod_aluno):
 
         # Usa mapa_instrutores com int nas chaves
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
+        aluno['nome_completo'] = nome_completo(
+            aluno.get('nome'), aluno.get('sobrenome'))
 
     # 🔍 Buscar treinos e exercícios
         try:
@@ -485,13 +487,15 @@ def dados_dashboard_instrutor(cod_instrutor):
         aluno['cpf'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
         aluno['foto_url'] = _foto_url(aluno)
         aluno['ultimo_treino'] = ultimo_treino_por_aluno.get(aluno.get('cod_aluno'), '')
+        aluno['nome_completo'] = nome_completo(
+            aluno.get('nome'), aluno.get('sobrenome'))
 
-    mapa_alunos = {a['cod_aluno']: a['nome'] for a in alunos if a.get('cod_aluno') is not None}
+    mapa_alunos = {a['cod_aluno']: a.get('nome_completo') or a['nome'] for a in alunos if a.get('cod_aluno') is not None}
     linha_instrutor = {}
     if not isinstance(_buscas['instrutor'], Exception):
         linha_instrutor = (_buscas['instrutor'] or {}).get(cod_instrutor) or \
             (_buscas['instrutor'] or {}).get(str(cod_instrutor)) or {}
-    instrutor_nome = limpar_none(linha_instrutor.get('nome')) or 'Nome não disponível'
+    instrutor_nome = nome_completo(linha_instrutor.get('nome'), linha_instrutor.get('sobrenome')) or 'Nome não disponível'
 
     treinos_todos, fonte_semana = (_buscas['treinos']
         if not isinstance(_buscas['treinos'], Exception) else ([], 'data_inicio'))

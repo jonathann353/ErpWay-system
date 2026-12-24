@@ -14,7 +14,7 @@ from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 
 from ..academia import importacao
-from ..core import lgpd
+from ..core import leituras_orm, lgpd
 from ...models_espelho import AlunoEspelho, InstrutorEspelho
 from ...models_plataforma import (
     AuditoriaPlataforma,
@@ -44,8 +44,13 @@ def disponivel():
 def registro(papel, codigo):
     modelo, pk = ((AlunoEspelho, "cod_aluno") if papel == "aluno"
                   else (InstrutorEspelho, "cod_instrutor"))
-    return modelo.objects.using(alias()).filter(
-        **{pk: codigo}).first()
+    consulta = modelo.objects.using(alias()).filter(
+        **{pk: codigo})
+    if papel == "instrutor" and not \
+            leituras_orm.coluna_sobrenome_instrutor_existe():
+        # Pre-0010: nao selecionar a coluna que ainda nao existe.
+        consulta = consulta.defer("sobrenome")
+    return consulta.first()
 
 
 def campos_faltantes(papel, reg):
@@ -109,10 +114,15 @@ def completar(academia, papel, codigo, dados, ator):
         nome = (dados.get("nome") or "").strip()
         if nome:
             reg.nome = nome[:100]
+        sobrenome = (dados.get("sobrenome") or "").strip()
+        if sobrenome:
+            if papel == "instrutor" and not \
+                    leituras_orm.coluna_sobrenome_instrutor_existe():
+                raise ErroOnboarding(
+                    "O sobrenome aguarda a migration 0010 ser "
+                    "aplicada. Nada foi gravado.")
+            reg.sobrenome = sobrenome
         if papel == "aluno":
-            sobrenome = (dados.get("sobrenome") or "").strip()
-            if sobrenome:
-                reg.sobrenome = sobrenome
             nascimento = importacao._data(
                 dados.get("data_nascimento"))
             if nascimento == "invalida":
@@ -162,7 +172,14 @@ def completar(academia, papel, codigo, dados, ator):
                 reg.email = email
             if "email" not in pendentes_confirmacao:
                 pendentes_confirmacao.append("email")
-        reg.save(using=uso)
+        if papel == "instrutor" and not \
+                leituras_orm.coluna_sobrenome_instrutor_existe():
+            # save() completo pediria a coluna pre-0010.
+            campos = [c.name for c in reg._meta.fields
+                      if c.name not in ("cod_instrutor", "sobrenome")]
+            reg.save(using=uso, update_fields=campos)
+        else:
+            reg.save(using=uso)
         faltantes = campos_faltantes(papel, reg)
         # Sensivel informado mas aguardando admin conta como
         # completado: a fila segue, a confirmacao e do admin.

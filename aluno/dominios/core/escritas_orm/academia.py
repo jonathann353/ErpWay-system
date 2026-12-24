@@ -1,7 +1,7 @@
 """Escritas ORM da academia: plano, agenda, aluno e instrutor."""
 
 from .base import *  # noqa: F401,F403
-from .base import _escrever, _carimbar, _exigir_tenant, _decimal, _texto, _opcional, _inteiro
+from .base import _escrever, _carimbar, _exigir_tenant, _decimal, _texto, _opcional, _inteiro, coluna_sobrenome_instrutor_existe
 
 def salvar_plano(dados, plano_id, fallback_supabase):
     """Cria ou atualiza plano; retorna o id quando cria pelo ORM.
@@ -200,6 +200,7 @@ def _preparar_instrutor(dados):
     # nunca None recusado pelo banco.
     preparado = {
         "nome": _texto(dados.get("nome")),
+        "sobrenome": _opcional(dados.get("sobrenome")),
         "num_confef": _texto(dados.get("num_confef")),
         "telefone": _texto(dados.get("telefone")),
         "funcao": _texto(dados.get("funcao")),
@@ -219,11 +220,17 @@ def criar_instrutor(dados, fallback):
     aceite do convite de primeiro acesso (B02), nunca pelo e-mail.
     """
     preparado = _carimbar(_preparar_instrutor(dados))
+    if not coluna_sobrenome_instrutor_existe():
+        # Pre-0010: payload sem a coluna que o banco nao tem.
+        # O servico recusa sobrenome preenchido antes daqui,
+        # entao nada se perde em silencio.
+        preparado.pop("sobrenome", None)
 
     def escrita():
         campos = {
             "academia_id": preparado.get("academia_id"),
             "nome": preparado["nome"],
+            "sobrenome": preparado.get("sobrenome"),
             "num_confef": preparado["num_confef"],
             "telefone": preparado["telefone"],
             "funcao": preparado["funcao"],
@@ -247,6 +254,8 @@ def atualizar_instrutor(cod_instrutor, dados, fallback):
     preparado.pop("ID_auth", None)
     preparado.pop("id_auth", None)
     preparado.pop("academia_id", None)
+    if not coluna_sobrenome_instrutor_existe():
+        preparado.pop("sobrenome", None)
     if not preparado:
         return 0
 

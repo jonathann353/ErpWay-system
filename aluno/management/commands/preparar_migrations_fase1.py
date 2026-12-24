@@ -33,6 +33,8 @@ Cenarios liberados por esta pre-checagem:
   (importador/onboarding) pendente.
 - ``pronto_0009``: 0001-0008 aplicadas e so a ``0009``
   (consentimento/solicitacao LGPD, Fase 6) pendente.
+- ``pronto_0010``: 0001-0009 aplicadas e so a ``0010``
+  (sobrenome do instrutor) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -57,6 +59,7 @@ MIGRATIONS_ALUNO = (
     "0007_dois_fatores_dono",
     "0008_importacao_onboarding",
     "0009_lgpd_consentimento_solicitacao",
+    "0010_sobrenome_instrutor",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -64,6 +67,7 @@ MIGRATIONS_ATE_0005 = MIGRATIONS_ALUNO[:5]
 MIGRATIONS_ATE_0006 = MIGRATIONS_ALUNO[:6]
 MIGRATIONS_ATE_0007 = MIGRATIONS_ALUNO[:7]
 MIGRATIONS_ATE_0008 = MIGRATIONS_ALUNO[:8]
+MIGRATIONS_ATE_0009 = MIGRATIONS_ALUNO[:9]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -179,7 +183,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0008),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0009),
+            set(MIGRATIONS_ATE_0008),
             set(MIGRATIONS_ATE_0007),
             set(MIGRATIONS_ATE_0006),
             set(MIGRATIONS_ATE_0005),
@@ -217,7 +222,25 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0006 registrada, mas convite de primeiro acesso "
                 "sem academia_id"]
+        if "sobrenome" not in colunas.get("instrutor", {}):
+            return "parar", [
+                "0010 registrada, mas instrutor sem sobrenome"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0009):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0009 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0010"]
+        if "sobrenome" in colunas.get("instrutor", {}):
+            return "parar", [
+                "instrutor ja tem sobrenome sem a 0010 registrada; "
+                "revisao manual antes de aplicar"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0009 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0010", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0008):
         if {t for t in TABELAS_ATE_0008 if t in tabelas} != \
@@ -420,7 +443,8 @@ class Command(BaseCommand):
                 "Valide /dono/ e as telas da academia."))
         elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005",
                          "pronto_0006", "pronto_0007",
-                         "pronto_0008", "pronto_0009"):
+                         "pronto_0008", "pronto_0009",
+                         "pronto_0010"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

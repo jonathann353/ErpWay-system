@@ -1622,6 +1622,7 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
         colunas.setdefault(
             "plataforma_convite_primeiro_acesso", {}
         )["academia_id"] = None
+        colunas.setdefault("instrutor", {})["sobrenome"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

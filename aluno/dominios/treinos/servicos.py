@@ -8,6 +8,7 @@ conferido pela funcao explicita que a view passa).
 
 import json
 import logging
+import math
 import re
 import time
 import unicodedata
@@ -478,6 +479,66 @@ def adicionar_treino(contexto, dados, cod_instrutor,
         raise ErroDominio("Erro inesperado. Tente novamente.", status=500)
 
 
+def _carga_valida(valor):
+    """Carga em kg: vazia vira None, nunca negativa/infinita."""
+    if valor in (None, ""):
+        return None
+    carga = float(str(valor).replace(",", ".")
+                  if isinstance(valor, str) else valor)
+    if not math.isfinite(carga) or carga < 0:
+        raise ValueError("carga invalida")
+    return carga
+
+
+def editar_exercicio(contexto, cod_exercicio, dados,
+                     treino_do_instrutor):
+    """Instrutor dono edita o exercicio, carga incluida."""
+    contexto.exigir_escrita()
+    linha = base._linha('exercicio', 'cod_exercicio', cod_exercicio)
+    if not linha or not treino_do_instrutor(linha.get('cod_treino')):
+        raise ErroDominio("Exercício não vinculado a este instrutor.",
+                          status=403)
+    try:
+        preparado = {
+            "exercicio": str(dados.get("exercicio") or "").strip(),
+            "serie": int(dados.get("serie")),
+            "repeticao": int(dados.get("repeticao")),
+            "intervalo": str(dados.get("intervalo") or "").strip(),
+            "carga": _carga_valida(dados.get("carga")),
+        }
+    except (TypeError, ValueError):
+        raise ErroDominio(
+            "Confira série, repetição e carga (kg, zero ou mais).")
+    if not preparado["exercicio"] or preparado["serie"] <= 0 \
+            or preparado["repeticao"] <= 0:
+        raise ErroDominio(
+            "Confira exercício, série e repetição.")
+    try:
+        alterados = escritas_orm.atualizar_exercicio(
+            cod_exercicio, preparado,
+            lambda dados_supabase: base.supabase.table('exercicio')
+            .update(dados_supabase)
+            .eq('cod_exercicio', cod_exercicio).execute())
+    except Exception:
+        logger.exception('Erro ao editar exercicio %s', cod_exercicio)
+        raise ErroDominio(
+            "Não foi possível editar o exercício agora.",
+            status=500)
+    if not alterados:
+        raise ErroDominio("Exercício não encontrado.", status=404)
+    linha_treino = base._linha(
+        'treino', 'cod_treino', linha.get('cod_treino'))
+    _notificar(contexto,
+               [('aluno', linha_treino.get('cod_aluno')),
+                ('admin', None)],
+               'exercicio_editado', 'Exercício atualizado',
+               'Seu instrutor atualizou um exercício do seu treino.',
+               'treino', linha.get('cod_treino'))
+    return Resultado(
+        dados={"status": "success", "exercicio": preparado},
+        mensagem="Exercício atualizado com sucesso.")
+
+
 def adicionar_exercicios(contexto, dados, treino_do_instrutor):
 
     contexto.exigir_escrita()
@@ -509,10 +570,10 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
                     "serie": int(ex["serie"]),
                     "repeticao": int(ex["repeticao"]),
                     "intervalo": str(ex["intervalo"]),
-                    "carga": float(ex.get("carga") or 0),
+                    "carga": _carga_valida(ex.get("carga")),
                 })
             except (TypeError, ValueError):
-                raise ErroDominio("Confira série, repetição e carga dos exercícios.")
+                raise ErroDominio("Confira série, repetição e carga (kg, zero ou mais) dos exercícios.")
             if not payloads[-1]["exercicio"]:
                 raise ErroDominio("O campo exercicio é obrigatório.")
 

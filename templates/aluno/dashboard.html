@@ -98,7 +98,7 @@
                             <div class="pv-field"><label for="filter_instrutor">Instrutor</label>
                                 <select id="filter_instrutor" class="erp-select">
                                     <option value="">Todos</option>
-                                    {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>{% endfor %}
+                                    {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>{% endfor %}
                                 </select></div>
                         </div>
                         <div style="display:flex;justify-content:flex-end;margin:-4px 0 10px">
@@ -164,11 +164,11 @@
                 <div class="erp-panel-head"><div><h2>Carga por instrutor</h2><p class="sub">Alunos por instrutor, para direcionar os novos sem sobrecarregar ninguém.</p></div>
                 <span style="display:flex;gap:8px">{% if instrutores|length > 3 %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalCargaCompleta')">Ver todos</button>{% endif %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalRelatorio')">Emitir Relatório</button></span></div>
                 {% for instrutor in instrutores_carga|slice:":3" %}
-                <div class="pv-loadrow"><div class="pv-loadtop"><b>{{ instrutor.nome }}</b><span>{{ instrutor.total_alunos }} aluno(s)</span>
+                <div class="pv-loadrow"><div class="pv-loadtop"><b>{{ instrutor.nome_completo|default:instrutor.nome }}</b><span>{{ instrutor.total_alunos }} aluno(s)</span>
                 {% if instrutor_menor_carga and instrutor.cod_instrutor == instrutor_menor_carga.cod_instrutor %}<span class="pv-pill ok">Menor carga</span>{% endif %}</div>
                 <div class="pv-loadbar"><i style="width:{% widthratio instrutor.total_alunos total_alunos 100 %}%"></i></div></div>
                 {% empty %}<div class="pv-empty">Nenhum instrutor cadastrado.</div>{% endfor %}
-                {% if instrutor_menor_carga %}<div class="pv-reco"><b>Para onde direcionar o próximo aluno:</b> {{ instrutor_menor_carga.nome }}, com {{ instrutor_menor_carga.total_alunos }} aluno(s), é quem tem mais espaço.</div>{% endif %}
+                {% if instrutor_menor_carga %}<div class="pv-reco"><b>Para onde direcionar o próximo aluno:</b> {{ instrutor_menor_carga.nome_completo|default:instrutor_menor_carga.nome }}, com {{ instrutor_menor_carga.total_alunos }} aluno(s), é quem tem mais espaço.</div>{% endif %}
             </section>
         </div>
         <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
@@ -185,8 +185,12 @@
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label for="nome" class="erp-muted">Nome Completo</label>
+                    <label for="nome" class="erp-muted">Nome</label>
                     <input type="text" id="nome" name="nome" required class="erp-input">
+                </div>
+                <div>
+                    <label for="sobrenome" class="erp-muted">Sobrenome</label>
+                    <input type="text" id="sobrenome" name="sobrenome" class="erp-input">
                 </div>
                 <div>
                     <label for="cpf" class="erp-muted">CPF</label>
@@ -205,7 +209,7 @@
                     <select id="instrutor" name="Cod_instrutor" required class="erp-select">
                         <option value="">Selecione um instrutor</option>
                         {% for instrutor in instrutores %}
-                        <option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>
+                        <option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -257,6 +261,7 @@
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div><label class="erp-muted" for="inst-nome">Nome</label><input id="inst-nome" name="nome" required class="erp-input"></div>
+                <div><label class="erp-muted" for="inst-sobrenome">Sobrenome</label><input id="inst-sobrenome" name="sobrenome" class="erp-input"></div>
                 <div><label class="erp-muted" for="inst-confef">Número Confef</label><input id="inst-confef" name="num_confef" class="erp-input"></div>
                 <div><label class="erp-muted" for="inst-telefone">Telefone</label><input id="inst-telefone" name="telefone" class="erp-input"></div>
                 <div><label class="erp-muted" for="inst-email">E-mail</label><input id="inst-email" name="email" type="email" class="erp-input"></div>
@@ -361,7 +366,7 @@
                     <select id="aula-instrutor" name="cod_instrutor" required class="erp-select">
                         <option value="">Selecione um instrutor</option>
                         {% for instrutor in instrutores %}
-                        <option value="{{ instrutor.cod_instrutor }}" {% if instrutor_menor_carga and instrutor.cod_instrutor == instrutor_menor_carga.cod_instrutor %}selected{% endif %}>{{ instrutor.nome }} · {{ instrutor.total_alunos }} aluno(s)</option>
+                        <option value="{{ instrutor.cod_instrutor }}" {% if instrutor_menor_carga and instrutor.cod_instrutor == instrutor_menor_carga.cod_instrutor %}selected{% endif %}>{{ instrutor.nome_completo|default:instrutor.nome }} · {{ instrutor.total_alunos }} aluno(s)</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -401,7 +406,7 @@
                 <thead><tr><th>Instrutor</th><th>Alunos</th><th>Avaliações</th></tr></thead>
                 <tbody>
                 {% for instrutor in instrutores %}
-                    <tr><td>{{ instrutor.nome }}</td><td>{{ instrutor.total_alunos }}</td><td>{{ instrutor.total_avaliacoes }}</td></tr>
+                    <tr><td>{{ instrutor.nome_completo|default:instrutor.nome }}</td><td>{{ instrutor.total_alunos }}</td><td>{{ instrutor.total_avaliacoes }}</td></tr>
                 {% empty %}<tr><td colspan="3" class="erp-muted">Nenhum instrutor cadastrado.</td></tr>{% endfor %}
                 </tbody>
             </table>
@@ -468,7 +473,7 @@
                 <thead><tr><th>Instrutor</th><th>Alunos</th><th>Avaliações</th><th></th></tr></thead>
                 <tbody>
                 {% for instrutor in instrutores_carga %}
-                    <tr><td>{{ instrutor.nome }}</td><td>{{ instrutor.total_alunos }}</td><td>{{ instrutor.total_avaliacoes }}</td>
+                    <tr><td>{{ instrutor.nome_completo|default:instrutor.nome }}</td><td>{{ instrutor.total_alunos }}</td><td>{{ instrutor.total_avaliacoes }}</td>
                     <td>{% if instrutor_menor_carga and instrutor.cod_instrutor == instrutor_menor_carga.cod_instrutor %}<span class="pv-pill ok">Menor carga</span>{% endif %}</td></tr>
                 {% empty %}<tr><td colspan="4" class="erp-muted">Nenhum instrutor cadastrado.</td></tr>{% endfor %}
                 </tbody>
@@ -517,7 +522,7 @@
                 <div><label class="erp-muted" for="ed-aluno-instrutor">Instrutor</label>
                     <select id="ed-aluno-instrutor" name="Cod_instrutor" class="erp-select">
                         <option value="">Sem instrutor</option>
-                        {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome }}</option>{% endfor %}
+                        {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>{% endfor %}
                     </select></div>
                 <div><label class="erp-muted" for="ed-aluno-plano">Plano</label>
                     <select id="ed-aluno-plano" name="plano" class="erp-select">
@@ -580,6 +585,7 @@
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div><label class="erp-muted" for="ed-inst-nome">Nome</label><input id="ed-inst-nome" name="nome" required class="erp-input"></div>
+                <div><label class="erp-muted" for="ed-inst-sobrenome">Sobrenome</label><input id="ed-inst-sobrenome" name="sobrenome" class="erp-input"></div>
                 <div><label class="erp-muted" for="ed-inst-confef">Número Confef</label><input id="ed-inst-confef" name="num_confef" class="erp-input"></div>
                 <div><label class="erp-muted" for="ed-inst-telefone">Telefone</label><input id="ed-inst-telefone" name="telefone" class="erp-input"></div>
                 <div><label class="erp-muted" for="ed-inst-email">E-mail</label><input id="ed-inst-email" name="email" type="email" class="erp-input"></div>
@@ -658,7 +664,11 @@
       return /^(none|null|undefined)$/i.test(s) ? '' : s;
     }
     function nomeCompletoDe(nome, sobrenome) {
-      return [limpaNone(nome), limpaNone(sobrenome)].filter(Boolean).join(' ');
+      const n = limpaNone(nome), s = limpaNone(sobrenome);
+      if (!s) return n;
+      if (!n) return s;
+      if (n.toLowerCase() === s.toLowerCase() || n.toLowerCase().endsWith(' ' + s.toLowerCase())) return n;
+      return n + ' ' + s;
     }
     function esc(v) {
       return String(v ?? '').replace(/[&<>"']/g, c => ({
@@ -688,6 +698,7 @@
         {
             cod_instrutor: "{{ instrutor.cod_instrutor|escapejs }}",
             nome: "{{ instrutor.nome|escapejs }}",
+            sobrenome: "{{ instrutor.sobrenome|default:''|escapejs }}",
             num_confef: "{{ instrutor.num_confef|default:''|escapejs }}",
             telefone: "{{ instrutor.telefone|default:''|escapejs }}",
             email: "{{ instrutor.email|default:''|escapejs }}",
@@ -746,7 +757,7 @@
         const detalhe = [instrutor.email, instrutor.funcao, instrutor.total_alunos + ' aluno(s)'].filter(Boolean).join(' · ');
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
             + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
-            + `<div class="grow"><b>${esc(instrutor.nome)}</b><small>${esc(detalhe)}</small></div>`
+            + `<div class="grow"><b>${esc(nomeCompletoDe(instrutor.nome, instrutor.sobrenome))}</b><small>${esc(detalhe)}</small></div>`
             + `<span class="erp-chip ${instrutor.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(instrutor.status)}</span></div>`
             + `<div class="pv-actions">${acoesInstrutor(instrutor)}</div></div>`;
     }
@@ -808,7 +819,7 @@
             const instrutor = allInstructors.find(i => String(i.cod_instrutor) === btnInst.dataset.cod);
             if (!instrutor) return;
             if (btnInst.dataset.acaoInstrutor === 'ver') {
-                preencher('verInstrutorNome', instrutor.nome);
+                preencher('verInstrutorNome', nomeCompletoDe(instrutor.nome, instrutor.sobrenome));
                 preencher('verInstrutorEmail', instrutor.email);
                 preencher('verInstrutorTelefone', instrutor.telefone);
                 preencher('verInstrutorConfef', instrutor.num_confef);
@@ -819,6 +830,7 @@
             } else if (btnInst.dataset.acaoInstrutor === 'editar') {
                 document.getElementById('formEditarInstrutor').action = urlComCodigo(URLS_ADMIN.editarInstrutor, instrutor.cod_instrutor);
                 valorCampo('ed-inst-nome', instrutor.nome);
+                valorCampo('ed-inst-sobrenome', limpaNone(instrutor.sobrenome));
                 valorCampo('ed-inst-confef', instrutor.num_confef);
                 valorCampo('ed-inst-telefone', instrutor.telefone);
                 valorCampo('ed-inst-email', instrutor.email);
@@ -826,10 +838,10 @@
                 valorCampo('ed-inst-status', instrutor.status === 'Ativo' || instrutor.status === 'Inativo' ? instrutor.status : '');
                 openModal('modalEditarInstrutor');
             } else if (btnInst.dataset.acaoInstrutor === 'convite') {
-                abrirConvite('instrutor', instrutor.cod_instrutor, instrutor.nome, instrutor.email, '');
+                abrirConvite('instrutor', instrutor.cod_instrutor, nomeCompletoDe(instrutor.nome, instrutor.sobrenome), instrutor.email, '');
             } else if (btnInst.dataset.acaoInstrutor === 'excluir') {
                 document.getElementById('formExcluirInstrutor').action = urlComCodigo(URLS_ADMIN.excluirInstrutor, instrutor.cod_instrutor);
-                preencher('excluirInstrutorNome', instrutor.nome);
+                preencher('excluirInstrutorNome', nomeCompletoDe(instrutor.nome, instrutor.sobrenome));
                 openModal('modalExcluirInstrutor');
             }
         }
@@ -878,7 +890,7 @@
     const selectedInstrutor = filterInstrutorAside.value;
 
     filteredStudents = allStudents.filter(aluno => {
-        const matchesSearch = aluno.nome.toLowerCase().includes(searchTerm)
+        const matchesSearch = nomeCompletoDe(aluno.nome, aluno.sobrenome).toLowerCase().includes(searchTerm)
             || aluno.cpf.toLowerCase().includes(searchTerm)
             || aluno.email.toLowerCase().includes(searchTerm)
             || aluno.telefone.toLowerCase().includes(searchTerm);
@@ -948,7 +960,7 @@ clearStudentFilters.addEventListener('click', () => {
     function applyInstructorFilter() {
         const searchTerm = searchInputInstructors.value.trim().toLowerCase();
         filteredInstructors = allInstructors.filter(instrutor =>
-            instrutor.nome.toLowerCase().includes(searchTerm) ||
+            nomeCompletoDe(instrutor.nome, instrutor.sobrenome).toLowerCase().includes(searchTerm) ||
             instrutor.num_confef.toLowerCase().includes(searchTerm) ||
             instrutor.telefone.toLowerCase().includes(searchTerm) ||
             instrutor.funcao.toLowerCase().includes(searchTerm)

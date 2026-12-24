@@ -26,6 +26,17 @@ from ..pagamentos.servicos import (
 
 logger = logging.getLogger(__name__)
 
+MENSAGEM_SOBRENOME_0010 = (
+    'O sobrenome do instrutor aguarda a migration 0010 ser '
+    'aplicada (passo separado com backup). Nada foi gravado; '
+    'cadastre sem sobrenome ou aplique a migration antes.')
+
+
+def _exigir_coluna_sobrenome(sobrenome):
+    if sobrenome and not \
+            leituras_orm.coluna_sobrenome_instrutor_existe():
+        raise ErroDominio(MENSAGEM_SOBRENOME_0010)
+
 
 def _exigir_limite_alunos(contexto):
     """Limite do plano SaaS (B04): novo ativo so dentro do limite."""
@@ -209,7 +220,11 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
     if not nome:
         raise ErroDominio('Informe o nome do instrutor.')
     # Nunca apagar dado: campo vazio/ausente preserva o valor atual.
+    sobrenome = (dados_post.get("sobrenome") or '').strip()
+    _exigir_coluna_sobrenome(sobrenome)
     dados = {"nome": nome}
+    if sobrenome:
+        dados["sobrenome"] = sobrenome
     for campo in ("num_confef", "telefone", "email", "funcao"):
         valor = (dados_post.get(campo) or '').strip()
         if valor:
@@ -419,12 +434,16 @@ def dados_dashboard():
             [i.get('cod_instrutor') for i in instrutores])
         for instrutor in instrutores:
             _completar(instrutor, linhas_instrutor.get(instrutor.get('cod_instrutor')),
-                       ('email', 'status', 'foto', 'foto_url'))
+                       ('email', 'status', 'foto', 'foto_url', 'sobrenome'))
+            instrutor['sobrenome'] = limpar_none(instrutor.get('sobrenome'))
+            instrutor['nome'] = limpar_none(instrutor.get('nome'))
+            instrutor['nome_completo'] = nome_completo(
+                instrutor['nome'], instrutor['sobrenome'])
             instrutor['email'] = limpar_none(instrutor.get('email'))
             instrutor['foto_url'] = _foto_url(instrutor)
             instrutor['status'] = status_bool(instrutor.get('status'))
         mapa_instrutores = {
-            instrutor['cod_instrutor']: instrutor['nome']
+            instrutor['cod_instrutor']: instrutor['nome_completo']
             for instrutor in instrutores
             if instrutor.get('cod_instrutor') is not None
         }
@@ -442,7 +461,7 @@ def dados_dashboard():
         'aluno', 'cod_aluno', [a.get('cod_aluno') for a in dados_api])
     for aluno in dados_api:
         _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
-                   ('Cod_plano', 'foto', 'foto_url', 'documento', 'status'))
+                   ('Cod_plano', 'foto', 'foto_url', 'documento', 'status', 'sobrenome'))
         aluno['foto_url'] = _foto_url(aluno)
         status = status_texto(aluno.get('status'))
         aluno['status'] = status
@@ -455,6 +474,8 @@ def dados_dashboard():
 
         aluno['nome'] = limpar_none(aluno.get('nome'))
         aluno['sobrenome'] = limpar_none(aluno.get('sobrenome'))
+        aluno['nome_completo'] = nome_completo(
+            aluno['nome'], aluno['sobrenome'])
         aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
         cod_instrutor = aluno.get('Cod_instrutor')
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
@@ -557,8 +578,10 @@ def dados_dashboard():
 def cadastrar_instrutor(contexto, dados_post):
     contexto.exigir_escrita()
     nome = (dados_post.get('nome') or '').strip()
+    sobrenome = (dados_post.get('sobrenome') or '').strip()
     if not nome:
         raise ErroDominio('Informe o nome do instrutor.')
+    _exigir_coluna_sobrenome(sobrenome)
     def fallback_supabase(dados):
         resp_novo = base.supabase.table("instrutor").insert(dados).execute()
         return ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
@@ -566,6 +589,7 @@ def cadastrar_instrutor(contexto, dados_post):
     try:
         novo_cod = escritas_orm.criar_instrutor({
             "nome": nome,
+            "sobrenome": sobrenome,
             "num_confef": dados_post.get('num_confef'),
             "telefone": dados_post.get('telefone'),
             "funcao": dados_post.get('funcao'),

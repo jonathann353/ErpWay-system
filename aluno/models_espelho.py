@@ -37,6 +37,9 @@ class TenantMixin(models.Model):
 class InstrutorEspelho(TenantMixin):
     cod_instrutor = models.AutoField(primary_key=True)
     nome = models.CharField(max_length=100)
+    # Coluna nasce na migration 0010; antes dela o codigo nao
+    # seleciona nem grava este campo (degradacao honesta).
+    sobrenome = models.TextField(blank=True, null=True)
     num_confef = models.CharField(max_length=100)
     telefone = models.CharField(max_length=100)
     funcao = models.CharField(max_length=100)

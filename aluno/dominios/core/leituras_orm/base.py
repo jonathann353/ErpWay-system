@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 ALIAS_ERP = "erp"
 _coluna_tenant_cache = {}
+_coluna_sobrenome_cache = {}
 
 _MODELOS_COMPARTILHADOS = {
     "aluno": (AlunoEspelho, "cod_aluno"),
@@ -74,6 +75,13 @@ def _normalizar_linha(linha, contexto=None):
         normalizada[chave] = valor
     # Banco pre-0006 nao tem a coluna: legado e None, nao inventado.
     normalizada.setdefault("academia_id", None)
+    if "nome" in normalizada:
+        # Nome de exibicao unico, sem duplicar sobrenome que ja
+        # esta no nome; nome/sobrenome crus seguem para edicao.
+        from ..base import nome_completo
+        normalizada.setdefault("sobrenome", None)
+        normalizada["nome_completo"] = nome_completo(
+            normalizada.get("nome"), normalizada.get("sobrenome"))
     return normalizada
 
 
@@ -105,6 +113,32 @@ def coluna_tenant_existe():
     return _coluna_tenant_cache["existe"]
 
 
+def coluna_sobrenome_instrutor_existe():
+    """True se a migration 0010 ja criou instrutor.sobrenome.
+
+    Antes dela, leitura nao seleciona a coluna e escrita de
+    sobrenome e recusada com aviso, nunca perdida em silencio.
+    Cache por processo; reiniciar apos aplicar a migration.
+    Sem ORM configurado nao da para conferir: assume que existe
+    (mesmo contrato de coluna_tenant_existe).
+    """
+    if not orm_configurado():
+        return True
+    if "existe" not in _coluna_sobrenome_cache:
+        try:
+            conexao = connections[ALIAS_ERP]
+            with conexao.cursor() as cursor:
+                colunas = {
+                    campo.name for campo in
+                    conexao.introspection.get_table_description(
+                        cursor, "instrutor")}
+            _coluna_sobrenome_cache["existe"] = \
+                "sobrenome" in colunas
+        except Exception:
+            _coluna_sobrenome_cache["existe"] = False
+    return _coluna_sobrenome_cache["existe"]
+
+
 # Colunas que so nascem na migration 0006. Antes dela, selecionar
 # qualquer uma derruba a leitura ORM (ProgrammingError) e a tela
 # cai para o fallback; a leitura tem que pedir so o que existe.
@@ -124,6 +158,9 @@ def _valores(query, modelo, campos=None):
         campos = [campo.name for campo in modelo._meta.fields]
     if not coluna_tenant_existe():
         campos = [c for c in campos if c not in _CAMPOS_PRE_0006]
+    if modelo is InstrutorEspelho and \
+            not coluna_sobrenome_instrutor_existe():
+        campos = [c for c in campos if c != "sobrenome"]
     return query.values(*campos)
 
 

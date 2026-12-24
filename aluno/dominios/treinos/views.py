@@ -149,3 +149,27 @@ def adicionar_exercicios_ao_treino(request):
     corpo = dict(resultado.dados)
     corpo["message"] = resultado.mensagem
     return JsonResponse(corpo)
+
+
+def editar_exercicio(request, cod_exercicio):
+    if not so_instrutor(request):
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return JsonResponse({"message": "Método não permitido."},
+                            status=405)
+    try:
+        dados = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse(
+            {"message": "Dados inválidos no corpo da requisição."},
+            status=400)
+    try:
+        resultado = servicos.editar_exercicio(
+            base.contexto_operacao(request), cod_exercicio, dados,
+            lambda cod_treino: base.treino_do_instrutor(
+                request, cod_treino))
+    except ErroDominio as erro:
+        return _erro_json(erro)
+    corpo = dict(resultado.dados)
+    corpo["message"] = resultado.mensagem
+    return JsonResponse(corpo)

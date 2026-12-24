@@ -12,7 +12,8 @@ from django.utils.text import slugify
 from ...pagamentos import pix as pix_mod
 from .. import tenant
 from ..leituras_orm import (
-    ALIAS_ERP, _filtrar_tenant, coluna_tenant_existe, orm_configurado)
+    ALIAS_ERP, _filtrar_tenant, coluna_sobrenome_instrutor_existe,
+    coluna_tenant_existe, orm_configurado)
 from ....models_espelho import (
     AlunoEspelho,
     AulaExperimentalEspelho,
@@ -128,4 +129,4 @@ def _inteiro(valor):
     except (TypeError, ValueError):
         return None
 
-__all__ = ['logging', 'Decimal', 'get_user_model', 'IntegrityError', 'connections', 'timezone', 'slugify', 'pix_mod', 'tenant', 'ALIAS_ERP', '_filtrar_tenant', 'coluna_tenant_existe', 'orm_configurado', 'AlunoEspelho', 'AulaExperimentalEspelho', 'AvaliacaoFisicaEspelho', 'ExercicioEspelho', 'InstrutorEspelho', 'NotificacaoEspelho', 'PagamentoEspelho', 'PlanoEspelho', 'TreinoEspelho', 'logger', 'STATUS_APROVADO']
+__all__ = ['logging', 'Decimal', 'get_user_model', 'IntegrityError', 'connections', 'timezone', 'slugify', 'pix_mod', 'tenant', 'ALIAS_ERP', '_filtrar_tenant', 'coluna_tenant_existe', 'orm_configurado', 'AlunoEspelho', 'AulaExperimentalEspelho', 'AvaliacaoFisicaEspelho', 'ExercicioEspelho', 'InstrutorEspelho', 'NotificacaoEspelho', 'PagamentoEspelho', 'PlanoEspelho', 'TreinoEspelho', 'logger', 'STATUS_APROVADO', 'coluna_sobrenome_instrutor_existe']

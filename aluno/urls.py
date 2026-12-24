@@ -76,6 +76,7 @@ urlpatterns = [
     path('adicionar-treino/', treinos_views.adicionar_treino, name='adicionar_treino'),
     path("api/treinos/aluno/<int:cod_aluno>/", treinos_views.listar_treinos_do_aluno, name="listar_treinos_do_aluno"),
     path("adicionar-exercicios/", treinos_views.adicionar_exercicios_ao_treino, name="adicionar_exercicios_ao_treino"),
+    path("editar-exercicio/<int:cod_exercicio>/", treinos_views.editar_exercicio, name="editar_exercicio"),
     path('avaliacao/do/instrutor/<int:cod_instrutor>/', treinos_views.salvar_avaliacao, name='salvar_avaliacao'),
     path('avaliacoes/<int:cod_aluno>/', treinos_views.listar_avaliacoes, name='listar_avaliacoes'),
     path('atualizar/exercicio/<int:cod_aluno>/<int:cod_exercicio>/', treinos_views.atualizar_status, name='atualizar_status'),

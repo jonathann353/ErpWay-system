@@ -114,7 +114,7 @@ python manage.py test aluno --settings=erpway.test_settings
 python manage.py check --settings=erpway.test_settings
 ```
 
-São 294 testes automatizados.
+São 300 testes automatizados.
 
 ## Estrutura
 

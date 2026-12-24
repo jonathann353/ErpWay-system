@@ -53,7 +53,8 @@ def criar_exercicios(exercicios, fallback):
             "serie": _inteiro(ex.get("serie")),
             "repeticao": _inteiro(ex.get("repeticao")),
             "intervalo": _texto(ex.get("intervalo")),
-            "carga": float(ex.get("carga") or 0),
+            "carga": (None if ex.get("carga") in (None, "")
+                      else float(ex.get("carga"))),
         }))
     if not preparados:
         return 0
@@ -159,3 +160,28 @@ def sincronizar_conclusao_treino(cod_treino, cod_aluno, conclusao,
     return _escrever(
         "treino (sincronizar conclusao)", escrita, fallback,
         idempotente=True)
+
+
+def atualizar_exercicio(cod_exercicio, dados, fallback):
+    """Edita exercicio (idempotente); tenant no filtro ORM.
+
+    Nao mexe em ``concluido``: conclusao do aluno e definitiva
+    e nao e campo de edicao do instrutor.
+    """
+    preparado = {
+        "exercicio": _texto(dados.get("exercicio")),
+        "serie": _inteiro(dados.get("serie")),
+        "repeticao": _inteiro(dados.get("repeticao")),
+        "intervalo": _texto(dados.get("intervalo")),
+        "carga": (None if dados.get("carga") in (None, "")
+                  else float(dados.get("carga"))),
+    }
+
+    def escrita():
+        return _filtrar_tenant(
+            ExercicioEspelho.objects.using(ALIAS_ERP)).filter(
+            cod_exercicio=cod_exercicio).update(**preparado)
+
+    return _escrever(
+        "exercicio (edicao)", escrita,
+        lambda: fallback(preparado), idempotente=True)

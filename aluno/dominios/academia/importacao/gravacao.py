@@ -3,6 +3,7 @@
 from .base import *  # noqa: F401,F403
 from .base import ErroImportacao, alias, tabelas_disponiveis, _chave, _texto, _digitos
 from .validacao import validar, _email_placeholder, _pendencias_do_item
+from ...core import leituras_orm
 from .conferencia import conferencia_pos_importacao
 
 def importar(academia, linhas, arquivo_hash, nome_arquivo, ator,
@@ -18,6 +19,12 @@ def importar(academia, linhas, arquivo_hash, nome_arquivo, ator,
         raise ErroImportacao(
             "Importacao aguardando a migration 0008 ser aplicada "
             "no passo de migrations.")
+    if any(i.get("tipo") == "instrutor" and
+           (i.get("sobrenome") or "").strip() for i in linhas) \
+            and not leituras_orm.coluna_sobrenome_instrutor_existe():
+        raise ErroImportacao(
+            "Sobrenome de instrutor na planilha aguarda a "
+            "migration 0010 ser aplicada. Nada foi gravado.")
     previa = validar(academia, linhas)
     if previa["erros"]:
         raise ErroImportacao(
@@ -122,8 +129,16 @@ def _criar_registro(academia, item, lote, criados, existentes_cod,
         "lote_importacao_id": lote.pk,
     }
     if tipo == "instrutor":
+        nome_i = item["nome"]
+        sobrenome_i = item.get("sobrenome") or ""
+        if not sobrenome_i and " " in nome_i and \
+                leituras_orm.coluna_sobrenome_instrutor_existe():
+            nome_i, sobrenome_i = nome_i.split(" ", 1)
+        campos_i = {}
+        if leituras_orm.coluna_sobrenome_instrutor_existe():
+            campos_i["sobrenome"] = sobrenome_i or None
         registro = InstrutorEspelho.objects.using(uso).create(
-            nome=item["nome"][:100],
+            nome=nome_i[:100], **campos_i,
             num_confef=(item.get("num_confef") or "")[:100],
             telefone=(item.get("telefone") or "")[:100],
             funcao=(item.get("funcao") or "")[:100],

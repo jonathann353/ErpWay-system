@@ -200,7 +200,18 @@ def limpar_none(valor):
 
 
 def nome_completo(nome, sobrenome=None):
-    return ' '.join(x for x in (limpar_none(nome), limpar_none(sobrenome)) if x)
+    nome = limpar_none(nome)
+    sobrenome = limpar_none(sobrenome)
+    if not sobrenome:
+        return nome
+    if not nome:
+        return sobrenome
+    # Cadastro antigo guardava o nome inteiro em ``nome`` e o
+    # sobrenome tambem: nao duplicar ("Maria Silva Silva").
+    if nome.casefold() == sobrenome.casefold() or \
+            nome.casefold().endswith(' ' + sobrenome.casefold()):
+        return nome
+    return f'{nome} {sobrenome}'
 
 
 def status_bool(valor):

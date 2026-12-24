@@ -39,6 +39,7 @@ from ...models_espelho import (
     PlanoEspelho,
     TreinoEspelho,
 )
+from . import leituras_orm
 from ...models_plataforma import (
     AuditoriaPlataforma,
     ConferenciaCadastro,
@@ -168,8 +169,12 @@ def _registro_titular(papel, codigo, academia_id):
     """Registro do titular somente dentro da academia dele."""
     modelo, pk = ((AlunoEspelho, "cod_aluno") if papel == "aluno"
                   else (InstrutorEspelho, "cod_instrutor"))
-    registro = modelo.objects.using(alias()).filter(
-        **{pk: codigo}).first()
+    consulta = modelo.objects.using(alias()).filter(
+        **{pk: codigo})
+    if papel == "instrutor" and not \
+            leituras_orm.coluna_sobrenome_instrutor_existe():
+        consulta = consulta.defer("sobrenome")
+    registro = consulta.first()
     if registro is None:
         return None
     if academia_id is not None and \
@@ -231,9 +236,12 @@ def exportar_titular(papel, codigo, academia_id):
             ("id", "data_avaliacao", "peso", "altura", "imc",
              "meta", "observacoes"))
     else:
-        dados["cadastro"] = _linha(registro, (
-            "cod_instrutor", "nome", "num_confef", "telefone",
-            "funcao", "data_admissao", "status", "email"))
+        campos_i = ["cod_instrutor", "nome"]
+        if leituras_orm.coluna_sobrenome_instrutor_existe():
+            campos_i.append("sobrenome")
+        campos_i += ["num_confef", "telefone", "funcao",
+                     "data_admissao", "status", "email"]
+        dados["cadastro"] = _linha(registro, tuple(campos_i))
         dados["alunos_vinculados"] = [
             _linha(a, ("cod_aluno", "nome", "sobrenome",
                        "status"))
@@ -268,6 +276,14 @@ def exportar_titular(papel, codigo, academia_id):
     return dados
 
 
+def _instrutores_academia(uso, academia_id):
+    consulta = InstrutorEspelho.objects.using(uso).filter(
+        academia_id=academia_id).order_by("cod_instrutor")
+    if not leituras_orm.coluna_sobrenome_instrutor_existe():
+        consulta = consulta.defer("sobrenome")
+    return consulta
+
+
 def exportar_academia(academia):
     """Dados da academia do admin, somente dela."""
     uso = alias()
@@ -280,11 +296,14 @@ def exportar_academia(academia):
             "plano_saas": academia.plano_saas,
         },
         "instrutores": [
-            _linha(i, ("cod_instrutor", "nome", "num_confef",
-                       "telefone", "funcao", "status", "email"))
-            for i in InstrutorEspelho.objects.using(uso).filter(
-                academia_id=academia.pk).order_by(
-                    "cod_instrutor")],
+            _linha(i, tuple(
+                ["cod_instrutor", "nome"] +
+                (["sobrenome"] if
+                 leituras_orm.coluna_sobrenome_instrutor_existe()
+                 else []) +
+                ["num_confef", "telefone", "funcao", "status",
+                 "email"]))
+            for i in _instrutores_academia(uso, academia.pk)],
         "planos": _linhas(
             PlanoEspelho.objects.using(uso).filter(
                 academia_id=academia.pk).order_by("id"),
@@ -393,10 +412,14 @@ def _anonimizar(solicitacao):
             academia_id=academia_id).update(
                 objetivo="", observacoes="")
     else:
+        campos_anon = {}
+        if leituras_orm.coluna_sobrenome_instrutor_existe():
+            campos_anon["sobrenome"] = ""
         InstrutorEspelho.objects.using(uso).filter(
             cod_instrutor=codigo,
             academia_id=academia_id).update(
-                nome="Titular anonimizado", num_confef="",
+                nome="Titular anonimizado", **campos_anon,
+                num_confef="",
                 telefone="", email=email_anonimo, status=False,
                 id_auth=None)
     NotificacaoEspelho.objects.using(uso).filter(

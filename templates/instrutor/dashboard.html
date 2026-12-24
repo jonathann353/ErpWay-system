@@ -126,7 +126,7 @@
             <div class="pv-aluno-top">
               {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar">{{ aluno.nome|first|upper }}</span>{% endif %}
               <div class="grow">
-                <b>{{ aluno.nome }}</b>
+                <b>{{ aluno.nome_completo|default:aluno.nome }}</b>
                 <small>{{ aluno.email }}{% if aluno.ultimo_treino %} · último treino {{ aluno.ultimo_treino }}{% endif %}</small>
               </div>
               <span class="erp-chip {% if aluno.status == 'Ativo' %}ativo{% elif aluno.status == 'Inativo' %}inativo{% endif %}">{{ aluno.status }}</span>
@@ -179,10 +179,10 @@
         </div>
         <div class="grid gap-4" id="alunosContainer">
           {% for aluno in alunos %}
-          <div class="aluno-card erp-panel {% if forloop.counter > 3 %}hidden aluno-extra{% endif %}" data-cod-aluno="{{ aluno.cod_aluno }}" data-nome-aluno="{{ aluno.nome }}">
+          <div class="aluno-card erp-panel {% if forloop.counter > 3 %}hidden aluno-extra{% endif %}" data-cod-aluno="{{ aluno.cod_aluno }}" data-nome-aluno="{{ aluno.nome_completo|default:aluno.nome }}">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <h3 class="text-lg font-semibold">{{ aluno.nome }}</h3>
+                <h3 class="text-lg font-semibold">{{ aluno.nome_completo|default:aluno.nome }}</h3>
                 <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
               </div>
               <button id="btn-ver-treinos-{{ aluno.cod_aluno }}" class="erp-btn erp-btn-ghost erp-btn-sm hidden" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver todos</button>
@@ -227,7 +227,7 @@
             <div class="pv-aluno-top">
               {% if aluno.foto_url %}<img class="erp-avatar" src="{{ aluno.foto_url }}" alt="{{ aluno.nome }}">{% else %}<span class="erp-avatar">{{ aluno.nome|first|upper }}</span>{% endif %}
               <div class="grow">
-                <b>{{ aluno.nome }}</b>
+                <b>{{ aluno.nome_completo|default:aluno.nome }}</b>
                 <small>{{ aluno.email }}{% if aluno.ultimo_treino %} · último treino {{ aluno.ultimo_treino }}{% endif %}</small>
               </div>
               <span class="erp-chip {% if aluno.status == 'Ativo' %}ativo{% elif aluno.status == 'Inativo' %}inativo{% endif %}">{{ aluno.status }}</span>
@@ -376,6 +376,30 @@
   </div>
 </div>
 
+<!-- ===== Modal: editar exercício ===== -->
+<div id="modalEditarExercicio" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+  <div class="erp-modal-card w-full max-w-xl max-h-[90vh] overflow-y-auto relative">
+    <button onclick="fecharModalEditarExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <p class="erp-eyebrow">Treino</p>
+    <h2 class="text-2xl font-bold">Editar exercício</h2>
+    <form id="formEditarExercicio" class="grid gap-3">
+      {% csrf_token %}
+      <input type="hidden" id="edExCod">
+      <label class="text-sm font-semibold">Exercício<input id="edExNome" class="erp-input" required></label>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-sm font-semibold">Séries<input id="edExSerie" type="number" min="1" class="erp-input" required></label>
+        <label class="text-sm font-semibold">Repetições<input id="edExRepeticao" type="number" min="1" class="erp-input" required></label>
+        <label class="text-sm font-semibold">Intervalo<input id="edExIntervalo" class="erp-input"></label>
+        <label class="text-sm font-semibold">Carga (kg)<input id="edExCarga" type="number" step="0.5" min="0" placeholder="Carga (kg)" class="erp-input"></label>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="fecharModalEditarExercicio()" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="submit" class="erp-btn">Salvar exercício</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- ===== Modal: todos os alunos (treinos) ===== -->
 <div id="modalAlunos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
   <div class="erp-modal-card w-full max-w-4xl max-h-[90vh] overflow-y-auto relative">
@@ -387,7 +411,7 @@
       <div class="erp-panel">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <p class="font-semibold">{{ aluno.nome }}</p>
+            <p class="font-semibold">{{ aluno.nome_completo|default:aluno.nome }}</p>
             <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
           </div>
           <button class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver treinos</button>
@@ -410,7 +434,7 @@
       {% csrf_token %}
       <select name="cod_aluno" required class="erp-select">
         <option value="">Selecione um aluno</option>
-        {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+        {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
       </select>
       <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
       <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required class="erp-input">
@@ -458,7 +482,7 @@
       <div id="selecaoManualExercicio" class="grid gap-4">
         <select id="alunoExercicioSelect" class="erp-select" aria-label="Aluno">
           <option value="">Selecione um aluno</option>
-          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
         </select>
         <select id="treinosDropdown" class="erp-select" aria-label="Treino">
           <option value="">Selecione um treino</option>
@@ -477,7 +501,7 @@
           <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
           <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
           <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
-          <input name="carga[]" type="number" step="0.5" placeholder="Carga (kg)" class="erp-input">
+          <input name="carga[]" type="number" step="0.5" min="0" placeholder="Carga (kg)" class="erp-input" aria-label="Carga em kg">
         </div>
       </div>
       <button type="button" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
@@ -509,7 +533,7 @@
         <label class="text-sm font-semibold">Aluno</label>
         <select name="cod_aluno" id="codAluno" class="erp-select" required>
           <option value="">Selecione um aluno</option>
-          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome }}</option>{% endfor %}
+          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
         </select>
       </div>
       <div>
@@ -572,6 +596,8 @@
             {
               cod_aluno: "{{ aluno.cod_aluno }}",
               nome: "{{ aluno.nome|escapejs }}",
+              sobrenome: "{{ aluno.sobrenome|default:''|escapejs }}",
+              nome_completo: "{{ aluno.nome_completo|default:aluno.nome|escapejs }}",
                 email: "{{ aluno.email|escapejs }}",
                   telefone: "{{ aluno.telefone|default:''|escapejs }}",
                     cpf: "{{ aluno.cpf|default:''|escapejs }}",
@@ -591,7 +617,7 @@
 
             function verAlunoPorIndice(i) {
               const a = alunosPaginaAtual[i];
-              verAluno(a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
+              verAluno(a.nome_completo || a.nome, a.email, a.telefone, a.cpf, a.status, a.ultimo_treino, a.foto);
             }
 
             function editarAlunoPorIndice(i) {
@@ -633,7 +659,7 @@
                 ${aluno.foto ? `<img class="erp-avatar" src="${esc(aluno.foto)}" alt="${esc(aluno.nome)}">` : `<span class="erp-avatar">${esc((aluno.nome || '').trim().charAt(0).toUpperCase())}</span>`}
               </div>
               <div class="ml-4">
-                <div class="text-sm font-semibold">${esc(aluno.nome)}</div>
+                <div class="text-sm font-semibold">${esc(aluno.nome_completo || aluno.nome)}</div>
                 <div class="text-sm erp-muted">${esc(aluno.email)}</div>
               </div>
             </div>
@@ -666,7 +692,7 @@
               const termo = searchInput.value.trim().toLowerCase();
 
               alunosFiltrados = alunos.filter(aluno =>
-                aluno.nome.toLowerCase().includes(termo) ||
+                (aluno.nome_completo || aluno.nome).toLowerCase().includes(termo) ||
                 aluno.email.toLowerCase().includes(termo) ||
                 aluno.cpf.toLowerCase().includes(termo) ||
                 aluno.telefone.toLowerCase().includes(termo)
@@ -861,7 +887,9 @@
           <p><strong>Séries:</strong> ${esc(ex.serie)}</p>
           <p><strong>Repetições:</strong> ${esc(ex.repeticao)}</p>
           <p><strong>Intervalo:</strong> ${esc(ex.intervalo)}</p>
+          <p><strong>Carga:</strong> ${ex.carga === null || ex.carga === undefined || ex.carga === '' ? '—' : esc(ex.carga) + ' kg'}</p>
           <p><strong>Concluído:</strong> ${ex.concluido ? 'Sim' : 'Não'}</p>
+          <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirEditarExercicio(${esc(ex.cod_exercicio)})">Editar exercício</button>
         </div>
       `;
                   lista.appendChild(li);
@@ -884,6 +912,48 @@
             function fecharModalExercicios() {
               document.getElementById('modalExercicios').classList.add('hidden');
             }
+
+            let exercicioEmEdicao = null;
+            function abrirEditarExercicio(codExercicio) {
+              const todos = Object.values(exerciciosPorTreino).flat();
+              const ex = todos.find(e => String(e.cod_exercicio) === String(codExercicio));
+              if (!ex) return;
+              exercicioEmEdicao = ex;
+              document.getElementById('edExCod').value = ex.cod_exercicio;
+              document.getElementById('edExNome').value = ex.exercicio || '';
+              document.getElementById('edExSerie').value = ex.serie ?? '';
+              document.getElementById('edExRepeticao').value = ex.repeticao ?? '';
+              document.getElementById('edExIntervalo').value = ex.intervalo || '';
+              document.getElementById('edExCarga').value = ex.carga ?? '';
+              document.getElementById('modalEditarExercicio').classList.remove('hidden');
+            }
+            function fecharModalEditarExercicio() {
+              document.getElementById('modalEditarExercicio').classList.add('hidden');
+            }
+            document.getElementById('formEditarExercicio').addEventListener('submit', async function (e) {
+              e.preventDefault();
+              const cargaTexto = document.getElementById('edExCarga').value;
+              const payload = {
+                exercicio: document.getElementById('edExNome').value,
+                serie: parseInt(document.getElementById('edExSerie').value),
+                repeticao: parseInt(document.getElementById('edExRepeticao').value),
+                intervalo: document.getElementById('edExIntervalo').value,
+                carga: cargaTexto === '' ? null : parseFloat(cargaTexto)
+              };
+              const cod = document.getElementById('edExCod').value;
+              const resp = await fetch('/editar-exercicio/' + cod + '/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json',
+                          'X-CSRFToken': document.querySelector('#formEditarExercicio [name=csrfmiddlewaretoken]').value},
+                body: JSON.stringify(payload)
+              });
+              const result = await resp.json().catch(() => ({}));
+              if (!resp.ok) { alert('Erro: ' + (result.message || 'não foi possível editar')); return; }
+              if (exercicioEmEdicao) Object.assign(exercicioEmEdicao, payload);
+              fecharModalEditarExercicio();
+              alert('Exercício atualizado!');
+              location.reload();
+            });
 
             function fecharModalAlunos() {
               document.getElementById('modalAlunos').classList.add('hidden');
@@ -917,7 +987,7 @@
     <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
     <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
     <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
-    <input name="carga[]" type="number" step="0.5" placeholder="Carga (kg)" class="erp-input">
+    <input name="carga[]" type="number" step="0.5" min="0" placeholder="Carga (kg)" class="erp-input" aria-label="Carga em kg">
   `;
       container.appendChild(div);
     }
@@ -1079,7 +1149,7 @@
           serie: parseInt(series[i]),
           repeticao: parseInt(repeticoes[i]),
           intervalo: intervalos[i],
-          carga: parseFloat(cargas[i]) || 0
+          carga: cargas[i] === '' ? null : parseFloat(cargas[i])
         });
       }
 

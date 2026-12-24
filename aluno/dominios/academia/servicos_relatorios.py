@@ -44,7 +44,7 @@ def linhas_relatorio_csv(contexto):
             lambda: base._fallback_linhas('instrutor'))
     except Exception:
         instrutores = []
-    mapa = {i.get('cod_instrutor'): i.get('nome') for i in instrutores}
+    mapa = {i.get('cod_instrutor'): nome_completo(i.get('nome'), i.get('sobrenome')) for i in instrutores}
     carga = {}
     for aluno in alunos:
         cod = aluno.get('Cod_instrutor')
@@ -65,11 +65,11 @@ def linhas_relatorio_csv(contexto):
     writer.writerow([])
     writer.writerow(['Instrutor', 'Alunos vinculados'])
     for instrutor in instrutores:
-        writer.writerow([instrutor.get('nome'), carga.get(instrutor.get('cod_instrutor'), 0)])
+        writer.writerow([nome_completo(instrutor.get('nome'), instrutor.get('sobrenome')), carga.get(instrutor.get('cod_instrutor'), 0)])
     writer.writerow([])
     writer.writerow(['Aluno', 'Email', 'Telefone', 'Status', 'Instrutor'])
     for aluno in alunos:
-        writer.writerow([aluno.get('nome'), aluno.get('email'), aluno.get('telefone'),
+        writer.writerow([nome_completo(aluno.get('nome'), aluno.get('sobrenome')), aluno.get('email'), aluno.get('telefone'),
                          status_texto(aluno.get('status')),
                          mapa.get(aluno.get('Cod_instrutor'), 'Não atribuído')])
     writer.writerow([])
@@ -196,10 +196,11 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_
             exercicios = treino.get("exercicios") or []
             if exercicios:
                 story.append(tabela(
-                    ["Exercício", "Séries", "Repetições", "Intervalo"],
+                    ["Exercício", "Séries", "Repetições", "Intervalo", "Carga (kg)"],
                     [[txt(e.get("exercicio") or e.get("nome_exercicio")),
                       txt(e.get("serie")), txt(e.get("repeticao") or e.get("repeticoes")),
-                      txt(e.get("intervalo"))] for e in exercicios]))
+                      txt(e.get("intervalo")),
+                      txt(e.get("carga"))] for e in exercicios]))
             else:
                 story.append(Paragraph("Sem exercícios cadastrados.", corpo))
     else:
@@ -286,7 +287,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
         Paragraph("Relatório do Instrutor", titulo),
         *([Paragraph(esc(academia_nome), corpo)] if academia_nome else []),
         Paragraph("Dados do Instrutor", secao),
-        Paragraph(f"<b>Nome:</b> {esc(instrutor_data.get('nome'))}", corpo),
+        Paragraph(f"<b>Nome:</b> {esc(nome_completo(instrutor_data.get('nome'), instrutor_data.get('sobrenome')))}", corpo),
         Paragraph(f"<b>Email:</b> {esc(instrutor_data.get('email'))}", corpo),
         Paragraph(f"<b>Telefone:</b> {esc(instrutor_data.get('telefone'))}", corpo),
         Paragraph(f"<b>Num. Confef:</b> {esc(instrutor_data.get('num_confef'))}", corpo),
@@ -322,7 +323,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
         story.append(Paragraph("Nenhum aluno vinculado.", corpo))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=A4,
-                      title=f"Relatório do instrutor {txt(instrutor_data.get('nome'))}",
+                      title=f"Relatório do instrutor {txt(nome_completo(instrutor_data.get('nome'), instrutor_data.get('sobrenome')))}",
                       leftMargin=1.6 * cm, rightMargin=1.6 * cm,
                       topMargin=1.6 * cm, bottomMargin=1.6 * cm).build(story)
     return buf.getvalue()

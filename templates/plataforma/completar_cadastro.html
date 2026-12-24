@@ -20,8 +20,8 @@
     <form method="post" class="erp-form">
       {% csrf_token %}
       <label class="erp-field">Nome<input class="erp-input" name="nome" value="{{ registro.nome }}" required></label>
-      {% if papel == "aluno" %}
       <label class="erp-field">Sobrenome<input class="erp-input" name="sobrenome" value="{{ registro.sobrenome|default:'' }}"></label>
+      {% if papel == "aluno" %}
       <label class="erp-field">CPF<input class="erp-input" name="documento" value="{{ registro.documento|default:'' }}" inputmode="numeric" autocomplete="off"></label>
       <label class="erp-field">Data de nascimento<input class="erp-input" type="date" name="data_nascimento" value="{{ registro.data_nascimento|date:'Y-m-d' }}"></label>
       <label class="erp-field">Sexo<input class="erp-input" name="sexo" value="{{ registro.sexo|default:'' }}"></label>
