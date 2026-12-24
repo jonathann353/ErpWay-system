@@ -21,5 +21,8 @@ def dashboard_instrutor(request, cod_instrutor=None):
         return redirect('dashboard_instrutor', cod_instrutor=cod_instrutor)
     if not pode_ver_instrutor(request, cod_instrutor):
         return render(request, '403.html', status=403)
-    contexto = servicos_telas.dados_dashboard_instrutor(cod_instrutor)
+    contexto = servicos_telas.dados_dashboard_instrutor(
+        cod_instrutor,
+        nome_reserva=(request.session.get('nome_exibicao')
+                      or request.session.get('username') or ''))
     return render(request, 'instrutor/dashboard.html', contexto)

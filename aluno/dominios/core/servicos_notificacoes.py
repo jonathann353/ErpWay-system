@@ -269,15 +269,23 @@ def gravar(contexto, supabase, destinatarios, tipo, titulo,
         })
     if not linhas:
         return 0
-    try:
-        return escritas_orm.gravar_notificacoes(
-            linhas,
-            lambda linhas_supabase: (
-                supabase.table('notificacoes').insert(linhas_supabase)
-                .execute(), len(linhas_supabase))[1])
-    except Exception:
-        logger.exception('Falha ao gravar notificacao %s (tabela existe?)', tipo)
-        return 0
+    # Uma linha por destinatario: falha em um destinatario nao
+    # pode derrubar os outros no mesmo lote. Era a assimetria
+    # vista na inativacao (e-mail saiu, instrutor nao foi avisado).
+    gravadas = 0
+    for linha in linhas:
+        try:
+            gravadas += escritas_orm.gravar_notificacoes(
+                [linha],
+                lambda linhas_supabase: (
+                    supabase.table('notificacoes').insert(linhas_supabase)
+                    .execute(), len(linhas_supabase))[1]) or 0
+        except Exception:
+            logger.exception(
+                'Falha ao gravar notificacao %s para %s/%s',
+                tipo, linha.get('destinatario_papel'),
+                linha.get('destinatario_codigo'))
+    return gravadas
 
 
 def gravar_direto(academia, ator, destinatarios, tipo, titulo,

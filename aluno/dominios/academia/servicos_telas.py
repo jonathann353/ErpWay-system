@@ -383,7 +383,7 @@ def dados_perfil(cod_aluno):
     return erros, contexto
 
 
-def dados_dashboard_instrutor(cod_instrutor):
+def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
     dia = _hoje_sp().strftime('%d/%m/%Y')
     hoje = _hoje_sp()
 
@@ -445,7 +445,7 @@ def dados_dashboard_instrutor(cod_instrutor):
         _log_erro_consulta(f'Erro ao buscar alunos do instrutor {cod_instrutor}', e)
         return {
             'cod_instrutor': cod_instrutor,
-            'instrutor_nome': 'Nome não disponível',
+            'instrutor_nome': limpar_none(nome_reserva) or 'Nome não disponível',
             'alunos': [], 'dia': dia, 'year': datetime.now().year,
             'treino_count': 0, 'avaliacao_count': 0,
             'ultimos_treinos': [], 'ultimas_avaliacoes': [],
@@ -460,7 +460,8 @@ def dados_dashboard_instrutor(cod_instrutor):
             'error': 'Erro ao carregar seus alunos agora.',
         }
 
-    # Completar status/foto/documento e ultimo treino em paralelo.
+    # Completar status/foto/contato e validade do treino atual.
+    # Documento nao entra na tela do instrutor (minimizacao LGPD).
     ids_alunos = [a.get('cod_aluno') for a in alunos if a.get('cod_aluno') is not None]
     def _ultimos_por_aluno():
         if not ids_alunos:
@@ -475,13 +476,22 @@ def dados_dashboard_instrutor(cod_instrutor):
         for linha in linhas:
             cod = linha.get('cod_aluno')
             if cod not in mapa:
-                quando = str(linha.get('data_inicio') or '')[:10]
-                try:
-                    quando = datetime.strptime(quando, '%Y-%m-%d').strftime('%d/%m/%Y')
-                except ValueError:
-                    pass
-                tipo = limpar_none(linha.get('tipo_treino'))
-                mapa[cod] = f"{tipo} · {quando}".strip(' ·')
+                # Regra unica: nao e 'ultimo treino' solto; e o
+                # treino atual (mais recente) com validade e
+                # proxima acao, coerente com KPI/notificacao.
+                tipo = limpar_none(linha.get('tipo_treino')) or 'Treino'
+                estado = status_validade(linha.get('data_final'), hoje)
+                validade = estado.get('validade')
+                data_br = validade.strftime('%d/%m/%Y') if validade else ''
+                if estado['estado'] == 'vencido':
+                    rotulo = f"{tipo} vencido em {data_br} · renovar"
+                elif estado['estado'] == 'vencendo':
+                    rotulo = f"{tipo} vence em {data_br} · renovar"
+                elif estado['estado'] == 'vigente':
+                    rotulo = f"{tipo} vigente até {data_br}"
+                else:
+                    rotulo = f"{tipo} sem validade definida · definir"
+                mapa[cod] = rotulo
         return mapa
     _extras = base._paralelo(
         linhas=lambda: base._linhas_supabase('aluno', 'cod_aluno', ids_alunos),
@@ -491,11 +501,13 @@ def dados_dashboard_instrutor(cod_instrutor):
     ultimo_treino_por_aluno = _extras['ultimos'] if not isinstance(_extras['ultimos'], Exception) else {}
     for aluno in alunos:
         _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
-                   ('status', 'foto', 'foto_url', 'documento', 'email', 'telefone'))
+                   ('status', 'foto', 'foto_url', 'email', 'telefone'))
         aluno['status'] = status_texto(aluno.get('status'))
-        aluno['cpf'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
+        aluno.pop('documento', None)
+        aluno.pop('cpf', None)
         aluno['foto_url'] = _foto_url(aluno)
-        aluno['ultimo_treino'] = ultimo_treino_por_aluno.get(aluno.get('cod_aluno'), '')
+        aluno['treino_validade'] = ultimo_treino_por_aluno.get(
+            aluno.get('cod_aluno'), 'Sem treino · montar treino')
         aluno['nome_completo'] = nome_completo(
             aluno.get('nome'), aluno.get('sobrenome'))
 
@@ -504,7 +516,9 @@ def dados_dashboard_instrutor(cod_instrutor):
     if not isinstance(_buscas['instrutor'], Exception):
         linha_instrutor = (_buscas['instrutor'] or {}).get(cod_instrutor) or \
             (_buscas['instrutor'] or {}).get(str(cod_instrutor)) or {}
-    instrutor_nome = nome_completo(linha_instrutor.get('nome'), linha_instrutor.get('sobrenome')) or 'Nome não disponível'
+    instrutor_nome = (nome_completo(linha_instrutor.get('nome'), linha_instrutor.get('sobrenome'))
+                      or limpar_none(nome_reserva)
+                      or 'Nome não disponível')
 
     treinos_todos, fonte_semana = (_buscas['treinos']
         if not isinstance(_buscas['treinos'], Exception) else ([], 'data_inicio'))

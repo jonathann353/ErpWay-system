@@ -121,7 +121,8 @@ def ultimos_treinos_dos_alunos(cod_alunos, fallback):
         lambda: _consultar(
             "treino", {"cod_aluno_id__in": cod_alunos},
             ordem=("-data_inicio", "-cod_treino"),
-            campos=("cod_aluno_id", "data_inicio", "tipo_treino")),
+            campos=("cod_treino", "cod_aluno_id", "data_inicio",
+                    "data_final", "tipo_treino")),
         fallback,
     )
 

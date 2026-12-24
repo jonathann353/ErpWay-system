@@ -194,6 +194,9 @@ def autenticar(username, password, ip):
             return Resultado(dados={
                 'sessao': {
                     'username': user['username'],
+                    'nome_exibicao': (limpar_none(
+                        getattr(academia, 'nome_responsavel', ''))
+                        or user['username']),
                     'user_id': user['id'],
                     'papel': 'admin',
                     'academia_id': academia.pk,
@@ -201,6 +204,7 @@ def autenticar(username, password, ip):
                 'destino': 'dashboard', 'args': ()})
 
         sessao = {'username': user['username'],
+                  'nome_exibicao': user['username'],
                   'user_id': user['id']}
 
         if user.get('is_superuser', False):
@@ -253,6 +257,10 @@ def autenticar(username, password, ip):
             'cod_instrutor' if papel == 'instrutor'
             else 'cod_aluno']
         sessao['cod_' + papel] = codigo
+        sessao['nome_exibicao'] = (
+            nome_completo(registro.get('nome'),
+                          registro.get('sobrenome'))
+            or user['username'])
         sessao.update(_dados_tenant(registro))
         return Resultado(dados={
             'sessao': sessao,

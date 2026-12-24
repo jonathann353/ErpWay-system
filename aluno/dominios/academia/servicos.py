@@ -330,19 +330,25 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
     if dados.get('email'):
         dados['email'] = _validar_email_opcional(
             dados['email'], 'aluno')
-    if not dados["nome"]:
+    if not dados["nome"] and (eh_admin or eh_proprio_aluno):
         raise ErroDominio('Informe o nome do aluno.')
-    if not eh_admin:
-        # Instrutor/aluno não transferem aluno nem trocam plano pelo modal.
-        dados.pop("Cod_instrutor", None)
-        dados.pop("Cod_plano", None)
-    if eh_proprio_aluno:
-        # Aluno edita só os dados de contato dele.
-        for campo in ("documento", "status"):
-            dados.pop(campo, None)
     antes = base._linha('aluno', 'cod_aluno', cod_aluno)
     if not antes:
         raise ErroDominio('', status=403)
+    if not eh_admin:
+        # Minimizacao LGPD: instrutor ajusta so telefone/e-mail do
+        # aluno dele; documento, status, plano, instrutor e nome
+        # nao sao editaveis nem via POST forjado. Aluno no proprio
+        # cadastro segue a mesma trava de contato/nome.
+        permitidos = {"email", "telefone"}
+        if eh_proprio_aluno:
+            permitidos |= {"nome", "sobrenome"}
+        dados = {campo: valor for campo, valor in dados.items()
+                 if campo in permitidos}
+        if not eh_proprio_aluno:
+            dados["nome"] = antes.get("nome") or nome_digitado
+    if not dados.get("nome"):
+        dados["nome"] = antes.get("nome") or ''
     if eh_admin:
         # Relacao cruzada recusada antes de qualquer escrita.
         if dados.get('Cod_instrutor') is not None and not base._linha(
