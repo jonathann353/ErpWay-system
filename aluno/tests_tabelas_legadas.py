@@ -31,6 +31,12 @@ class ExcluirTabelasLegadasTests(TestCase):
             cursor.execute(
                 'CREATE VIEW "vw_agendamentos_completo" AS '
                 'SELECT id FROM "agendamentos"')
+            cursor.execute(
+                'CREATE VIEW "vw_agendamentos_mobile" AS '
+                'SELECT id FROM "vw_agendamentos_completo"')
+            cursor.execute(
+                'CREATE VIEW "vw_calendario_agendamentos" AS '
+                'SELECT id FROM "vw_agendamentos_completo"')
 
     def tearDown(self):
         with connection.cursor() as cursor:
@@ -38,6 +44,10 @@ class ExcluirTabelasLegadasTests(TestCase):
                 'DROP VIEW IF EXISTS "vw_dependente_teste"')
             cursor.execute(
                 'DROP VIEW IF EXISTS "vw_outra_teste"')
+            cursor.execute(
+                'DROP VIEW IF EXISTS "vw_agendamentos_mobile"')
+            cursor.execute(
+                'DROP VIEW IF EXISTS "vw_calendario_agendamentos"')
             cursor.execute(
                 'DROP VIEW IF EXISTS "vw_agendamentos_completo"')
             for tabela in TABELAS_LEGADAS + ("dependente_teste",):
@@ -62,7 +72,8 @@ class ExcluirTabelasLegadasTests(TestCase):
         for tabela in TABELAS_LEGADAS:
             self.assertIn(f"{tabela}: 1 registro(s)", texto)
             self.assertIn(tabela, self._existentes())
-        self.assertIn("vw_agendamentos_completo: view legada", texto)
+        for view in VIEWS_LEGADAS:
+            self.assertIn(f"{view}: view legada", texto)
         self.assertNotIn("Dependencia externa", texto)
 
     def test_confirmacao_errada_recusa_sem_excluir(self):
@@ -107,10 +118,12 @@ class ExcluirTabelasLegadasTests(TestCase):
         for tabela in TABELAS_LEGADAS:
             self.assertNotIn(tabela, existentes)
         with connection.cursor() as cursor:
+            marcas = ", ".join(["%s"] * len(VIEWS_LEGADAS))
             cursor.execute(
                 "SELECT COUNT(*) FROM sqlite_master "
                 "WHERE type = 'view' "
-                "AND name = 'vw_agendamentos_completo'")
+                f"AND name IN ({marcas})",
+                list(VIEWS_LEGADAS))
             self.assertEqual(cursor.fetchone()[0], 0)
         self.assertEqual(User.objects.count(), 1)
         with connection.cursor() as cursor:
@@ -145,8 +158,22 @@ class ExcluirTabelasLegadasTests(TestCase):
         for tabela in TABELAS_LEGADAS:
             self.assertIn(tabela, self._existentes())
 
+    def test_dependente_da_view_mobile_bloqueia(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'CREATE VIEW "vw_dependente_teste" AS '
+                'SELECT id FROM "vw_agendamentos_mobile"')
+        with self.assertRaises(CommandError):
+            self._aplicar()
+        for tabela in TABELAS_LEGADAS:
+            self.assertIn(tabela, self._existentes())
+
     def test_view_ausente_e_tolerada(self):
         with connection.cursor() as cursor:
+            cursor.execute(
+                'DROP VIEW "vw_agendamentos_mobile"')
+            cursor.execute(
+                'DROP VIEW "vw_calendario_agendamentos"')
             cursor.execute(
                 'DROP VIEW "vw_agendamentos_completo"')
         saida = StringIO()

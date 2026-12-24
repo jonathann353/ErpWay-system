@@ -4,17 +4,20 @@ Tabelas: ``administrativo``, ``agendamentos``, ``bloqueios_horario``,
 ``agendamento_log`` e ``messages`` (esta ultima e a tabela antiga de
 mensagens entre aluno/instrutor; nao tem relacao com o framework de
 mensagens do Django, que guarda na sessao/cookie e nao usa tabela),
-mais a view legada ``vw_agendamentos_completo``, que le
-``agendamentos`` e foi encontrada pela trava de dependencia na
-simulacao real de 2026-12-24.
+mais a cadeia de views legadas encontrada pela trava de
+dependencia nas simulacoes reais de 2026-12-24:
+``vw_agendamentos_mobile`` e ``vw_calendario_agendamentos`` leem
+``vw_agendamentos_completo``, que le ``agendamentos``.
 
 Prova de desuso (2026-12-24, main 8ec361f): busca no repositorio
 inteiro encontrou esses nomes apenas em documentacao historica
 (docs/fase1/), na lista do comando ``zerar_banco_teste`` e em usos do
 framework ``django.contrib.messages``. Nenhum modelo, ``db_table``,
 consulta ORM, chamada Supabase ``.table(...)``, SQL cru, template ou
-rota le ou escreve nessas tabelas. Busca pelo nome da view no
-repositorio inteiro tambem nao encontrou nenhum uso. As rotas da
+rota le ou escreve nessas tabelas. Busca pelos nomes das tres
+views no repositorio inteiro tambem nao encontrou nenhum uso
+(``vw_agendamentos_mobile`` e ``vw_calendario_agendamentos`` com
+zero ocorrencias fora deste comando e dos testes dele). As rotas da
 agenda antiga foram removidas na Fase 0 e as tabelas preservadas de
 proposito ate aqui.
 
@@ -34,8 +37,9 @@ Travas: recusa fora de ambiente de teste (``DJANGO_DEBUG=True`` ou
 ``ERP_AMBIENTE_TESTE=1``), recusa sem a frase exata, recusa sem
 ``--backup-conferido``, recusa se alguma tabela fora da lista tiver
 chave estrangeira ou view fora da lista apontando para uma legada ou
-para a view conhecida, e roda numa transacao unica sem CASCADE,
-excluindo a view antes das tabelas: dependencia inesperada faz tudo
+para uma view conhecida, e roda numa transacao unica sem CASCADE,
+excluindo as views dependentes antes da view que leem e todas antes
+das tabelas: dependencia inesperada faz tudo
 falhar sem excluir nada. Tabela ou view legada ja ausente e apenas
 listada.
 """
@@ -58,8 +62,12 @@ TABELAS_LEGADAS = (
     "messages",
 )
 
-# Views legadas conhecidas: excluidas antes das tabelas que leem.
+# Views legadas conhecidas, em ordem de exclusao: as dependentes
+# (mobile/calendario) antes da view que leem (completo), e todas
+# antes das tabelas.
 VIEWS_LEGADAS = (
+    "vw_agendamentos_mobile",
+    "vw_calendario_agendamentos",
     "vw_agendamentos_completo",
 )
 
@@ -73,9 +81,10 @@ def _mascarar(valor):
 
 class Command(BaseCommand):
     help = (
-        "Exclui as tabelas e a view legadas sem uso "
+        "Exclui as tabelas e views legadas sem uso "
         "(administrativo, agendamentos, bloqueios_horario, "
-        "agendamento_log, messages, vw_agendamentos_completo). "
+        "agendamento_log, messages, vw_agendamentos_mobile, "
+        "vw_calendario_agendamentos, vw_agendamentos_completo). "
         "Padrao: simulacao."
     )
 
@@ -137,9 +146,9 @@ class Command(BaseCommand):
                                views_presentes=()):
         """FKs e views de fora da lista apontando para uma legada.
 
-        A view conhecida usando tabela legada nao e dependencia
-        externa, pois ela entra na exclusao; qualquer outro objeto
-        usando a view conhecida bloqueia.
+        View conhecida usando tabela legada ou outra view conhecida
+        nao e dependencia externa, pois a cadeia inteira entra na
+        exclusao; qualquer outro objeto usando uma delas bloqueia.
         """
         legadas = set(TABELAS_LEGADAS)
         conhecidas = set(VIEWS_LEGADAS)
@@ -172,7 +181,7 @@ class Command(BaseCommand):
                     f"WHERE table_name IN ({marcas_alvos})",
                     alvos)
                 for view, tabela in cursor.fetchall():
-                    if view in conhecidas and (tabela in legadas or tabela == view):
+                    if view in conhecidas and (tabela in legadas or tabela in conhecidas):
                         continue
                     dependencias.append(
                         f"view {view} usa {tabela}")
@@ -194,7 +203,7 @@ class Command(BaseCommand):
                     "WHERE type = 'view'")
                 for view, sql in cursor.fetchall():
                     for alvo in alvos:
-                        if view in conhecidas and (alvo in legadas or alvo == view):
+                        if view in conhecidas and (alvo in legadas or alvo in conhecidas):
                             continue
                         if re.search(rf"\b{re.escape(alvo)}\b",
                                      sql or ""):
@@ -288,8 +297,9 @@ class Command(BaseCommand):
         with transaction.atomic(using=alias):
             with conexao.cursor() as cursor:
                 for view in views_presentes:
-                    # View antes das tabelas, sem CASCADE: objeto
-                    # dependente nao previsto faz tudo falhar.
+                    # Views em ordem de dependencia (dependentes
+                    # primeiro) e antes das tabelas, sem CASCADE:
+                    # objeto dependente nao previsto faz tudo falhar.
                     if views[view] == "materializada":
                         cursor.execute(
                             f'DROP MATERIALIZED VIEW "{view}"')

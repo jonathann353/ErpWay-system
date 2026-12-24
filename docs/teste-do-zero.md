@@ -34,10 +34,11 @@ as migrations aplicadas.
 `agendamento_log` e `messages` não são lidas nem escritas pelo
 código atual (prova por busca no repositório em 2026-12-24; a
 `messages` legada não é o framework de mensagens do Django, que
-guarda na sessão/cookie). A view legada `vw_agendamentos_completo`,
-que lê `agendamentos` e apareceu na simulação real, também não é
-usada por nenhum código e entra na mesma exclusão, antes das
-tabelas. Para excluir de vez, com o mesmo backup conferido:
+guarda na sessão/cookie). A cadeia de views legadas que apareceu
+nas simulações reais também não é usada por nenhum código:
+`vw_agendamentos_mobile` e `vw_calendario_agendamentos` leem
+`vw_agendamentos_completo`, que lê `agendamentos`. As três entram
+na mesma exclusão, dependentes primeiro e todas antes das tabelas. Para excluir de vez, com o mesmo backup conferido:
 
 ```bash
 python manage.py excluir_tabelas_legadas
@@ -45,11 +46,12 @@ python manage.py excluir_tabelas_legadas --aplicar --backup-conferido \
     --confirmo "EXCLUIR TABELAS LEGADAS"
 ```
 
-A simulação mostra contagens, a view conhecida e dependências
+A simulação mostra contagens, as views conhecidas e dependências
 externas; aplicar recusa se algum objeto de fora da lista tiver
-chave estrangeira ou view apontando para uma legada ou para a view
-conhecida, e roda numa transação única sem CASCADE, excluindo a
-view antes das tabelas. View ou tabela já ausente é apenas listada.
+chave estrangeira ou view apontando para uma legada ou para uma
+view conhecida, e roda numa transação única sem CASCADE,
+excluindo as views dependentes antes da que leem e todas antes
+das tabelas. View ou tabela já ausente é apenas listada.
 Depois da exclusão, a simulação do `zerar_banco_teste`
 lista as legadas como ausentes ignoradas, o que é o esperado.
 
