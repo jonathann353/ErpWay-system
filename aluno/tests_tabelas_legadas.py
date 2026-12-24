@@ -15,7 +15,7 @@ from django.db import connection
 from django.test import TestCase, override_settings
 
 from aluno.management.commands.excluir_tabelas_legadas import (
-    FRASE_CONFIRMACAO, TABELAS_LEGADAS)
+    FRASE_CONFIRMACAO, TABELAS_LEGADAS, VIEWS_LEGADAS)
 
 
 @override_settings(DEBUG=True)
@@ -28,9 +28,18 @@ class ExcluirTabelasLegadasTests(TestCase):
                     f'CREATE TABLE "{tabela}" (id integer PRIMARY KEY)')
                 cursor.execute(
                     f'INSERT INTO "{tabela}" (id) VALUES (1)')
+            cursor.execute(
+                'CREATE VIEW "vw_agendamentos_completo" AS '
+                'SELECT id FROM "agendamentos"')
 
     def tearDown(self):
         with connection.cursor() as cursor:
+            cursor.execute(
+                'DROP VIEW IF EXISTS "vw_dependente_teste"')
+            cursor.execute(
+                'DROP VIEW IF EXISTS "vw_outra_teste"')
+            cursor.execute(
+                'DROP VIEW IF EXISTS "vw_agendamentos_completo"')
             for tabela in TABELAS_LEGADAS + ("dependente_teste",):
                 cursor.execute(f'DROP TABLE IF EXISTS "{tabela}"')
 
@@ -53,6 +62,8 @@ class ExcluirTabelasLegadasTests(TestCase):
         for tabela in TABELAS_LEGADAS:
             self.assertIn(f"{tabela}: 1 registro(s)", texto)
             self.assertIn(tabela, self._existentes())
+        self.assertIn("vw_agendamentos_completo: view legada", texto)
+        self.assertNotIn("Dependencia externa", texto)
 
     def test_confirmacao_errada_recusa_sem_excluir(self):
         with self.assertRaises(CommandError):
@@ -91,10 +102,16 @@ class ExcluirTabelasLegadasTests(TestCase):
             migrations_antes = cursor.fetchone()[0]
         saida = StringIO()
         self._aplicar(stdout=saida)
-        self.assertIn("Tabelas legadas excluidas", saida.getvalue())
+        self.assertIn("Tabelas e views legadas excluidas", saida.getvalue())
         existentes = self._existentes()
         for tabela in TABELAS_LEGADAS:
             self.assertNotIn(tabela, existentes)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) FROM sqlite_master "
+                "WHERE type = 'view' "
+                "AND name = 'vw_agendamentos_completo'")
+            self.assertEqual(cursor.fetchone()[0], 0)
         self.assertEqual(User.objects.count(), 1)
         with connection.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) FROM django_migrations")
@@ -106,3 +123,36 @@ class ExcluirTabelasLegadasTests(TestCase):
         self._aplicar(stdout=saida)
         self.assertIn("nada a excluir", saida.getvalue())
         self.assertEqual(User.objects.count(), 1)
+
+
+    def test_outra_view_usando_legada_bloqueia(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'CREATE VIEW "vw_outra_teste" AS '
+                'SELECT id FROM "administrativo"')
+        with self.assertRaises(CommandError):
+            self._aplicar()
+        for tabela in TABELAS_LEGADAS:
+            self.assertIn(tabela, self._existentes())
+
+    def test_dependente_da_view_conhecida_bloqueia(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'CREATE VIEW "vw_dependente_teste" AS '
+                'SELECT id FROM "vw_agendamentos_completo"')
+        with self.assertRaises(CommandError):
+            self._aplicar()
+        for tabela in TABELAS_LEGADAS:
+            self.assertIn(tabela, self._existentes())
+
+    def test_view_ausente_e_tolerada(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'DROP VIEW "vw_agendamentos_completo"')
+        saida = StringIO()
+        call_command("excluir_tabelas_legadas", database="default",
+                     stdout=saida)
+        self.assertIn("Views legadas ja ausentes", saida.getvalue())
+        self._aplicar()
+        for tabela in TABELAS_LEGADAS:
+            self.assertNotIn(tabela, self._existentes())
