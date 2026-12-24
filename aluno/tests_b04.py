@@ -280,6 +280,7 @@ class FlagsLimiteTests(TrialVencidoBase):
                         "email": "novo@exemplo.com",
                         "Cod_instrutor": self.dados["a"][
                             "instrutor"].cod_instrutor,
+                        "plano": self.dados["a"]["plano"].pk,
                         "status": "true"})
                 self.assertEqual(r.status_code, 302)
                 # Inativo pode cadastrar: limite e de ativos.
@@ -300,6 +301,7 @@ class FlagsLimiteTests(TrialVencidoBase):
                         "email": "reserva@exemplo.com",
                         "Cod_instrutor": self.dados["a"][
                             "instrutor"].cod_instrutor,
+                        "plano": self.dados["a"]["plano"].pk,
                         "status": "false"})
         self.assertFalse(AlunoEspelho.objects.filter(
             email="novo@exemplo.com").exists())
@@ -314,6 +316,7 @@ class FlagsLimiteTests(TrialVencidoBase):
             email="reserva@exemplo.com", telefone="51",
             cod_instrutor_id=self.dados["a"][
                 "instrutor"].cod_instrutor,
+            cod_plano_id=self.dados["a"]["plano"].pk,
             status="false", academia_id=self.academia_a.pk)
         with patch.dict(
                 plataforma.LIMITES_ALUNOS_ATIVOS_PLANO,

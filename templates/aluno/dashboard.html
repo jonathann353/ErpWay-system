@@ -151,7 +151,13 @@
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalAluno')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Novo cadastro</p>
         <h2 class="erp-title">Cadastrar Novo Aluno</h2>
-        <p class="erp-muted">Preencha os dados do aluno para concluir o cadastro.</p>
+        <p class="erp-muted">Preencha os dados do aluno para concluir o cadastro. Plano e instrutor são obrigatórios: cadastre os dois antes do primeiro aluno.</p>
+        {% if not instrutores %}
+        <div class="pv-empty" role="alert" style="margin:12px 0">Nenhum instrutor cadastrado ainda. Sem instrutor o aluno fica sem responsável por treino e avaliação.<br><button type="button" class="erp-btn erp-btn-sm" style="margin-top:8px" onclick="closeModal('modalAluno');openModal('modalInstrutor')">Cadastrar instrutor</button></div>
+        {% endif %}
+        {% if not planos %}
+        <div class="pv-empty" role="alert" style="margin:12px 0">Nenhum plano cadastrado ainda. Sem plano não há mensalidade nem Pix para o aluno.<br><button type="button" class="erp-btn erp-btn-sm" style="margin-top:8px" onclick="closeModal('modalAluno');openModal('modalPlanos')">Cadastrar plano</button></div>
+        {% endif %}
         <form action="{% url 'cadastrar_aluno' %}" method="post">
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -317,7 +323,10 @@
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalAgendarAula')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Recepção</p>
         <h2 class="erp-title">Agendar Aula Experimental</h2>
-        <p class="erp-muted">Primeiro contato na recepção: cadastre o visitante e direcione para o instrutor que vai acompanhá-lo.</p>
+        <p class="erp-muted">Primeiro contato na recepção: cadastre o visitante e direcione para o instrutor que vai acompanhá-lo. O instrutor é obrigatório; o plano de interesse é opcional e pode ficar “Ainda não sabe”.</p>
+        {% if not instrutores %}
+        <div class="pv-empty" role="alert" style="margin:12px 0">Nenhum instrutor cadastrado ainda. Cadastre um instrutor para liberar a agenda: a aula precisa de um responsável pelo acompanhamento.<br><button type="button" class="erp-btn erp-btn-sm" style="margin-top:8px" onclick="closeModal('modalAgendarAula');openModal('modalInstrutor')">Cadastrar instrutor</button></div>
+        {% endif %}
         {% if not agenda_disponivel %}
         <p class="erp-muted mt-4">Agenda ainda não ativada: crie a tabela <code>aulas_experimentais</code> no Supabase (SQL entregue junto desta atualização) e recarregue a página.</p>
         {% endif %}
@@ -492,12 +501,12 @@
                     </select></div>
                 <div><label class="erp-muted" for="ed-aluno-instrutor">Instrutor</label>
                     <select id="ed-aluno-instrutor" name="Cod_instrutor" class="erp-select">
-                        <option value="">Sem instrutor</option>
+                        <option value="">Manter instrutor atual</option>
                         {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>{% endfor %}
                     </select></div>
                 <div><label class="erp-muted" for="ed-aluno-plano">Plano</label>
                     <select id="ed-aluno-plano" name="plano" class="erp-select">
-                        <option value="">Sem plano</option>
+                        <option value="">Manter plano atual</option>
                         {% for plano in planos %}<option value="{{ plano.id }}">{{ plano.nome }} - R$ {{ plano.valor_mensal }}</option>{% endfor %}
                     </select></div>
             </div>

@@ -479,7 +479,7 @@ class AposentadoriaApiFlaskTests(SimpleTestCase):
                              return_value={"cod_instrutor": 1}):
             resposta = self.client.post("/cadastrar-aluno/", {
                 "nome": "Teste", "email": "teste@exemplo.com",
-                "Cod_instrutor": "1",
+                "Cod_instrutor": "1", "plano": "1",
             })
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(len(chamadas), 1)

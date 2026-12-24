@@ -173,9 +173,29 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         if dados.get('Cod_plano') is not None and not base._linha(
                 'planos', 'id', dados['Cod_plano']):
             raise ErroDominio('', status=403)
-    if eh_admin and dados.get('status') is True \
+    if dados.get('status') is True \
             and status_bool(antes.get('status')) is not True:
-        _exigir_limite_alunos(contexto)
+        # Ativar legado/importado exige estado final completo:
+        # sem plano nao ha mensalidade/Pix; sem instrutor o
+        # aluno fica orfao de treino, avaliacao e conferencia.
+        cod_instrutor_final = dados.get(
+            'Cod_instrutor', antes.get('Cod_instrutor'))
+        cod_plano_final = dados.get(
+            'Cod_plano', antes.get('Cod_plano'))
+        faltando = []
+        if not cod_instrutor_final or not base._linha(
+                'instrutor', 'cod_instrutor', cod_instrutor_final):
+            faltando.append('instrutor')
+        if not cod_plano_final or not base._linha(
+                'planos', 'id', cod_plano_final):
+            faltando.append('plano')
+        if faltando:
+            raise ErroDominio(
+                'Para ativar o aluno, vincule '
+                + ' e '.join(faltando)
+                + ' antes de salvar.')
+        if eh_admin:
+            _exigir_limite_alunos(contexto)
     try:
         escritas_orm.atualizar_aluno(
             cod_aluno, dados,
@@ -359,14 +379,15 @@ def cadastrar_aluno(contexto, dados_post):
             'Cod_plano': dados_post.get('plano')
         }
         if not (limpar_none(aluno['nome']) and limpar_none(aluno['email'])
-                and str(aluno['Cod_instrutor'] or '').strip().isdigit()):
-            raise ErroDominio('Informe nome, e-mail e instrutor do aluno.')
+                and str(aluno['Cod_instrutor'] or '').strip().isdigit()
+                and str(aluno.get('Cod_plano') or '').strip().isdigit()):
+            raise ErroDominio(
+                'Informe nome, e-mail, instrutor e plano do aluno.')
 
         if not base._linha('instrutor', 'cod_instrutor',
                       aluno['Cod_instrutor']):
             raise ErroDominio('Instrutor fora da sua academia.')
-        if str(aluno.get('Cod_plano') or '').strip().isdigit() \
-                and not base._linha('planos', 'id', aluno['Cod_plano']):
+        if not base._linha('planos', 'id', aluno['Cod_plano']):
             raise ErroDominio('Plano fora da sua academia.')
         if aluno['status']:
             _exigir_limite_alunos(contexto)

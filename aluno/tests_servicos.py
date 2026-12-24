@@ -74,7 +74,8 @@ class ServicosSemRequestTests(SimpleTestCase):
             with self.assertRaises(ErroDominio) as erro:
                 academia_servicos.cadastrar_aluno(contexto, {
                     'nome': 'Aluno', 'email': 'a@exemplo.com',
-                    'Cod_instrutor': '1', 'status': 'true'})
+                    'Cod_instrutor': '1', 'plano': '1',
+                    'status': 'true'})
         self.assertIn('limite', erro.exception.mensagem.lower())
 
     def test_marcar_exercicio_recusa_trial(self):
