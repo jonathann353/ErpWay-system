@@ -395,6 +395,6 @@ class TelaTests(ImportacaoBase):
         self.assertEqual(
             client.get(reverse("conferencia_instrutor"))
             .status_code, 403)
-        resposta = client.get(reverse("completar_cadastro"))
+        resposta = client.get(reverse("completar_cadastro"), follow=True)
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Complete seu cadastro")

@@ -227,7 +227,7 @@ class Pre0010Tests(DuasAcademiasBase):
         nome_antes = instrutor.nome
         with self._pre_0010():
             with CaptureQueriesContext(connection) as consultas:
-                resposta = cliente.get(reverse("completar_cadastro"))
+                resposta = cliente.get(reverse("completar_cadastro"), follow=True)
             self.assertEqual(resposta.status_code, 200)
             self.assertContains(resposta, "Complete seu cadastro")
             self.assertFalse(any(
@@ -237,8 +237,9 @@ class Pre0010Tests(DuasAcademiasBase):
             # nem o nome que veio junto (nada parcial).
             resposta = cliente.post(reverse("completar_cadastro"), {
                 "nome": "Nome Trocado", "sobrenome": "Silva",
-                "ciencia_privacidade": "on"})
+                "ciencia_privacidade": "on"}, follow=True)
             self.assertEqual(resposta.status_code, 200)
+            self.assertContains(resposta, "Nome Trocado")
             self.assertContains(resposta, "0010")
             instrutor.refresh_from_db()
             self.assertEqual(instrutor.nome, nome_antes)

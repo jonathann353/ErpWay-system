@@ -1,0 +1,59 @@
+{% if completar_registro %}
+{% if completar_faltantes and not completar_aberto %}
+<button type="button" class="erp-btn" data-abrir-completar-cadastro
+  style="position:fixed;right:1rem;bottom:5.5rem;z-index:70;box-shadow:var(--shadow)">
+  Complete seu cadastro
+</button>
+{% endif %}
+<div id="modalCompletarCadastro" class="erp-modal{% if not completar_aberto %} hidden{% endif %}"
+  role="dialog" aria-modal="true" aria-labelledby="completarCadastroTitulo">
+  <div class="erp-modal-card pv-wide">
+    <button type="button" class="pv-x" style="float:right" data-fechar-completar-cadastro aria-label="Fechar">✕</button>
+    <p class="erp-eyebrow">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Primeiro acesso</p>
+    <h2 class="erp-title" id="completarCadastroTitulo">Complete seu cadastro</h2>
+    <p class="erp-muted">Essencial primeiro. Você usa o sistema normal enquanto completa; pode pular e voltar depois pelo lembrete. CPF, telefone e e-mail novos só valem depois da validação da administração.</p>
+    {% include "trial_somente_leitura.html" %}
+    {% if completar_erro %}<section class="erp-panel" role="alert"><strong>{{ completar_erro }}</strong></section>{% endif %}
+    {% if completar_faltantes %}<p class="erp-muted">Ainda faltam: {{ completar_faltantes|join:", " }}.</p>{% endif %}
+    <form method="post" action="{% url 'completar_cadastro' %}" class="erp-form erp-form-2col">
+      {% csrf_token %}
+      <label class="erp-field">Nome<input class="erp-input" name="nome" value="{{ completar_valores.nome }}" required></label>
+      <label class="erp-field">Sobrenome<input class="erp-input" name="sobrenome" value="{{ completar_valores.sobrenome|default:'' }}"></label>
+      {% if completar_papel == "aluno" %}
+      <label class="erp-field">CPF<input class="erp-input" name="documento" value="{{ completar_valores.documento|default:'' }}" inputmode="numeric" autocomplete="off"></label>
+      <label class="erp-field">Data de nascimento<input class="erp-input" type="date" name="data_nascimento" value="{{ completar_valores.data_nascimento|date:'Y-m-d'|default:completar_valores.data_nascimento }}"></label>
+      <label class="erp-field">Sexo<input class="erp-input" name="sexo" value="{{ completar_valores.sexo|default:'' }}"></label>
+      {% else %}
+      <label class="erp-field">Registro profissional (Confef)<input class="erp-input" name="num_confef" value="{{ completar_valores.num_confef|default:'' }}"></label>
+      <label class="erp-field">Função<input class="erp-input" name="funcao" value="{{ completar_valores.funcao|default:'' }}"></label>
+      {% endif %}
+      <label class="erp-field">Telefone / WhatsApp<input class="erp-input" name="telefone" value="{{ completar_valores.telefone|default:'' }}" inputmode="tel"></label>
+      <label class="erp-field">E-mail<input class="erp-input" type="email" name="email" value="{% if '@pendente.erpway.local' not in completar_valores.email %}{{ completar_valores.email|default:'' }}{% endif %}"></label>
+      <div class="erp-form-acoes">
+        <label style="display:flex;gap:10px;align-items:flex-start;flex-basis:100%"><input type="checkbox" name="ciencia_privacidade"><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a> (obrigatório para salvar; pular não é consentimento).</span></label>
+        <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Salvar cadastro</button>
+        <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="pular">Pular por agora</button>
+        <button class="erp-btn erp-btn-ghost" type="button" data-fechar-completar-cadastro>Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(function(){
+  var modal=document.getElementById('modalCompletarCadastro');
+  if(!modal) return;
+  function abrir(){modal.classList.remove('hidden');modal.classList.add('flex');
+    var campo=modal.querySelector('input[name="nome"]'); if(campo) campo.focus();}
+  function fechar(){modal.classList.add('hidden');modal.classList.remove('flex');}
+  window.abrirCompletarCadastro=abrir;
+  document.querySelectorAll('[data-abrir-completar-cadastro]').forEach(function(b){
+    b.addEventListener('click',abrir);});
+  modal.querySelectorAll('[data-fechar-completar-cadastro]').forEach(function(b){
+    b.addEventListener('click',fechar);});
+  modal.addEventListener('click',function(e){if(e.target===modal)fechar();});
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&!modal.classList.contains('hidden'))fechar();});
+  if(!modal.classList.contains('hidden')) abrir();
+})();
+</script>
+{% endif %}

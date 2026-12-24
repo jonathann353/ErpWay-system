@@ -134,22 +134,27 @@ def completar_cadastro(request):
             "Conferencia aguardando a migration 0008; seu uso "
             "segue normal.")
         return redirect(destino, **destino_kwargs)
+    url_destino = reverse(destino, kwargs=destino_kwargs)
     if request.method == "POST":
         try:
             resultado = servicos_importacao.completar_cadastro(
                 base.contexto_operacao(request), academia, papel,
                 codigo, request.POST, _ator(request))
         except ErroDominio as erro:
-            messages.error(request, erro.mensagem)
-        else:
-            nivel = resultado.dados.get("nivel", "success")
-            getattr(messages, nivel)(request, resultado.mensagem)
-            return redirect(destino, **destino_kwargs)
-    reg = onboarding.registro(papel, codigo)
-    return render(request, "plataforma/completar_cadastro.html", {
-        "papel": papel,
-        "registro": reg,
-        "conferencia": conferencia,
-        "faltantes": onboarding.campos_faltantes(papel, reg),
-        "voltar_url": reverse(destino, kwargs=destino_kwargs),
-    })
+            # Erro mantem o modal aberto com o digitado.
+            request.session["completar_cadastro_erro"] = {
+                "erro": erro.mensagem,
+                "valores": {
+                    campo: request.POST.get(campo, "")
+                    for campo in (
+                        "nome", "sobrenome", "documento",
+                        "data_nascimento", "sexo", "num_confef",
+                        "funcao", "telefone", "email")
+                },
+            }
+            return redirect(url_destino + "?cadastro=aberto")
+        nivel = resultado.dados.get("nivel", "success")
+        getattr(messages, nivel)(request, resultado.mensagem)
+        return redirect(url_destino)
+    # Rota direta: tela da pessoa com o modal aberto.
+    return redirect(url_destino + "?cadastro=aberto")

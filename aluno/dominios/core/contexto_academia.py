@@ -21,7 +21,7 @@ def estado_academia(request):
         if (sessao.get("papel") in ("admin", "instrutor", "aluno")
                 and sessao.get("academia_id")):
             nome = sessao.get("academia_nome")
-    return {
+    contexto = {
         "academia_nome_sessao": nome or None,
         "somente_leitura": bool(
             getattr(request, "somente_leitura", False)),
@@ -30,3 +30,60 @@ def estado_academia(request):
         "pix_manual_ativo": bool(
             getattr(request, "pix_manual_ativo", True)),
     }
+    contexto.update(_modal_completar_cadastro(request, academia))
+    return contexto
+
+
+_TELAS_MODAL_CADASTRO = {
+    "perfil", "dashboard_instrutor", "conferencia_instrutor",
+    "meus_dados",
+}
+
+
+def _modal_completar_cadastro(request, academia):
+    """Dados do modal Meu cadastro, so nas telas da pessoa.
+
+    Fora dessas telas nao consulta nada (o polling de
+    notificacoes nao paga a consulta). Registro de outra
+    academia nao entra: tenant revalidado no servidor.
+    """
+    sessao = getattr(request, "session", {}) or {}
+    papel = sessao.get("papel")
+    rota = getattr(getattr(request, "resolver_match", None),
+                   "url_name", None)
+    if papel not in ("aluno", "instrutor") or \
+            rota not in _TELAS_MODAL_CADASTRO or academia is None:
+        return {}
+    codigo = sessao.get(
+        "cod_aluno" if papel == "aluno" else "cod_instrutor")
+    if not codigo:
+        return {}
+    try:
+        from ..academia import onboarding
+        reg = onboarding.registro(papel, codigo)
+        if reg is None or reg.academia_id != academia.pk:
+            return {}
+        valores = {
+            campo: getattr(reg, campo, None)
+            for campo in ("nome", "sobrenome", "documento",
+                          "data_nascimento", "sexo", "num_confef",
+                          "funcao", "telefone", "email")
+        }
+        erro = None
+        aberto = request.GET.get("cadastro") == "aberto"
+        guardado = sessao.pop("completar_cadastro_erro", None) \
+            if aberto else None
+        if guardado:
+            valores.update(guardado.get("valores") or {})
+            erro = guardado.get("erro")
+        return {
+            "completar_papel": papel,
+            "completar_registro": reg,
+            "completar_valores": valores,
+            "completar_faltantes": onboarding.campos_faltantes(
+                papel, reg),
+            "completar_aberto": aberto,
+            "completar_erro": erro,
+        }
+    except Exception:
+        return {}

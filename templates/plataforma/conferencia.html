@@ -15,7 +15,7 @@
   <nav class="pv-side-nav">
     <a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
     <a class="pv-side-item ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
-    <a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+    <button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>
   </nav>
   <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Instrutor</span></div>
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -60,7 +60,7 @@
 <nav class="erp-bottombar" aria-label="Navegação principal">
   <a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
   <a class="ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
-  <a href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+  <button type="button" data-abrir-completar-cadastro>Meu cadastro</button>
 </nav>
 <script>
 function abrirSinalizar(cod,nome){document.getElementById('sinalizarCod').value=cod;document.getElementById('sinalizarNome').textContent=nome;var m=document.getElementById('modalSinalizar');m.classList.remove('hidden');m.classList.add('flex');}
@@ -68,5 +68,6 @@ function fecharSinalizar(){var m=document.getElementById('modalSinalizar');m.cla
 document.getElementById('modalSinalizar').addEventListener('click',function(e){if(e.target===this)fecharSinalizar();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharSinalizar();});
 </script>
+{% include "plataforma/completar_cadastro_modal.html" %}
 </body>
 </html>

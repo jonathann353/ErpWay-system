@@ -14,8 +14,8 @@
   <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
   <nav class="pv-side-nav">
     {% if papel == "admin" %}<a class="pv-side-item" href="{% url 'dashboard' %}">Início</a><a class="pv-side-item" href="{% url 'importacao' %}">Importação</a>
-    {% elif papel == "instrutor" %}<a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}">Conferência</a><a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>
-    {% elif papel == "aluno" %}<a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>{% endif %}
+    {% elif papel == "instrutor" %}<a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}">Conferência</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>
+    {% elif papel == "aluno" %}<button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>{% endif %}
     <a class="pv-side-item ativo" href="{% url 'meus_dados' %}">Meus dados</a>
   </nav>
   <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>{{ papel|title }}</span></div>
@@ -83,9 +83,10 @@
 </div>
 <nav class="erp-bottombar" aria-label="Navegação principal">
   {% if papel == "admin" %}<a href="{% url 'dashboard' %}">Início</a><a href="{% url 'importacao' %}">Importação</a>
-  {% elif papel == "instrutor" %}<a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a href="{% url 'conferencia_instrutor' %}">Conferência</a><a href="{% url 'completar_cadastro' %}">Meu cadastro</a>
-  {% elif papel == "aluno" %}<a href="{% url 'completar_cadastro' %}">Meu cadastro</a>{% endif %}
+  {% elif papel == "instrutor" %}<a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a href="{% url 'conferencia_instrutor' %}">Conferência</a><button type="button" data-abrir-completar-cadastro>Meu cadastro</button>
+  {% elif papel == "aluno" %}<button type="button" data-abrir-completar-cadastro>Meu cadastro</button>{% endif %}
   <a class="ativo" href="{% url 'meus_dados' %}">Meus dados</a>
 </nav>
+{% include "plataforma/completar_cadastro_modal.html" %}
 </body>
 </html>
