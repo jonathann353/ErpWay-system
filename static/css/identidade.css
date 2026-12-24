@@ -626,3 +626,10 @@ body.way-preview .pv-side-item{gap:10px;padding:10px 12px;border-radius:12px;fon
 @media(max-width:680px){
   body.way-preview .pv-layout .erp-page,.erp-shell .erp-page{padding:18px 14px 56px}
 }
+
+/* Completar cadastro / meus dados no padrao das telas internas */
+.erp-form-2col{grid-template-columns:repeat(2,minmax(0,1fr));max-width:none}
+.erp-form-2col .erp-field{min-width:0}
+.erp-form-2col .erp-input{width:100%;box-sizing:border-box}
+.erp-form-acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;grid-column:1/-1}
+@media(max-width:760px){.erp-form-2col{grid-template-columns:minmax(0,1fr)}}

@@ -5,14 +5,27 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meus dados | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
 </head>
-<body>
-<main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
-  <header class="erp-page-head"><div>
-    <p class="erp-eyebrow">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Privacidade</p>
+<body class="way-preview">
+<div class="pv-wrap pv-layout">
+<aside class="pv-side" aria-label="Menu lateral">
+  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+  <nav class="pv-side-nav">
+    {% if papel == "admin" %}<a class="pv-side-item" href="{% url 'dashboard' %}">Início</a><a class="pv-side-item" href="{% url 'importacao' %}">Importação</a>
+    {% elif papel == "instrutor" %}<a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}">Conferência</a><a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+    {% elif papel == "aluno" %}<a class="pv-side-item" href="{% url 'completar_cadastro' %}">Meu cadastro</a>{% endif %}
+    <a class="pv-side-item ativo" href="{% url 'meus_dados' %}">Meus dados</a>
+  </nav>
+  <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>{{ papel|title }}</span></div>
+  <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
+</aside>
+<main class="erp-page">
+  <header class="pv-head"><div>
+    <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Privacidade</div>
     <h1>Meus dados</h1>
-    <p class="sub">Exporte os seus dados e acompanhe solicitações, conforme a <a href="{% url 'privacidade' %}">Política de Privacidade</a> (versão {{ versao_textos }}).</p>
+    <p>Exporte os seus dados e acompanhe solicitações, conforme a <a href="{% url 'privacidade' %}">Política de Privacidade</a> (versão {{ versao_textos }}).</p>
   </div></header>
   {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
   {% if not academia %}
@@ -67,5 +80,12 @@
   {% endif %}
   <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
 </main>
+</div>
+<nav class="erp-bottombar" aria-label="Navegação principal">
+  {% if papel == "admin" %}<a href="{% url 'dashboard' %}">Início</a><a href="{% url 'importacao' %}">Importação</a>
+  {% elif papel == "instrutor" %}<a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a href="{% url 'conferencia_instrutor' %}">Conferência</a><a href="{% url 'completar_cadastro' %}">Meu cadastro</a>
+  {% elif papel == "aluno" %}<a href="{% url 'completar_cadastro' %}">Meu cadastro</a>{% endif %}
+  <a class="ativo" href="{% url 'meus_dados' %}">Meus dados</a>
+</nav>
 </body>
 </html>
