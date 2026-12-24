@@ -253,15 +253,24 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
             lambda dados_supabase: base.supabase.table("instrutor")
             .update(dados_supabase).eq("cod_instrutor", cod_instrutor)
             .execute())
+    except Exception as e:
+        logger.exception('Erro ao atualizar instrutor %s', cod_instrutor)
+        raise ErroDominio('Nao foi possivel atualizar o instrutor agora. Tente de novo em alguns minutos.')
+    # Gravou: revogar convite e notificar sao efeitos colaterais.
+    # Falha neles nao pode virar erro depois de o instrutor ja
+    # ter sido salvo (nem deixar a view sem Resultado).
+    try:
         revogar_convite_se_mudou(
             'instrutor', cod_instrutor, antes, dados)
         _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_editado',
                    'Seu cadastro foi atualizado',
                    'A administração atualizou seus dados de instrutor.',
                    'instrutor', cod_instrutor)
-    except Exception as e:
-        logger.exception('Erro ao atualizar instrutor %s', cod_instrutor)
-        raise ErroDominio('Nao foi possivel atualizar o instrutor agora. Tente de novo em alguns minutos.')
+    except Exception:
+        logger.exception(
+            'Instrutor %s atualizado, mas falhou ao revogar '
+            'convite/notificar', cod_instrutor)
+    return Resultado(mensagem='Instrutor atualizado com sucesso!')
 
 
 def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
@@ -372,15 +381,18 @@ def cadastrar_aluno(contexto, dados_post):
 
         try:
             cod_aluno = escritas_orm.criar_aluno(aluno, fallback_supabase)
-            _notificar(contexto, [('instrutor', aluno.get('Cod_instrutor'))],
-                       'aluno_novo', 'Novo aluno vinculado a você',
-                       f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
-                       'aluno', cod_aluno)
         except IntegrityError:
             raise ErroDominio('Já existe aluno com este e-mail ou documento.')
         except Exception:
             logger.exception('Erro ao cadastrar aluno')
             raise ErroDominio('Nao foi possivel cadastrar o aluno agora. Tente de novo em alguns minutos.')
+        try:
+            _notificar(contexto, [('instrutor', aluno.get('Cod_instrutor'))],
+                       'aluno_novo', 'Novo aluno vinculado a você',
+                       f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
+                       'aluno', cod_aluno)
+        except Exception:
+            logger.exception('Aluno %s cadastrado, mas falhou ao notificar', cod_aluno)
     return Resultado(
         dados={'cod_aluno': cod_aluno},
         mensagem='Aluno cadastrado com sucesso!')
@@ -608,15 +620,18 @@ def cadastrar_instrutor(contexto, dados_post):
             "email": dados_post.get('email'),
             "status": True,
         }, fallback_supabase)
-        _notificar(contexto, [('instrutor', novo_cod)], 'instrutor_novo',
-                   'Bem-vindo à equipe',
-                   'Seu cadastro de instrutor foi criado pela administração.',
-                   'instrutor', novo_cod)
     except IntegrityError:
         raise ErroDominio('Já existe instrutor com estes dados (Confef, nome e telefone).')
     except Exception as e:
         logger.exception('Erro ao cadastrar instrutor')
         raise ErroDominio('Nao foi possivel cadastrar o instrutor agora. Tente de novo em alguns minutos.')
+    try:
+        _notificar(contexto, [('instrutor', novo_cod)], 'instrutor_novo',
+                   'Bem-vindo à equipe',
+                   'Seu cadastro de instrutor foi criado pela administração.',
+                   'instrutor', novo_cod)
+    except Exception:
+        logger.exception('Instrutor %s cadastrado, mas falhou ao notificar', novo_cod)
     return Resultado(
         dados={'cod_instrutor': novo_cod},
         mensagem='Instrutor cadastrado com sucesso!')
@@ -702,11 +717,14 @@ def agendar_aula_experimental(contexto, dados_post):
             "status": "agendada",
         }, lambda dados_supabase: base.supabase.table("aulas_experimentais")
             .insert(dados_supabase).execute())
+    except Exception:
+        raise ErroDominio('Não foi possível agendar a aula experimental agora. Tente de novo em alguns minutos.')
+    try:
         _notificar(contexto, [('instrutor', int(cod_instrutor))],
                    'aula_experimental', 'Aula experimental agendada para você',
                    f"{nome} tem aula experimental em {data_aula} às {hora_aula} com você.",
                    'aula_experimental', None)
     except Exception:
-        raise ErroDominio('Não foi possível agendar a aula experimental agora. Tente de novo em alguns minutos.')
+        logger.exception('Aula experimental agendada, mas falhou ao notificar instrutor %s', cod_instrutor)
     return Resultado(
         mensagem='Aula experimental agendada com sucesso!')
