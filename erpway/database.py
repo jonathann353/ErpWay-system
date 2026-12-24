@@ -43,17 +43,20 @@ def montar_configuracao_banco_erp(ambiente):
     if sslmode not in SSLMODES_VALIDOS:
         raise ValueError("ERP_DB_SSLMODE invalido.")
 
-    timeout_bruto = str(
-        ambiente.get("ERP_DB_CONNECT_TIMEOUT", "10")
-    ).strip() or "10"
-    try:
-        timeout = int(timeout_bruto)
-    except ValueError as exc:
-        raise ValueError(
-            "ERP_DB_CONNECT_TIMEOUT deve ser um numero inteiro."
-        ) from exc
-    if timeout <= 0:
-        raise ValueError("ERP_DB_CONNECT_TIMEOUT deve ser positivo.")
+    def inteiro(nome, padrao, minimo, maximo=None):
+        bruto = str(ambiente.get(nome, str(padrao))).strip() or str(padrao)
+        try:
+            valor = int(bruto)
+        except ValueError as exc:
+            raise ValueError(f"{nome} deve ser um numero inteiro.") from exc
+        if valor < minimo or (maximo is not None and valor > maximo):
+            raise ValueError(f"{nome} fora do intervalo permitido.")
+        return valor
+
+    timeout = inteiro("ERP_DB_CONNECT_TIMEOUT", 10, 1, 60)
+    # Reuso curto: CONN_MAX_AGE=0 abria uma conexao TLS nova por
+    # consulta/thread e estourava o pooler em rajada (2026-12-24).
+    conn_max_age = inteiro("ERP_DB_CONN_MAX_AGE", 60, 0, 600)
 
     return {
         "ENGINE": "django.db.backends.postgresql",
@@ -62,9 +65,14 @@ def montar_configuracao_banco_erp(ambiente):
         "PASSWORD": valores["ERP_DB_PASSWORD"],
         "HOST": valores["ERP_DB_HOST"],
         "PORT": porta,
-        "CONN_MAX_AGE": 0,
+        "CONN_MAX_AGE": conn_max_age,
+        "CONN_HEALTH_CHECKS": True,
         "OPTIONS": {
             "sslmode": sslmode,
             "connect_timeout": timeout,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
         },
     }

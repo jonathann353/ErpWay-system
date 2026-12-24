@@ -24,6 +24,10 @@
   nulo), nunca nos dados de uma academia vinculada.
 """
 
+import logging
+import random
+import time
+from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
@@ -53,6 +57,9 @@ _LIVRES_SOMENTE_LEITURA = ('/logout/', '/notificacoes/lidas/',
                            '/webhook/', '/convite/', '/dono/',
                            '/meus-dados/')
 _METODOS_ESCRITA = ('POST', 'PUT', 'PATCH', 'DELETE')
+logger = logging.getLogger(__name__)
+_CACHE_REVALIDACAO_SEGUNDOS = 20
+_TOLERANCIA_TRANSITORIA_SEGUNDOS = 300
 MENSAGEM_SOMENTE_LEITURA = (
     'Período de teste encerrado: a academia está somente leitura. '
     'Você pode consultar os dados, mas não cadastrar, editar, '
@@ -151,6 +158,105 @@ def _recusa_somente_leitura(request):
     return redirect('dashboard')
 
 
+def _consulta_com_retry(consulta):
+    """Leitura de revalidacao com retry curto em falha transitória."""
+    from django.db import InterfaceError, OperationalError, connections
+    ultimo = None
+    for tentativa in range(3):
+        try:
+            return consulta()
+        except (OperationalError, InterfaceError) as erro:
+            ultimo = erro
+            try:
+                connections[_alias_plataforma()].close()
+            except Exception:
+                pass
+            if tentativa < 2:
+                time.sleep(0.05 * (tentativa + 1)
+                           + random.uniform(0, 0.05))
+    raise ultimo
+
+
+def _snapshot(request):
+    dados = request.session.get('_revalidacao_snapshot') or {}
+    if dados.get('academia_id') != request.session.get('academia_id'):
+        return None
+    if dados.get('user_id') != request.session.get('user_id'):
+        return None
+    return dados
+
+
+def _idade_snapshot(request):
+    dados = _snapshot(request)
+    if not dados:
+        return None
+    return time.time() - float(dados.get('em') or 0)
+
+
+def _aplicar_snapshot(request):
+    dados = _snapshot(request)
+    if not dados:
+        return False
+    pix = bool(dados.get('pix_manual_ativo', True))
+    trial = dados.get('trial_termina_em')
+    if isinstance(trial, str):
+        try:
+            trial = datetime.fromisoformat(trial)
+        except ValueError:
+            trial = None
+    from ...models_plataforma import Academia
+    academia = Academia(
+        id=dados.get('academia_id'),
+        nome=dados.get('nome') or request.session.get('academia_nome')
+        or 'Sua academia', status=dados.get('status') or 'ativa',
+        trial_termina_em=trial)
+    academia.modulo_ativo = lambda _nome, _pix=pix: _pix
+    request.academia_obj = academia
+    request.somente_leitura = bool(dados.get('somente_leitura'))
+    request.trial_termina_em = trial
+    request.pix_manual_ativo = pix
+    return True
+
+
+def _salvar_snapshot(request, academia):
+    request.session['_revalidacao_snapshot'] = {
+        'em': time.time(),
+        'user_id': request.session.get('user_id'),
+        'academia_id': academia.pk,
+        'nome': academia.nome,
+        'status': academia.status,
+        'somente_leitura': bool(request.somente_leitura),
+        'trial_termina_em': (
+            academia.trial_termina_em.isoformat()
+            if academia.trial_termina_em else None),
+        'pix_manual_ativo': bool(request.pix_manual_ativo),
+    }
+    request.session.modified = True
+
+
+def _indisponivel_transitorio(request):
+    """503 honesto: falha de conexão não é 403 nem logout."""
+    mensagem = ('Não foi possível confirmar o status da sua academia '
+                'agora. Tente de novo em alguns instantes.')
+    if request.headers.get('X-Requested-With') == 'fetch' \
+            or request.path.startswith(('/notificacoes/', '/api/')):
+        return JsonResponse({'error': mensagem}, status=503)
+    return render(request, 'plataforma/academia_bloqueada.html', {
+        'academia_nome': request.session.get('academia_nome')
+        or 'Sua academia', 'mensagem': mensagem}, status=503)
+
+
+def _tolerar_transitorio(request, erro):
+    idade = _idade_snapshot(request)
+    if request.method in ('GET', 'HEAD') and idade is not None \
+            and idade <= _TOLERANCIA_TRANSITORIA_SEGUNDOS \
+            and _aplicar_snapshot(request):
+        logger.warning('Revalidacao transitoria tolerada (%s)',
+                       type(erro).__name__)
+        return None
+    return _indisponivel_transitorio(request)
+
+
 def _bloqueio_academia(request):
     """403 com mensagem se a academia do vinculo nao esta operante.
 
@@ -165,9 +271,9 @@ def _bloqueio_academia(request):
 
     academia_id = request.session.get('academia_id')
     try:
-        academia = Academia.objects.filter(pk=academia_id).first()
+        academia = _consulta_com_retry(lambda: Academia.objects.using(_alias_plataforma()).filter(pk=academia_id).first())
     except DatabaseError:
-        academia = None
+        return _indisponivel_transitorio(request)
     if academia is not None and academia.operante:
         return None
     nome = (academia.nome if academia else
@@ -189,7 +295,7 @@ def _bloqueio_academia(request):
             "agora. Tente de novo em alguns minutos.")
     return render(request, 'plataforma/academia_bloqueada.html',
                   {'academia_nome': nome, 'mensagem': mensagem},
-                  status=403)
+                  status=403 if academia is not None else 503)
 
 
 def _alias_plataforma():
@@ -209,8 +315,7 @@ def _conta_ativa(user_id):
     from django.db import DatabaseError
 
     try:
-        usuario = (get_user_model().objects.using(_alias_plataforma())
-                   .filter(pk=user_id).values('is_active').first())
+        usuario = _consulta_com_retry(lambda: get_user_model().objects.using(_alias_plataforma()).filter(pk=user_id).values('is_active').first())
     except DatabaseError:
         return None
     except Exception as erro:
@@ -237,25 +342,32 @@ def _revalidar_sessao(request):
 
     papel = request.session.get('papel')
     academia_id = request.session.get('academia_id')
+    idade = _idade_snapshot(request)
+    if academia_id and request.method in ('GET', 'HEAD') \
+            and request.path.startswith('/notificacoes/') \
+            and idade is not None \
+            and idade <= _CACHE_REVALIDACAO_SEGUNDOS \
+            and _aplicar_snapshot(request):
+        return None
     if _conta_ativa(request.session.get('user_id')) is False:
         request.session.flush()
         return redirect('login')
     if not academia_id:
         return None
     try:
-        academia = (Academia.objects.using(_alias_plataforma())
-                    .filter(pk=academia_id).first())
+        academia = _consulta_com_retry(
+            lambda: Academia.objects.using(_alias_plataforma())
+            .filter(pk=academia_id).first())
         vinculo_ativo = True
         if papel == 'admin':
-            vinculo_ativo = (VinculoAcademia.objects
-                             .using(_alias_plataforma())
-                             .filter(usuario_id=request.session.get(
-                                 'user_id'),
-                                 academia_id=academia_id,
-                                 papel='admin', ativo=True).exists())
-    except DatabaseError:
-        academia = None
-        vinculo_ativo = False
+            vinculo_ativo = _consulta_com_retry(
+                lambda: VinculoAcademia.objects
+                .using(_alias_plataforma())
+                .filter(usuario_id=request.session.get('user_id'),
+                        academia_id=academia_id,
+                        papel='admin', ativo=True).exists())
+    except DatabaseError as erro:
+        return _tolerar_transitorio(request, erro)
     except Exception as erro:
         if type(erro).__name__ == 'DatabaseOperationForbidden':
             return None
@@ -278,7 +390,10 @@ def _revalidar_sessao(request):
                 'pix_manual')
         except DatabaseError:
             request.pix_manual_ativo = True
-        return _revalidar_registro(request, academia)
+        resultado = _revalidar_registro(request, academia)
+        if resultado is None:
+            _salvar_snapshot(request, academia)
+        return resultado
     return _bloqueio_academia(request)
 
 
@@ -308,8 +423,8 @@ def _revalidar_registro(request, academia):
     # vira None e a sessao e derrubada sem motivo.
     coluna_existe = leituras_orm.coluna_tenant_existe()
     campos = ('status', 'academia_id') if coluna_existe else ('status',)
-    try:
-        registro = (modelo.objects.using('erp')
+    def consultar():
+        return (modelo.objects.using('erp')
                     .filter(**{pk: codigo},
                             id_auth=request.session.get('user_id'))
                     .values(*campos).first()
@@ -318,7 +433,12 @@ def _revalidar_registro(request, academia):
                     .filter(**{pk: codigo},
                             id_auth_id=request.session.get('user_id'))
                     .values(*campos).first())
-    except Exception:
+    try:
+        registro = _consulta_com_retry(consultar)
+    except Exception as erro:
+        from django.db import DatabaseError
+        if isinstance(erro, DatabaseError):
+            return _tolerar_transitorio(request, erro)
         registro = None
     inativo = (
         registro is None

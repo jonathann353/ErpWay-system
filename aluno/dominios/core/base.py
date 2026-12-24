@@ -145,7 +145,7 @@ def _paralelo(**tarefas):
     # por tarefa: o mesmo Context nao pode ser entered por duas
     # threads ao mesmo tempo (RuntimeError na maquina do dono,
     # 2026-12-23, nas tres telas antes das migrations).
-    with ThreadPoolExecutor(max_workers=min(8, len(tarefas))) as ex:
+    with ThreadPoolExecutor(max_workers=min(3, len(tarefas))) as ex:
         futuros = {nome: ex.submit(
                        contextvars.copy_context().run, rodar, fn)
                    for nome, fn in tarefas.items()}

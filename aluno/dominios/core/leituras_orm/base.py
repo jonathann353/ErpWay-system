@@ -6,11 +6,13 @@ e cai para o fallback do mesmo banco (nunca dado velho).
 """
 
 import logging
+import random
+import time as _time
 from datetime import date, datetime, time
 from decimal import Decimal
 
 from django.conf import settings
-from django.db import connections
+from django.db import InterfaceError, OperationalError, connections
 
 from .. import tenant
 from ....models_espelho import (
@@ -252,18 +254,37 @@ def _filtrar_resultado_fallback(resultado):
 
 
 def _ler(descricao, consulta_orm, fallback_supabase):
-    """Le pelo ORM quando configurado; senao, pelo caminho atual."""
+    """Le pelo ORM quando configurado; senao, pelo caminho atual.
+
+    Falha transitória de conexão (OperationalError/InterfaceError)
+    ganha retry curto com jitter: é leitura idempotente, repetir
+    não duplica nada. A conexão quebrada é fechada antes de
+    tentar de novo. Erro de programação/schema não repete.
+    """
     if not orm_configurado():
         return _filtrar_resultado_fallback(fallback_supabase())
-    try:
-        return consulta_orm()
-    except Exception as erro:
-        logger.warning(
-            "Leitura ORM de %s falhou (%s); usando fallback anterior",
-            descricao,
-            type(erro).__name__,
-        )
-        return _filtrar_resultado_fallback(fallback_supabase())
+    ultimo_erro = None
+    for tentativa in range(3):
+        try:
+            return consulta_orm()
+        except (OperationalError, InterfaceError) as erro:
+            ultimo_erro = erro
+            try:
+                connections[ALIAS_ERP].close()
+            except Exception:
+                pass
+            if tentativa < 2:
+                _time.sleep(0.05 * (tentativa + 1)
+                           + random.uniform(0, 0.05))
+        except Exception as erro:
+            ultimo_erro = erro
+            break
+    logger.warning(
+        "Leitura ORM de %s falhou (%s); usando fallback anterior",
+        descricao,
+        type(ultimo_erro).__name__,
+    )
+    return _filtrar_resultado_fallback(fallback_supabase())
 
 
 def _campo_filtro(tabela, coluna):

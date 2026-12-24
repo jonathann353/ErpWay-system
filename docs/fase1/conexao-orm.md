@@ -21,7 +21,14 @@ ERP_DB_USER=<usuario do Session pooler>
 ERP_DB_PASSWORD=<senha do banco>
 ERP_DB_SSLMODE=require
 ERP_DB_CONNECT_TIMEOUT=10
+ERP_DB_CONN_MAX_AGE=60
 ```
+
+`ERP_DB_CONN_MAX_AGE=60` reutiliza a conexão por até 60 segundos
+(com health check e keepalive). Zero reabria TLS a cada consulta e
+estourava o pooler em rajada. Leituras transitórias têm retry curto;
+falha de conexão na revalidação vira tolerância de leitura com
+snapshot recente ou 503, nunca 403/logout. Escrita não usa tolerância.
 
 Instale a dependência nova e valide:
 
