@@ -172,8 +172,10 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_
     ]
     if avaliacoes:
         story.append(tabela(
-            ["Data", "Peso (kg)", "Altura (m)", "IMC", "Observações"],
-            [[txt(a.get("data_avaliacao")), txt(a.get("peso")),
+            ["Data", "Validade", "Peso (kg)", "Altura (m)", "IMC", "Observações"],
+            [[txt(a.get("data_avaliacao")),
+              txt(a.get("validade_ate") or "sem validade"),
+              txt(a.get("peso")),
               txt(a.get("altura")), txt(a.get("imc")),
               txt(a.get("observacoes"))] for a in avaliacoes]))
         if grafico_png:
@@ -187,7 +189,8 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_
     if treinos:
         for treino in treinos:
             story.append(Paragraph(
-                f"{esc(treino.get('tipo_treino'))} - {esc(treino.get('data_inicio'))}",
+                f"{esc(treino.get('tipo_treino'))} - {esc(treino.get('data_inicio'))} "
+                f"a {esc(treino.get('data_final') or 'sem validade')}",
                 subsecao))
             story.append(Paragraph(
                 f"<b>Objetivo:</b> {esc(treino.get('objetivo'))}<br/>"

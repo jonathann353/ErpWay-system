@@ -7,13 +7,16 @@ servico do dominio, nunca este modulo.
 """
 
 import logging
-from datetime import datetime
+import re
+import time
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from dateutil import parser
 
 from . import escritas_orm, leituras_orm, tenant
 from .servicos import ContextoOperacao
+from .validade import parse_data, status_validade
 
 logger = logging.getLogger(__name__)
 FUSO_SP = ZoneInfo('America/Sao_Paulo')
@@ -75,13 +78,52 @@ ORIGENS = {
         'Decida a solicitação em Privacidade / Meus dados.'),
     'lgpd_exclusao_recusada': ('Privacidade',
         'Confira o motivo em Meus dados.'),
+    'treino_vencendo': ('Treinos',
+        'Fale com seu instrutor sobre a renovação do treino.'),
+    'treino_vencido': ('Treinos',
+        'Fale com seu instrutor para renovar seu treino.'),
+    'avaliacao_vencendo': ('Avaliação física',
+        'Agende sua próxima avaliação com seu instrutor.'),
+    'avaliacao_vencida': ('Avaliação física',
+        'Agende uma nova avaliação com seu instrutor.'),
+}
+
+# Acao esperada muda conforme quem recebe: quem e o assunto nao
+# recebe ordem de conferir o proprio cadastro em terceira pessoa.
+ACOES_POR_PAPEL = {
+    ('cadastro_validado', 'aluno'): 'Nenhuma ação necessária.',
+    ('cadastro_validado', 'instrutor'):
+        'Nenhuma ação necessária na conferência.',
+    ('cadastro_sinalizado', 'aluno'):
+        'Corrija pelo Meu cadastro.',
+    ('cadastro_sinalizado', 'admin'):
+        'Resolva ou devolva na fila de conferência.',
+    ('cadastro_devolvido', 'aluno'):
+        'Corrija pelo Meu cadastro.',
+    ('cadastro_devolvido', 'instrutor'):
+        'Acompanhe a correção do seu aluno.',
+    ('aluno_editado', 'aluno'): 'Confira seus dados no seu perfil.',
+    ('aluno_editado', 'instrutor'):
+        'Confira os dados atualizados do seu aluno.',
+    ('treino_vencendo', 'instrutor'):
+        'Renove ou monte o próximo treino do seu aluno.',
+    ('treino_vencido', 'instrutor'):
+        'Renove o treino do seu aluno.',
+    ('avaliacao_vencendo', 'instrutor'):
+        'Agende a próxima avaliação do seu aluno.',
+    ('avaliacao_vencida', 'instrutor'):
+        'Agende uma nova avaliação para o seu aluno.',
 }
 
 
 def _destino(tipo, entidade, entidade_codigo, papel, codigo):
-    """Tela onde quem recebe resolve/ve o assunto (sem impersonar)."""
+    """Tela do assunto, so quando ha assunto para abrir.
+
+    Sem destino, tocar no card apenas marca como lida (pedido do
+    Jonathan): nada de cair numa home generica fingindo assunto.
+    """
     if tipo.startswith('pagamento'):
-        return '/dashboard/?abrir=faturamento'
+        return '/dashboard/?abrir=faturamento' if papel == 'admin' else ''
     if tipo.startswith('lgpd'):
         return '/meus-dados/'
     if tipo == 'cadastro_completado':
@@ -89,28 +131,76 @@ def _destino(tipo, entidade, entidade_codigo, papel, codigo):
     if tipo in ('cadastro_ok_instrutor', 'cadastro_sinalizado') \
             and papel == 'admin':
         return '/importacao/#fila'
-    if tipo == 'cadastro_sinalizado' and papel == 'aluno' and codigo:
+    if tipo in ('cadastro_sinalizado', 'cadastro_devolvido',
+                'cadastro_pendente') and papel == 'aluno' and codigo:
         return f'/perfil/{codigo}/?cadastro=aberto'
-    if tipo == 'cadastro_resolvido':
+    if tipo == 'cadastro_pendente' and papel == 'instrutor' and codigo:
+        return f'/dashboard_instrutor/{codigo}/?cadastro=aberto'
+    if tipo in ('cadastro_resolvido', 'cadastro_devolvido') \
+            and papel == 'instrutor':
         return '/conferencia/'
-    if tipo == 'cadastro_devolvido' and papel == 'aluno' and codigo:
-        return f'/perfil/{codigo}/?cadastro=aberto'
-    if tipo == 'cadastro_pendente' and papel == 'aluno' and codigo:
-        return f'/perfil/{codigo}/?cadastro=aberto'
-    if papel == 'admin':
-        if tipo in ('aluno_novo', 'convite_aceito'):
-            return '/dashboard/'
-        return '/dashboard/'
-    if papel == 'instrutor' and codigo:
-        if tipo in ('cadastro_validado', 'instrutor_editado',
-                    'instrutor_novo'):
-            return f'/dashboard_instrutor/{codigo}/?cadastro=aberto' \
-                if tipo == 'instrutor_novo' else \
-                f'/dashboard_instrutor/{codigo}/'
-        return f'/dashboard_instrutor/{codigo}/'
-    if papel == 'aluno' and codigo:
+    if tipo in ('treino_novo', 'exercicios_novos', 'exercicio_editado',
+                'avaliacao_nova', 'plano_editado', 'aluno_editado',
+                'treino_vencendo', 'treino_vencido',
+                'avaliacao_vencendo', 'avaliacao_vencida') \
+            and papel == 'aluno' and codigo:
         return f'/perfil/{codigo}/'
+    if tipo in ('treino_vencendo', 'treino_vencido',
+                'avaliacao_vencendo', 'avaliacao_vencida',
+                'aula_experimental') \
+            and papel == 'instrutor' and codigo:
+        return f'/dashboard_instrutor/{codigo}/'
+    if tipo in ('instrutor_novo', 'instrutor_editado') \
+            and papel == 'instrutor' and codigo:
+        return f'/dashboard_instrutor/{codigo}/?cadastro=aberto'
     return ''
+
+
+def _segunda_pessoa(tipo, papel, codigo, entidade, entidade_codigo,
+                    titulo, mensagem):
+    """Texto para quem e o assunto: 'seu cadastro', nao o nome dele.
+
+    Corrige tambem notificacao antiga ja gravada em terceira
+    pessoa; para admin/instrutor falando de outra pessoa, o nome
+    continua, porque ali ele identifica de quem se trata.
+    """
+    proprio = (entidade == papel and codigo is not None
+               and str(entidade_codigo) == str(codigo))
+    detalhe = mensagem.split(':', 1)[1].strip() \
+        if ':' in mensagem else ''
+    if tipo == 'cadastro_validado' and proprio:
+        return ('Seu cadastro foi validado',
+                'O seu cadastro foi validado e fechado pela '
+                'administração. Está tudo certo por aqui.')
+    if tipo == 'cadastro_sinalizado' and papel == 'aluno':
+        texto = ('Seu instrutor sinalizou uma divergência no seu '
+                 'cadastro')
+        if detalhe:
+            texto += f': {detalhe}'
+        return 'Divergência no seu cadastro', texto
+    if tipo == 'cadastro_devolvido' and proprio:
+        return ('Seu cadastro foi devolvido para correção',
+                'A administração devolveu o seu cadastro para '
+                'correção. Corrija pelo Meu cadastro.')
+    if tipo == 'aluno_editado' and papel == 'aluno':
+        texto = 'Os seus dados foram atualizados'
+        if detalhe:
+            texto += f': {detalhe}'
+        return 'Seus dados foram atualizados', texto
+    if tipo == 'aluno_excluido' and papel == 'aluno':
+        return ('Seu cadastro foi encerrado',
+                'A administração excluiu ou inativou o seu '
+                'cadastro. Fale com a academia se isso não era '
+                'esperado.')
+    if tipo == 'avaliacao_nova' and papel == 'aluno' \
+            and 'Você recebeu' not in mensagem:
+        return ('Você recebeu uma nova avaliação física',
+                'Você recebeu uma nova avaliação física do seu '
+                'instrutor. Confira sua evolução no seu perfil.')
+    if tipo == 'lgpd_exclusao_recusada':
+        return ('Sua solicitação foi recusada', mensagem)
+    return titulo, mensagem
+
 
 def gravar(contexto, supabase, destinatarios, tipo, titulo,
            mensagem, entidade=None, entidade_codigo=None, ator=None):
@@ -143,7 +233,11 @@ def gravar(contexto, supabase, destinatarios, tipo, titulo,
         linhas.append({
             'destinatario_papel': papel,
             'destinatario_codigo': codigo,
-            'tipo': tipo, 'titulo': titulo, 'mensagem': mensagem,
+            'tipo': tipo,
+            'titulo': titulo.get(papel, titulo.get('admin', ''))
+            if isinstance(titulo, dict) else titulo,
+            'mensagem': mensagem.get(papel, mensagem.get('admin', ''))
+            if isinstance(mensagem, dict) else mensagem,
             'ator_papel': papel_ator, 'ator_codigo': codigo_ator,
             'ator_nome': nome_ator,
             'entidade': entidade, 'entidade_codigo': entidade_codigo,
@@ -219,23 +313,151 @@ def formatar(linha, papel=None, codigo=None):
     papel_destino = papel or linha.get('destinatario_papel')
     codigo_destino = codigo if codigo is not None else \
         linha.get('destinatario_codigo')
+    acao = ACOES_POR_PAPEL.get((tipo, papel_destino), acao)
+    mensagem_limpa = re.sub(
+        r'\s*\[\d{4}-\d{2}-\d{2}\]\s*$', '',
+        linha.get('mensagem') or '')
+    titulo, mensagem = _segunda_pessoa(
+        tipo, papel_destino, codigo_destino, linha.get('entidade'),
+        linha.get('entidade_codigo'),
+        linha.get('titulo') or 'Atualização',
+        mensagem_limpa)
+    destino = _destino(
+        tipo, linha.get('entidade'), linha.get('entidade_codigo'),
+        papel_destino, codigo_destino)
     ator_papel = linha.get('ator_papel') or 'sistema'
     return {
         'id': linha.get('id'), 'tipo': tipo,
-        'titulo': linha.get('titulo') or 'Atualização',
-        'mensagem': linha.get('mensagem') or '',
+        'titulo': titulo, 'mensagem': mensagem,
         'ator_nome': linha.get('ator_nome') or 'Sistema',
         'ator_papel': ator_papel,
         'ator_papel_rotulo': PAPEIS_ROTULOS.get(
             ator_papel, ator_papel),
         'origem': origem, 'acao': acao,
-        'destino': _destino(
-            tipo, linha.get('entidade'),
-            linha.get('entidade_codigo'),
-            papel_destino, codigo_destino),
+        'destino': destino, 'tem_destino': bool(destino),
         'quando': quando, 'lida': bool(linha.get('lida')),
         'estado': 'Lida' if linha.get('lida') else 'Nova',
     }
+
+
+
+# Avisos de vencimento: varredura no polling, com trava de tempo
+# por destinatario e dedupe por (tipo, entidade, validade). Sem
+# cron novo e sem spam: cada validade avisa uma vez vencendo e
+# uma vez vencida; renovar a data gera aviso novo na proxima janela.
+_avisos_cache = {}
+AVISOS_INTERVALO_SEGUNDOS = 1800
+
+
+def _avisos_existentes(supabase, papel, codigo):
+    try:
+        query = _query(supabase, papel, codigo)
+        resp = query.in_('tipo', [
+            'treino_vencendo', 'treino_vencido',
+            'avaliacao_vencendo', 'avaliacao_vencida',
+        ]).limit(200).execute()
+        return {(l.get('tipo'), l.get('entidade_codigo'),
+                 (l.get('mensagem') or ''))
+                for l in (resp.data or [])}
+    except Exception:
+        return set()
+
+
+def gerar_avisos_validade(supabase, papel, codigo, hoje=None):
+    """Avisa aluno/instrutor de treino/avaliacao vencendo/vencido.
+
+    So o ultimo treino/avaliacao de cada aluno conta (historico
+    antigo vencido nao vira spam). Admin acompanha pelo KPI.
+    """
+    if papel not in ('aluno', 'instrutor') or codigo is None:
+        return 0
+    chave = (tenant.academia_id(), papel, codigo)
+    agora = time.monotonic()
+    if agora - _avisos_cache.get(
+            chave, -AVISOS_INTERVALO_SEGUNDOS) < AVISOS_INTERVALO_SEGUNDOS:
+        return 0
+    _avisos_cache[chave] = agora
+    hoje = hoje or date.today()
+    try:
+        filtros = ({'cod_aluno': codigo} if papel == 'aluno'
+                   else {'cod_instrutor': codigo})
+        treinos = leituras_orm.treinos_validade(
+            lambda: supabase.table('treino').select('*')
+            .eq('cod_aluno' if papel == 'aluno' else 'cod_instrutor',
+                codigo).execute().data or [], **filtros)
+        avaliacoes = leituras_orm.avaliacoes_validade(
+            lambda: supabase.table('avaliacao_fisica').select('*')
+            .eq('cod_aluno' if papel == 'aluno' else 'cod_instrutor',
+                codigo).execute().data or [], **filtros)
+    except Exception:
+        logger.exception('Avisos de validade indisponiveis')
+        return 0
+    from .validade import _ultimos_por_aluno
+    existentes = _avisos_existentes(supabase, papel, codigo)
+    contexto = ContextoOperacao(ator=('sistema', None, 'Sistema'))
+    gerados = 0
+    itens = [
+        ('treino', _ultimos_por_aluno(treinos, 'data_inicio',
+                                      'data_final'),
+         'data_final', 'cod_treino'),
+        ('avaliacao', _ultimos_por_aluno(avaliacoes, 'data_avaliacao',
+                                         'validade_ate'),
+         'validade_ate', 'id'),
+    ]
+    for especie, linhas, campo, pk in itens:
+        for linha in linhas:
+            status = status_validade(linha.get(campo), hoje)
+            if status['estado'] not in ('vencendo', 'vencido'):
+                continue
+            validade = status['validade']
+            tipo = f"{especie}_{status['estado']}"
+            marca = validade.isoformat()
+            if any(t == tipo and str(c) == str(linha.get(pk))
+                   and marca in m for t, c, m in existentes):
+                continue
+            data_br = validade.strftime('%d/%m/%Y')
+            dias = status['dias']
+            if papel == 'aluno':
+                if especie == 'treino':
+                    titulo = ('Seu treino está vencendo'
+                              if dias >= 0 else 'Seu treino venceu')
+                    mensagem = (
+                        f"Seu treino expira em {dias} dia(s) "
+                        f"({data_br})." if dias > 0 else
+                        f"Seu treino expira hoje ({data_br})."
+                        if dias == 0 else
+                        f"Seu treino venceu em {data_br}.")
+                else:
+                    titulo = ('Sua avaliação está vencendo'
+                              if dias >= 0 else 'Sua avaliação venceu')
+                    mensagem = (
+                        f"Sua avaliação física vale até {data_br} "
+                        f"({dias} dia(s))." if dias >= 0 else
+                        f"Sua avaliação física venceu em {data_br}.")
+                mensagem += f" [{marca}]"
+            else:
+                nome = 'seu aluno'
+                try:
+                    aluno = leituras_orm.aluno_por_id(
+                        linha.get('cod_aluno'),
+                        lambda: (supabase.table('aluno').select('*')
+                                 .eq('cod_aluno',
+                                     linha.get('cod_aluno'))
+                                 .execute().data or [{}])[0])
+                    nome = aluno.get('nome_completo') or nome
+                except Exception:
+                    pass
+                rotulo = 'treino' if especie == 'treino' else 'avaliação'
+                titulo = (f"{rotulo.capitalize()} de {nome} "
+                          f"{'vencendo' if dias >= 0 else 'vencido'}")
+                mensagem = (
+                    f"O {rotulo} de {nome} "
+                    f"{'expira em ' + str(dias) + ' dia(s)' if dias > 0 else 'expira hoje' if dias == 0 else 'venceu'} "
+                    f"({data_br}). [{marca}]")
+            gerados += gravar(
+                contexto, supabase, [(papel, codigo)], tipo, titulo,
+                mensagem, especie, linha.get(pk))
+    return gerados
 
 
 def listar(supabase, papel, codigo, desde):
@@ -254,6 +476,10 @@ def listar(supabase, papel, codigo, desde):
             pass
         return linhas, nao_lidas
 
+    try:
+        gerar_avisos_validade(supabase, papel, codigo)
+    except Exception:
+        logger.exception('Avisos de validade falharam no polling')
     try:
         linhas, nao_lidas = leituras_orm.notificacoes_do_destinatario(
             papel, codigo, _notificacoes_supabase)

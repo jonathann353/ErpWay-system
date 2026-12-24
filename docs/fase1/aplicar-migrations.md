@@ -304,3 +304,15 @@ separada e `python manage.py migrate aluno --database=erp`,
 reiniciando o servidor depois. Sem aplicar, o sistema abre
 normal, não seleciona a coluna e recusa sobrenome de
 instrutor preenchido com aviso — nada se perde em silêncio.
+
+## Migration 0011 — validade da avaliação (pendente)
+
+Avaliação física ganha a coluna `validade_ate date` (nullable)
+na `0011`; treino já tinha `data_final` como validade. Depois
+da `0010` aplicada, a pré-checagem classifica `pronto_0011`.
+Mesmo ritual: backup novo conferido, plano conferido,
+autorização separada e
+`python manage.py migrate aluno --database=erp`, reiniciando o
+servidor depois. Sem aplicar, o sistema abre normal, não
+seleciona a coluna e recusa salvar avaliação com validade
+preenchida com aviso — nada se perde em silêncio.

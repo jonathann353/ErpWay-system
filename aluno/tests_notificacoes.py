@@ -177,7 +177,7 @@ class MatrizOnboardingTests(NotificacoesBase):
         self.assertEqual(
             self.destinatarios(chamadas),
             [[("admin", None), ("aluno", self.aluno.cod_aluno)]])
-        self.assertIn("Plano errado", chamadas[0][0][3])
+        self.assertIn("Plano errado", chamadas[0][0][3]["aluno"])
         from aluno.models_plataforma import ConferenciaCadastro
         conferencia = ConferenciaCadastro.objects.get(
             academia=self.academia_a, papel="aluno",

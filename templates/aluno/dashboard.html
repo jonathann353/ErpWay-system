@@ -39,6 +39,8 @@
             <article class="erp-kpi-card"><p class="rotulo">Instrutores</p><p class="valor">{{ total_instrutores }}</p><p>equipe atual</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Faturamento aprovado</p><p class="valor"><em>R$</em> {{ faturamento_aprovado|floatformat:2 }}</p><p>{{ qtd_aprovados }} pagamento(s) aprovado(s)</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Mensalidades pendentes</p><p class="valor">{{ qtd_pendentes }}</p><p>R$ {{ faturamento_pendente|floatformat:2 }} em aberto</p></article>
+            {% if kpi_validade %}<article class="erp-kpi-card"><p class="rotulo">Treinos vencendo/vencidos</p><p class="valor">{{ kpi_validade.treinos.vencendo|add:kpi_validade.treinos.vencido }}</p><p>{{ kpi_validade.treinos.vencendo }} vencendo · {{ kpi_validade.treinos.vencido }} vencido(s) · {{ kpi_validade.treinos.sem_validade }} sem validade</p></article>
+            <article class="erp-kpi-card"><p class="rotulo">Avaliações vencendo/vencidas</p><p class="valor">{{ kpi_validade.avaliacoes.vencendo|add:kpi_validade.avaliacoes.vencido }}</p><p>{{ kpi_validade.avaliacoes.vencendo }} vencendo · {{ kpi_validade.avaliacoes.vencido }} vencida(s) · {{ kpi_validade.avaliacoes.sem_validade }} sem validade · {{ kpi_validade.evolucao.alunos_com_historico }} aluno(s) com histórico de evolução</p></article>{% endif %}
         </section>
 
         <div class="pv-grid2">

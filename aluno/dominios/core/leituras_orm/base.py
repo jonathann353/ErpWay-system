@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 ALIAS_ERP = "erp"
 _coluna_tenant_cache = {}
 _coluna_sobrenome_cache = {}
+_coluna_validade_cache = {}
 
 _MODELOS_COMPARTILHADOS = {
     "aluno": (AlunoEspelho, "cod_aluno"),
@@ -139,6 +140,30 @@ def coluna_sobrenome_instrutor_existe():
     return _coluna_sobrenome_cache["existe"]
 
 
+def coluna_validade_avaliacao_existe():
+    """True se a migration 0011 ja criou avaliacao_fisica.validade_ate.
+
+    Antes dela, leitura nao seleciona a coluna e salvar avaliacao
+    com validade e recusado com aviso. Mesmo contrato das outras
+    colunas pos-migration.
+    """
+    if not orm_configurado():
+        return True
+    if "existe" not in _coluna_validade_cache:
+        try:
+            conexao = connections[ALIAS_ERP]
+            with conexao.cursor() as cursor:
+                colunas = {
+                    campo.name for campo in
+                    conexao.introspection.get_table_description(
+                        cursor, "avaliacao_fisica")}
+            _coluna_validade_cache["existe"] = \
+                "validade_ate" in colunas
+        except Exception:
+            _coluna_validade_cache["existe"] = False
+    return _coluna_validade_cache["existe"]
+
+
 def marcar_sobrenome_instrutor_ausente(registro):
     """Pre-0010: sobrenome=None sem disparar o lazy load do defer.
 
@@ -175,6 +200,9 @@ def _valores(query, modelo, campos=None):
     if modelo is InstrutorEspelho and \
             not coluna_sobrenome_instrutor_existe():
         campos = [c for c in campos if c != "sobrenome"]
+    if modelo is AvaliacaoFisicaEspelho and \
+            not coluna_validade_avaliacao_existe():
+        campos = [c for c in campos if c != "validade_ate"]
     return query.values(*campos)
 
 

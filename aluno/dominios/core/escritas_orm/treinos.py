@@ -99,6 +99,7 @@ def salvar_avaliacao(dados, fallback):
         "imc": dados.get("imc"),
         "meta": dados.get("meta"),
         "observacoes": dados.get("observacoes") or "",
+        "validade_ate": dados.get("validade_ate") or None,
     })
 
     def escrita():
@@ -106,6 +107,11 @@ def salvar_avaliacao(dados, fallback):
                        preparado["cod_aluno"], "aluno")
         _exigir_tenant(InstrutorEspelho, "cod_instrutor",
                        preparado["cod_instrutor"], "instrutor")
+        campos = {}
+        # Pre-0011 a coluna nao existe: nao citar no INSERT.
+        from ..leituras_orm import coluna_validade_avaliacao_existe
+        if coluna_validade_avaliacao_existe():
+            campos["validade_ate"] = preparado.get("validade_ate")
         avaliacao = AvaliacaoFisicaEspelho.objects.using(
             ALIAS_ERP).create(
                 cod_aluno_id=preparado["cod_aluno"],
@@ -119,6 +125,7 @@ def salvar_avaliacao(dados, fallback):
                       if preparado["meta"] is not None else None),
                 observacoes=preparado["observacoes"],
                 academia_id=preparado.get("academia_id"),
+                **campos,
             )
         return avaliacao.id
 

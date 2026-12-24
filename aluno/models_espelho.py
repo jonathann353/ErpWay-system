@@ -177,6 +177,9 @@ class AvaliacaoFisicaEspelho(TenantMixin):
         max_digits=5, decimal_places=2, blank=True, null=True
     )
     observacoes = models.TextField(blank=True, null=True)
+    # Validade da avaliacao (migration 0011): ate quando ela vale
+    # antes da proxima. Legado sem validade = pendente definir.
+    validade_ate = models.DateField(blank=True, null=True)
     meta = models.DecimalField(
         max_digits=65535, decimal_places=65535, blank=True, null=True
     )

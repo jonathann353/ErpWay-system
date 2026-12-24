@@ -40,9 +40,14 @@ def _notificar_validado(contexto, conferencia):
         destinatarios.append(('instrutor', reg.cod_instrutor_id))
     _notificar(
         contexto, destinatarios, 'cadastro_validado',
-        'Cadastro validado pela administração',
-        f'O cadastro de {nome} foi validado e fechado pela '
-        'administração. Nenhuma ação pendente na conferência.',
+        {conferencia.papel: 'Seu cadastro foi validado',
+         'instrutor': 'Cadastro do seu aluno validado'},
+        {conferencia.papel:
+            'O seu cadastro foi validado e fechado pela '
+            'administração. Está tudo certo por aqui.',
+         'instrutor':
+            f'O cadastro de {nome} foi validado e fechado pela '
+            'administração. Nenhuma ação pendente na conferência.'},
         conferencia.papel, conferencia.cod_registro)
 
 
@@ -206,10 +211,16 @@ def acao_importacao(contexto, academia, acao, dados_post, arquivo,
                         ('instrutor', reg.cod_instrutor_id))
                 _notificar(
                     contexto, destinatarios, 'cadastro_devolvido',
-                    'Cadastro devolvido para correção',
-                    f'A administração devolveu o cadastro de {nome} '
-                    'para correção. Corrija pelo Meu cadastro para '
-                    'a conferência andar.',
+                    {conferencia.papel:
+                        'Seu cadastro foi devolvido para correção',
+                     'instrutor':
+                        'Cadastro do seu aluno devolvido'},
+                    {conferencia.papel:
+                        'A administração devolveu o seu cadastro '
+                        'para correção. Corrija pelo Meu cadastro.',
+                     'instrutor':
+                        f'A administração devolveu o cadastro de '
+                        f'{nome} para correção pelo aluno.'},
                     conferencia.papel, conferencia.cod_registro)
             return Resultado(mensagem="Divergencia tratada na fila.",
                              dados={"redirect": "importacao"})
@@ -284,11 +295,16 @@ def acao_conferencia(contexto, academia, cod_instrutor, dados_post,
             _notificar(
                 contexto, [('admin', None), ('aluno', cod_aluno)],
                 'cadastro_sinalizado',
-                'Divergência sinalizada no cadastro',
-                f'O instrutor sinalizou uma divergência no '
-                f'cadastro de {nome}: {divergencia} '
-                'Administração resolve ou devolve; aluno corrige '
-                'pelo Meu cadastro.',
+                {'admin': 'Divergência sinalizada no cadastro',
+                 'aluno': 'Divergência no seu cadastro'},
+                {'admin':
+                    f'O instrutor sinalizou uma divergência no '
+                    f'cadastro de {nome}: {divergencia} '
+                    'Resolva ou devolva na fila.',
+                 'aluno':
+                    f'Seu instrutor sinalizou uma divergência no '
+                    f'seu cadastro: {divergencia} '
+                    'Corrija pelo Meu cadastro.'},
                 'aluno', cod_aluno)
             return Resultado(
                 mensagem="Divergencia sinalizada para o "

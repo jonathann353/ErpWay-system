@@ -24,6 +24,7 @@ from ..core.base import (
     _log_erro_consulta, _parse_data, nome_completo, status_bool,
 )
 from ..core.servicos import ErroDominio, Resultado
+from ..core.validade import parse_data, status_validade
 
 logger = logging.getLogger(__name__)
 
@@ -330,9 +331,23 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             imc = dados_post.get('imc')
             meta = dados_post.get('meta')
             observacoes = dados_post.get('observacoes', '')
+            validade = parse_data(dados_post.get('validade_ate'))
 
             if not (cod_aluno and data_avaliacao and peso and altura and imc):
                 raise ErroDominio('Preencha todos os campos obrigatórios.')
+            if validade is None:
+                raise ErroDominio(
+                    'Informe a validade da avaliação (até quando ela '
+                    'vale antes da próxima).')
+            data_aval = parse_data(data_avaliacao)
+            if data_aval is None or validade <= data_aval:
+                raise ErroDominio(
+                    'A validade da avaliação precisa ser depois da '
+                    'data da avaliação.')
+            if not leituras_orm.coluna_validade_avaliacao_existe():
+                raise ErroDominio(
+                    'A validade da avaliação aguarda a migration 0011; '
+                    'nada foi salvo. Aplique a migration e tente de novo.')
 
             if not aluno_do_instrutor(int(cod_aluno)):
                 raise ErroDominio('', status=403)
@@ -348,7 +363,8 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                     # Meta e opcional no formulario: vazia vai como None,
                     # nunca float('') estourando erro cru na tela.
                     "meta": float(meta) if str(meta or '').strip() else None,
-                    "observacoes": observacoes
+                    "observacoes": observacoes,
+                    "validade_ate": validade.isoformat(),
                 }
             except (TypeError, ValueError):
                 raise ErroDominio('Confira os números da avaliação (peso, altura, IMC e meta).')
@@ -357,6 +373,8 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                 raise ErroDominio('Peso e altura precisam ser maiores que zero.')
 
             def fallback_supabase(dados):
+                dados = {k: v for k, v in dados.items()
+                         if k != 'validade_ate' or v}
                 resposta = (base.supabase.table('avaliacao_fisica')
                             .insert(dados).execute())
                 linhas = resposta.data or []
@@ -365,7 +383,7 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             escritas_orm.salvar_avaliacao(avaliacao, fallback_supabase)
             _notificar(contexto, [('aluno', int(cod_aluno))],
                        'avaliacao_nova', 'Nova avaliação física registrada',
-                       f"Sua avaliação física de {data_avaliacao} foi registrada pelo seu instrutor. Confira sua evolução no perfil.",
+                       f"Você recebeu uma nova avaliação física do seu instrutor, válida até {validade.strftime('%d/%m/%Y')}. Confira sua evolução no seu perfil.",
                        'aluno', int(cod_aluno))
         except ErroDominio:
             raise
@@ -402,7 +420,10 @@ def avaliacoes_do_aluno(cod_aluno):
                 'imc': av.imc,
                 'cod_instrutor': av.cod_instrutor,
                 'cod_aluno': av.cod_aluno,
-                'observacoes': getattr(av, 'observacoes', '')
+                'observacoes': getattr(av, 'observacoes', ''),
+                'validade_ate': str(getattr(av, 'validade_ate', '') or ''),
+                'validade_status': status_validade(
+                    getattr(av, 'validade_ate', None)),
             }
             for av in avaliacoes
         ]
@@ -430,6 +451,13 @@ def adicionar_treino(contexto, dados, cod_instrutor,
 
         if not all([cod_aluno, cod_instrutor, tipo_treino, dia_semana]):
             raise ErroDominio("Todos os campos obrigatórios devem ser preenchidos.")
+        validade_treino = parse_data(data.get('data_final'))
+        if validade_treino is None:
+            raise ErroDominio(
+                "Informe a validade do treino (data final).")
+        if validade_treino < data_inicio_parseada:
+            raise ErroDominio(
+                "A validade do treino não pode ser antes do início.")
 
         if not aluno_do_instrutor(int(cod_aluno)):
             raise ErroDominio("Aluno não vinculado a este instrutor.", status=403)
@@ -441,7 +469,7 @@ def adicionar_treino(contexto, dados, cod_instrutor,
             "objetivo": data.get('objetivo', ''),
             "observacoes": data.get('observacoes', ''),
             "data_inicio": data_inicio,
-            "data_final": data.get('data_final') or None,
+            "data_final": validade_treino.isoformat(),
             "dia_semana": dia_semana
         }
 
@@ -461,7 +489,7 @@ def adicionar_treino(contexto, dados, cod_instrutor,
 
         _notificar(contexto, [('aluno', int(cod_aluno))],
                    'treino_novo', 'Novo treino para você',
-                   f"Seu instrutor criou o treino {tipo_treino}. Abra seu perfil para ver os exercícios.",
+                   f"Você recebeu um novo treino ({tipo_treino}), válido até {validade_treino.strftime('%d/%m/%Y')}. Abra seu perfil para ver os exercícios.",
                    'treino', cod_treino)
         return Resultado(dados={"status": "success", "cod_treino": cod_treino,
                              "cod_aluno": int(cod_aluno),

@@ -26,13 +26,20 @@ só o admin, nunca o instrutor.
 | Primeiro acesso aceito | Admin e, se aluno, instrutor | O próprio |
 | Exclusão LGPD solicitada | Admin | — |
 | Exclusão LGPD recusada | Titular | — |
+| Treino/avaliação vencendo ou vencido | Aluno e instrutor dele | Admin (acompanha pelo KPI) |
 
-O card mostra título, mensagem com quem/sobre quem, ação
-esperada, data/hora em America/Sao_Paulo, nome e papel de quem
-fez e a origem. Marcador **Nova**/**Lida** substitui o ponto;
-tocar em qualquer parte do card marca como lida e abre a tela
-do assunto. **Marcar todas como lidas** marca só as do próprio
-destinatário na própria academia.
+O card mostra título, mensagem, ação esperada, data/hora em
+America/Sao_Paulo, nome e papel de quem fez e a origem. O texto
+fala com quem recebe: para o próprio aluno é "O seu cadastro
+foi validado", "Você recebeu uma nova avaliação física", "Seu
+treino expira em 3 dia(s) (data)"; para admin/instrutor falando
+de outra pessoa, o nome identifica de quem se trata. Marcador
+**Nova** verde/**Lida** substitui o ponto; tocar no card marca
+como lida e, quando há assunto, o botão **Abrir** leva à tela
+dele — sem assunto, tocar só marca como lida. **Marcar todas
+como lidas** marca só as do próprio destinatário na própria
+academia. Avisos de vencimento deduplicam por validade (ver
+`docs/validade-treino-avaliacao.md`).
 
 Causa do defeito anterior: o sino lia o token CSRF de
 `document.cookie`, mas o cookie é HttpOnly; o POST de marcar

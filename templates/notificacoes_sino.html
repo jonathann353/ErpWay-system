@@ -9,7 +9,7 @@ era isso que quebrava marcar como lida em silencio.{% endcomment %}
     <button type="button" class="pv-x" style="float:right" onclick="fecharNotificacoes()" aria-label="Fechar">✕</button>
     <p class="erp-eyebrow">Atualizações</p>
     <h2 class="erp-title">Notificações</h2>
-    <p class="erp-muted" id="notifResumo">O que aconteceu, quem fez, de onde veio e quando. Toque em um card para marcar como lida e abrir a tela do assunto.</p>
+    <p class="erp-muted" id="notifResumo">O que aconteceu, quem fez, de onde veio e quando. Toque em um card para marcar como lida. Quando houver assunto, o botão Abrir leva à tela dele.</p>
     <div id="notifLista" class="pv-notif-lista"></div>
     <div class="pv-notif-acoes">
       <button type="button" class="erp-btn-ghost" id="notifMarcarTodas" onclick="marcarNotificacoesLidas()">Marcar todas como lidas</button>
@@ -71,22 +71,32 @@ era isso que quebrava marcar como lida em silencio.{% endcomment %}
     }
     lista.innerHTML = itens.map(function (n) {
       var estado = n.lida ? 'Lida' : 'Nova';
-      return '<button type="button" class="pv-notif-item' + (n.lida ? ' lida' : ' nao-lida') +
-        '" data-notif-id="' + n.id + '" data-notif-destino="' + esc(n.destino || '') +
-        '" aria-label="' + esc(n.titulo) + ', ' + estado + '. Marcar como lida' +
-        (n.destino ? ' e abrir a tela do assunto' : '') + '">' +
+      return '<article class="pv-notif-item' + (n.lida ? ' lida' : ' nao-lida') +
+        '" data-notif-id="' + n.id + '">' +
+        '<button type="button" class="pv-notif-corpo" data-notif-marcar="' + n.id +
+        '" aria-label="' + esc(n.titulo) + ', ' + estado + '. Marcar como lida">' +
         '<span class="pv-notif-topo"><b>' + esc(n.titulo) + '</b>' +
         '<span class="pv-notif-estado ' + (n.lida ? 'lida' : 'nova') + '">' + estado + '</span></span>' +
         '<span class="pv-notif-msg">' + esc(n.mensagem) + '</span>' +
         (n.acao ? '<span class="pv-notif-acao">' + esc(n.acao) + '</span>' : '') +
         '<small>' + esc(n.quando) + ' · ' + esc(n.ator_nome) +
         (n.ator_papel_rotulo ? ' (' + esc(n.ator_papel_rotulo) + ')' : '') +
-        (n.origem ? ' · ' + esc(n.origem) : '') + '</small></button>';
+        (n.origem ? ' · ' + esc(n.origem) : '') + '</small></button>' +
+        (n.destino ? '<button type="button" class="pv-notif-abrir" data-notif-abrir="' + n.id +
+          '" data-notif-destino="' + esc(n.destino) + '">Abrir</button>' : '') +
+        '</article>';
     }).join('');
-    lista.querySelectorAll('[data-notif-id]').forEach(function (el) {
+    lista.querySelectorAll('[data-notif-marcar]').forEach(function (el) {
       el.addEventListener('click', function () {
-        var destino = el.getAttribute('data-notif-destino');
-        marcarNotificacoesLidas([el.getAttribute('data-notif-id')], destino);
+        marcarNotificacoesLidas([el.getAttribute('data-notif-marcar')]);
+      });
+    });
+    lista.querySelectorAll('[data-notif-abrir]').forEach(function (el) {
+      el.addEventListener('click', function (e) {
+        e.stopPropagation();
+        marcarNotificacoesLidas(
+          [el.getAttribute('data-notif-abrir')],
+          el.getAttribute('data-notif-destino'));
       });
     });
   }

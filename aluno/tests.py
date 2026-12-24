@@ -1231,6 +1231,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
                 data=json.dumps({
                     "cod_aluno": 5, "tipo_treino": "Peito",
                     "dia_semana": "terca", "data_inicio": "2026-12-22",
+                    "data_final": "2027-01-22",
                 }), content_type="application/json")
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json()["cod_treino"], 77)
@@ -1623,6 +1624,8 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
             "plataforma_convite_primeiro_acesso", {}
         )["academia_id"] = None
         colunas.setdefault("instrutor", {})["sobrenome"] = None
+        colunas.setdefault(
+            "avaliacao_fisica", {})["validade_ate"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

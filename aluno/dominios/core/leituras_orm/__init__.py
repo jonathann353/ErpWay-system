@@ -22,6 +22,7 @@ from .base import (  # noqa: F401
     _normalizar_linha,
     _valores,
     coluna_sobrenome_instrutor_existe,
+    coluna_validade_avaliacao_existe,
     marcar_sobrenome_instrutor_ausente,
     coluna_tenant_existe,
     logger,
@@ -37,5 +38,5 @@ from .contas import (  # noqa: F401
     notificacoes_do_destinatario, usuario_por_username, codigo_por_id_auth, registro_por_id_auth, registros_por_id_auth,
 )
 from .treinos import (  # noqa: F401
-    treinos_do_aluno, exercicios_dos_treinos, treinos_do_aluno_com_exercicios, avaliacoes_do_aluno, avaliacoes_cod_instrutor, treinos_do_instrutor, avaliacoes_do_instrutor, ultimos_treinos_dos_alunos, exercicio_por_id, exercicios_do_treino, contagem_treinos_instrutor, contagem_avaliacoes_instrutor,
+    treinos_do_aluno, exercicios_dos_treinos, treinos_do_aluno_com_exercicios, avaliacoes_do_aluno, avaliacoes_cod_instrutor, treinos_do_instrutor, avaliacoes_do_instrutor, ultimos_treinos_dos_alunos, exercicio_por_id, exercicios_do_treino, contagem_treinos_instrutor, contagem_avaliacoes_instrutor, treinos_validade, avaliacoes_validade,
 )

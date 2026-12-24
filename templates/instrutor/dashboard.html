@@ -66,6 +66,8 @@
       <article class="erp-kpi-card"><p class="rotulo">Meus alunos ativos</p><p class="valor">{{ alunos_ativos|default:0 }}</p><p>{{ alunos|length }} aluno(s) vinculados a você</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treino_count }}</p><p>treinos criados por você</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Avaliações no mês</p><p class="valor">{{ avaliacoes_mes }}</p><p>{{ avaliacao_count }} avaliação(ões) no total</p></article>
+      {% if kpi_validade %}<article class="erp-kpi-card"><p class="rotulo">Treinos vencendo/vencidos</p><p class="valor">{{ kpi_validade.treinos.vencendo|add:kpi_validade.treinos.vencido }}</p><p>{{ kpi_validade.treinos.sem_validade }} sem validade definida</p></article>
+      <article class="erp-kpi-card"><p class="rotulo">Avaliações vencendo/vencidas</p><p class="valor">{{ kpi_validade.avaliacoes.vencendo|add:kpi_validade.avaliacoes.vencido }}</p><p>{{ kpi_validade.avaliacoes.sem_validade }} sem validade · {{ kpi_validade.evolucao.alunos_com_historico }} com histórico</p></article>{% endif %}
       <article class="erp-kpi-card"><p class="rotulo">Alunos inativos</p><p class="valor">{{ alunos_inativos|default:0 }}</p><p>sem pagamento aprovado recente</p></article>
     </section>
 
@@ -440,7 +442,7 @@
       <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required class="erp-input">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div><label class="text-sm font-semibold">Data de início</label><input name="data_inicio" type="date" value="{{ hoje_iso }}" class="erp-input"></div>
-        <div><label class="text-sm font-semibold">Data final</label><input name="data_final" type="date" class="erp-input"></div>
+        <div><label class="text-sm font-semibold">Validade do treino</label><input name="data_final" type="date" class="erp-input" required></div>
       </div>
       <select name="dia_semana" required class="erp-select">
         <option value="">Selecione o dia da semana</option>
@@ -543,6 +545,7 @@
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div><label class="text-sm font-semibold">Data da Avaliação</label><input type="date" name="data_avaliacao" id="dataAvaliacao" class="erp-input" required></div>
+        <div><label class="text-sm font-semibold">Validade da avaliação</label><input type="date" name="validade_ate" id="validadeAvaliacao" class="erp-input" required></div>
         <div><label class="text-sm font-semibold">Peso (kg)</label><input type="number" name="peso" id="peso" step="0.1" class="erp-input" oninput="calcularIMC()" required></div>
         <div><label class="text-sm font-semibold">Altura (m)</label><input type="number" name="altura" id="altura" step="0.01" class="erp-input" oninput="calcularIMC()" required></div>
         <div><label class="text-sm font-semibold">IMC</label><input type="number" name="imc" id="imc" step="0.01" class="erp-input" readonly></div>

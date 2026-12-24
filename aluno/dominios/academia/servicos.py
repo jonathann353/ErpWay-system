@@ -270,8 +270,12 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         else:
             destinatarios = [('aluno', cod_aluno)]
         _notificar(contexto, destinatarios, 'aluno_editado',
-                   'Cadastro do aluno atualizado',
-                   f"{nome_aluno}: " + '; '.join(mudancas) + '.',
+                   {'aluno': 'Seus dados foram atualizados',
+                    'instrutor': 'Cadastro do seu aluno atualizado'},
+                   {'aluno': 'Os seus dados foram atualizados: '
+                    + '; '.join(mudancas) + '.',
+                    'instrutor': f"{nome_aluno}: "
+                    + '; '.join(mudancas) + '.'},
                    'aluno', cod_aluno)
     except Exception:
         logger.exception('Aluno %s atualizado, mas falhou ao notificar', cod_aluno)
@@ -396,8 +400,15 @@ def excluir_aluno(contexto, cod_aluno, revogar_convite):
         nome_aluno = nome_completo(antes.get('nome'), antes.get('sobrenome')) or 'Aluno'
         _notificar(contexto, [('instrutor', antes.get('Cod_instrutor')),
                              ('aluno', cod_aluno)], 'aluno_excluido',
-                   'Aluno removido da sua lista',
-                   f"{nome_aluno} foi excluído ou inativado pela administração.",
+                   {'instrutor': 'Aluno removido da sua lista',
+                    'aluno': 'Seu cadastro foi encerrado'},
+                   {'instrutor':
+                    f"{nome_aluno} foi excluído ou inativado pela "
+                    "administração.",
+                    'aluno':
+                    'A administração excluiu ou inativou o seu '
+                    'cadastro. Fale com a academia se isso não '
+                    'era esperado.'},
                    'aluno', cod_aluno)
     return Resultado(mensagem=msg)
 
@@ -512,6 +523,9 @@ def dados_dashboard():
         avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
             lambda: base.supabase.table("avaliacao_fisica")
             .select('*').limit(1000).execute().data or []),
+        treinos_validade=lambda: leituras_orm.treinos_validade(
+            lambda: base.supabase.table("treino").select('*')
+            .limit(1000).execute().data or []),
         agenda=lambda: leituras_orm.aulas_experimentais(
             lambda: base.supabase.table("aulas_experimentais").select("*")
             .order("data_aula", desc=False).limit(20).execute().data or []),
@@ -655,6 +669,13 @@ def dados_dashboard():
         agenda_disponivel = False
         aulas_experimentais = []
 
+    # KPI validade/evolucao: ultimo treino/avaliacao por aluno.
+    from ..core.validade import resumo_validade
+    _treinos_val = _buscas.get('treinos_validade')
+    _aval_val = _buscas.get('avaliacoes')
+    kpi_validade = resumo_validade(
+        [] if isinstance(_treinos_val, Exception) else (_treinos_val or []),
+        [] if isinstance(_aval_val, Exception) else (_aval_val or []))
     planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
         aulas_experimentais, mapa_instrutores, planos)
@@ -695,6 +716,7 @@ def dados_dashboard():
         'aulas_experimentais': aulas_experimentais,
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
+        'kpi_validade': kpi_validade,
     }
 
 

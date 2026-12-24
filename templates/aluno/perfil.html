@@ -64,7 +64,7 @@
                 <div class="pv-card-body">
                 {% if treino_hoje %}
                 <button type="button" class="pv-treino-hoje" onclick="openModal('modalTreino-{{ treino_hoje.cod_treino }}')" aria-label="Abrir exercícios do treino {{ treino_hoje.tipo_treino }}">
-                    <span class="pv-th-topo"><span class="pv-pill {% if treino_hoje_eh_hoje %}ok{% else %}grey{% endif %}">{% if treino_hoje_eh_hoje %}Hoje{% else %}Mais recente{% endif %}</span><span class="pv-th-periodo">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }}</span></span>
+                    <span class="pv-th-topo"><span class="pv-pill {% if treino_hoje_eh_hoje %}ok{% else %}grey{% endif %}">{% if treino_hoje_eh_hoje %}Hoje{% else %}Mais recente{% endif %}</span><span class="pv-th-periodo">{{ treino_hoje.data_inicio|date:"d/m/Y" }} → {{ treino_hoje.data_final|date:"d/m/Y" }} · {{ treino_hoje.validade_status.rotulo }}</span></span>
                     <h3 class="pv-th-nome">{{ treino_hoje.tipo_treino }}</h3>
                     {% if treino_hoje.objetivo %}<p class="pv-th-objetivo">{{ treino_hoje.objetivo }}</p>{% endif %}
                     <span class="pv-th-progresso" data-progresso-card><span class="pv-progresso-topo"><span>Progresso</span><b data-progresso-texto></b></span><span class="pv-progresso-barra"><span data-progresso-fill></span></span></span>
@@ -157,6 +157,7 @@
                 <article class="erp-panel">
                     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
                         <h3 class="text-lg font-bold">Avaliação de {{ ultima_avaliacao.data_avaliacao|date:"d/m/Y" }}</h3>
+                        <p class="erp-muted text-sm">{{ ultima_avaliacao.validade_status.rotulo }}</p>
                         <span class="erp-chip ativo">Completa</span>
                     </div>
                     <dl class="grid grid-cols-2 gap-4 text-sm">

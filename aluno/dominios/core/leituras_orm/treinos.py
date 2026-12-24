@@ -79,7 +79,8 @@ def avaliacoes_cod_instrutor(fallback):
     return _ler(
         "avaliacoes por instrutor",
         lambda: _consultar(
-            "avaliacao_fisica", campos=("cod_instrutor_id",)),
+            "avaliacao_fisica", campos=("cod_instrutor_id", "cod_aluno_id",
+                    "data_avaliacao", "validade_ate", "peso", "id")),
         fallback,
     )
 
@@ -92,7 +93,7 @@ def treinos_do_instrutor(cod_instrutor, fallback):
             "treino", {"cod_instrutor_id": cod_instrutor},
             ordem=("-data_inicio", "-cod_treino"),
             campos=("cod_treino", "tipo_treino", "data_inicio",
-                    "cod_aluno_id", "criado_em")),
+                    "data_final", "cod_aluno_id", "criado_em")),
         fallback,
     )
 
@@ -104,7 +105,7 @@ def avaliacoes_do_instrutor(cod_instrutor, fallback):
         lambda: _consultar(
             "avaliacao_fisica", {"cod_instrutor_id": cod_instrutor},
             ordem=("-data_avaliacao", "-id"),
-            campos=("id", "data_avaliacao", "cod_aluno_id")),
+            campos=("id", "data_avaliacao", "validade_ate", "peso", "cod_aluno_id")),
         fallback,
     )
 
@@ -150,5 +151,41 @@ def contagem_avaliacoes_instrutor(cod_instrutor, fallback):
         "contagem de avaliacoes do instrutor",
         lambda: _filtrar_tenant(AvaliacaoFisicaEspelho.objects.using(ALIAS_ERP))
         .filter(cod_instrutor_id=cod_instrutor).count(),
+        fallback,
+    )
+
+
+def treinos_validade(fallback, cod_aluno=None, cod_instrutor=None):
+    """Treinos para KPI/avisos de validade (tenant aplicado)."""
+    filtros = {}
+    if cod_aluno is not None:
+        filtros["cod_aluno_id"] = cod_aluno
+    if cod_instrutor is not None:
+        filtros["cod_instrutor_id"] = cod_instrutor
+    return _ler(
+        "treinos validade",
+        lambda: _consultar(
+            "treino", filtros, ordem=("-data_inicio", "-cod_treino"),
+            campos=("cod_treino", "tipo_treino", "data_inicio",
+                    "data_final", "cod_aluno_id", "cod_instrutor_id",
+                    "conclusao")),
+        fallback,
+    )
+
+
+def avaliacoes_validade(fallback, cod_aluno=None, cod_instrutor=None):
+    """Avaliacoes para KPI/avisos; pre-0011 sem validade_ate."""
+    filtros = {}
+    if cod_aluno is not None:
+        filtros["cod_aluno_id"] = cod_aluno
+    if cod_instrutor is not None:
+        filtros["cod_instrutor_id"] = cod_instrutor
+    return _ler(
+        "avaliacoes validade",
+        lambda: _consultar(
+            "avaliacao_fisica", filtros,
+            ordem=("-data_avaliacao", "-id"),
+            campos=("id", "data_avaliacao", "validade_ate", "peso",
+                    "cod_aluno_id", "cod_instrutor_id")),
         fallback,
     )

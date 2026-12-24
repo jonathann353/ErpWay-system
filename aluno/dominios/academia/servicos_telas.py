@@ -21,6 +21,7 @@ from ..core.base import (
 from ..pagamentos.servicos import (
     consultar_planos_supabase, plano_atual_do_aluno,
 )
+from ..core.validade import parse_data, resumo_validade, status_validade
 from ..treinos.servicos import (
     _catalogo_gifs, _dia_criacao_treino, gif_do_exercicio,
 )
@@ -162,6 +163,7 @@ def dados_perfil(cod_aluno):
                             data_final = None
 
                         treino = {
+                            'validade_status': status_validade(data_final),
                             'cod_treino': treino_data.get('cod_treino'),
                             'tipo_treino': treino_data.get('tipo_treino'),
                             'objetivo': treino_data.get('objetivo'),
@@ -225,6 +227,12 @@ def dados_perfil(cod_aluno):
         lista_avaliacoes = _buscas['avaliacoes'] or []
         if True:
             for item in lista_avaliacoes:
+                item = dict(item)
+                item['validade_status'] = status_validade(
+                    item.get('validade_ate'))
+                if item.get('validade_ate'):
+                    item['validade_ate'] = parse_data(
+                        item['validade_ate'])
                 avaliacao = SimpleNamespace(**item)
                 if hasattr(avaliacao, 'data_avaliacao') and isinstance(avaliacao.data_avaliacao, str):
                     try:
@@ -448,6 +456,7 @@ def dados_dashboard_instrutor(cod_instrutor):
             'hoje_iso': hoje.isoformat(),
             'aulas_experimentais': [], 'aulas_experimentais_detalhes': [],
             'agenda_disponivel': False,
+            'kpi_validade': resumo_validade([], []),
             'error': 'Erro ao carregar seus alunos agora.',
         }
 
@@ -556,5 +565,6 @@ def dados_dashboard_instrutor(cod_instrutor):
         'aulas_experimentais': aulas_experimentais,
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
+        'kpi_validade': resumo_validade(treinos_todos, avaliacoes_todas),
     }
     return context
