@@ -4,15 +4,18 @@ Plataforma web de gestão para academias, desenvolvida por
 [Jonathan Nunes](https://github.com/jonathann353): alunos,
 instrutores, planos, treinos e avaliações físicas, agenda de aulas
 experimentais, financeiro com Pix, notificações entre páginas e
-relatórios, com uma área para cada papel — admin, instrutor e
-aluno — e cada papel vendo só o que é dele.
+relatórios, com uma área para cada papel — dono da plataforma,
+admin, instrutor e aluno — e cada papel vendo só o que é dele.
+Um sistema só atende várias academias, com dados isolados por
+academia e configuração e módulos por academia, sem fork por
+cliente.
 
-> Estado atual: projeto em evolução, ainda não é produto de
-> produção. Esta é a branch `main`, que opera uma academia. A
-> evolução para várias academias está na branch `fase1`, em
-> validação, descrita no fim deste README.
+> Estado atual: a evolução multi-academia foi integrada à
+> `main`, validada localmente e com as migrations aplicadas no
+> banco de teste, com backup e backfill. Ainda não é produto de
+> produção: não há deploy público nem clientes em operação.
 
-## O que funciona hoje na `main`
+## O que funciona hoje
 
 - **Admin** — gestão de alunos e instrutores em modais na própria
   área, sem entrar no perfil da pessoa como se fosse ela
@@ -29,6 +32,17 @@ aluno — e cada papel vendo só o que é dele.
 - **Notificações** — sino nas três áreas mostrando o que mudou,
   quando e por quem, com reflexo imediato entre páginas.
   Pagamento realizado notifica só o admin, nunca o instrutor.
+- **Dono da plataforma** — área separada, com login próprio e
+  autenticação em dois fatores: cadastra cada academia, ativa
+  módulos e convida por e-mail o responsável, que assume a
+  administração da própria academia.
+- **Convites** — primeiro acesso por e-mail para responsável,
+  alunos e instrutores, com cadastro público fechado.
+- **Implantação** — importador de planilha com prévia sem gravar,
+  lote rastreável e reversível, e onboarding assistido com fila
+  de conferência.
+- **LGPD operacional** — privacidade, termos, consentimento
+  registrado e exportação dos próprios dados.
 - **Interface** — tema escuro grafite/preto com amarelo da marca,
   responsivo, menu lateral no desktop e barra inferior no
   celular, modais centralizados que fecham por X, clique fora,
@@ -40,15 +54,14 @@ aluno — e cada papel vendo só o que é dele.
 - **Frontend:** templates Django, Tailwind CSS, CSS próprio e
   JavaScript
 - **Banco de dados:** PostgreSQL no Supabase
-- **API separada:** na `main`, parte dos dados de aluno, instrutor
-  e treino passa por uma API Flask separada, autenticada por
-  chave compartilhada (`X-API-Key`) configurada por variável de
-  ambiente
+- **Acesso a dados:** ORM do Django sobre o PostgreSQL, com
+  fallback direto ao Supabase; a antiga API Flask separada foi
+  aposentada no ERP, sem chamadas, URL ou chave no código
 - **Pagamentos:** Mercado Pago (Pix)
 - **Relatórios:** ReportLab e matplotlib
 - **Servidor:** Gunicorn (ver `Procfile`)
 - **Testes:** `unittest` do Django, com mocks — nenhum teste
-  chama Supabase, Mercado Pago ou a API Flask de verdade
+  chama Supabase ou Mercado Pago de verdade
 
 Não há JWT, chatbot com IA, Channels/Redis nem Pytest neste
 repositório; versões antigas deste README prometiam isso por
@@ -69,8 +82,7 @@ engano.
 ## Como executar localmente
 
 Pré-requisitos: Python 3.12+, um projeto no Supabase com as
-tabelas do sistema e a API Flask separada acessível (ou rode
-apenas os testes, que usam mocks).
+tabelas do sistema (ou rode apenas os testes, que usam mocks).
 
 ```bash
 git clone https://github.com/jonathann353/ErpWay-system.git
@@ -88,7 +100,7 @@ valores de exemplo:
 
 - `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`
-- `API_FLASK_KEY` (chave compartilhada com a API Flask)
+- `ERP_DB_HOST`, `ERP_DB_NAME`, `ERP_DB_USER`, `ERP_DB_PASSWORD`
 - `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY`,
   `MERCADO_PAGO_NOTIFICATION_URL`, `MERCADO_PAGO_WEBHOOK_SECRET`
 - `DJANGO_ALLOW_TUNNEL` (somente desenvolvimento)
@@ -98,9 +110,11 @@ Nenhum valor real vai para o repositório.
 ## Testes
 
 ```bash
-python manage.py test --settings=erpway.test_settings
+python manage.py test aluno --settings=erpway.test_settings
 python manage.py check --settings=erpway.test_settings
 ```
+
+São 294 testes automatizados.
 
 ## Estrutura
 
@@ -116,30 +130,20 @@ ErpWay-system/
 └── Procfile      # Comando de execução (Gunicorn)
 ```
 
-## Evolução em validação: branch `fase1`
+## Estado e pendências honestas
 
-A branch `fase1` prepara o sistema para atender várias
-academias como produto, ainda sem merge nesta `main` e sem
-deploy. Já implementado em código, com 273 testes automatizados:
+A arquitetura multi-academia está integrada e validada no banco
+de teste: isolamento entre academias, área do dono, convites,
+trial vencido somente leitura, Pix idempotente com
+reconciliação, importador e onboarding, views e serviços por
+domínio e preparação de produção.
 
-- Banco único pelo ORM do Django e aposentadoria da API Flask
-  no ERP, sem chamadas, URL ou chave restantes no código.
-- Área do dono da plataforma, separada do admin de cada
-  academia, com login próprio, cadastro de academias, módulos
-  por academia e autenticação em dois fatores.
-- Convite e primeiro acesso por e-mail para o responsável da
-  academia, alunos e instrutores, com cadastro público fechado.
-- Isolamento de dados entre academias, trial vencido somente
-  leitura, Pix idempotente com reconciliação, importador de
-  planilha com prévia e onboarding assistido.
-- Views e serviços organizados por domínio, preparação de
-  produção e LGPD operacional (privacidade, termos, consentimento
-  e exportação dos próprios dados).
-
-Pendências honestas: a validação local completa e a aplicação
-das migrations novas no banco de teste, com backup e backfill,
-ainda não foram feitas. Por isso a `fase1` não é apresentada
-como produção nem como produto pronto para venda.
+Ainda falta para vender como produto: deploy público com webhook
+do Mercado Pago registrado, cobrança da assinatura do próprio
+sistema, revisão jurídica dos textos de LGPD e a aposentadoria
+operacional do serviço antigo da API Flask. Por isso o projeto
+não é apresentado como produção nem como produto pronto para
+venda.
 
 ## Autor
 
