@@ -1,0 +1,65 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Primeiro acesso | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-auth-split">
+  <section class="erp-auth-hero">
+    <a class="erp-logo" href="{% url 'login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Primeiro acesso</small></span></a>
+    {% if academia %}
+    <h1>{{ academia.nome }}<br>já está <em>pronta.</em></h1>
+    <p>Você foi convidado(a) para assumir a administração desta academia como {{ papel_rotulo }}. Crie seu usuário e sua senha para entrar.</p>
+    <div class="erp-auth-stats" aria-hidden="true">
+      <div class="erp-auth-stat"><strong>Academia</strong><small>{{ academia.nome }}</small></div>
+      <div class="erp-auth-stat"><strong>Papel</strong><small>{{ papel_rotulo }}</small></div>
+      <div class="erp-auth-stat"><strong>Convite</strong><small>uso único</small></div>
+    </div>
+    {% elif primeiro_acesso and convite %}
+    <h1>Seu primeiro<br><em>acesso.</em></h1>
+    <p>{% if nome_convidado %}Olá, {{ nome_convidado }}. {% endif %}A administração da academia cadastrou você como {{ papel_rotulo }}. Crie seu usuário e sua senha para entrar.</p>
+    <div class="erp-auth-stats" aria-hidden="true">
+      <div class="erp-auth-stat"><strong>Papel</strong><small>{{ papel_rotulo }}</small></div>
+      <div class="erp-auth-stat"><strong>Convite</strong><small>uso único</small></div>
+      <div class="erp-auth-stat"><strong>Validade</strong><small>7 dias</small></div>
+    </div>
+    {% else %}
+    <h1>Convite de<br>primeiro <em>acesso.</em></h1>
+    <p>Este é o caminho de quem foi convidado pela academia para criar o próprio usuário e senha.</p>
+    {% endif %}
+  </section>
+  <section class="erp-auth-card">
+    <h1>Primeiro acesso</h1>
+    {% if estado %}
+    <div class="erp-alert erp-alert-erro" role="alert">{{ mensagem_estado }}</div>
+    <a class="erp-auth-switch" href="{% url 'login' %}">Ir para o login da academia <strong>&rarr;</strong></a>
+    {% else %}
+    <p class="sub">Convite para <strong>{{ convite.email }}</strong>, válido até {{ convite.expira_em|date:"d/m/Y" }}. Ao aceitar, você entra direto como {{ papel_rotulo }}{% if academia %} da {{ academia.nome }}{% endif %}.</p>
+    {% if erros %}{% for erro in erros %}<div class="erp-alert erp-alert-erro" role="alert">{{ erro }}</div>{% endfor %}{% endif %}
+    <form method="POST">
+      {% csrf_token %}
+      <div class="erp-field">
+        <label for="username" class="erp-label">Usuário</label>
+        <input type="text" id="username" name="username" autocomplete="username" class="erp-input" value="{{ valores.username|default:username_sugerido }}" maxlength="150" required>
+      </div>
+      <div class="erp-field">
+        <label for="password1" class="erp-label">Senha</label>
+        <input type="password" id="password1" name="password1" autocomplete="new-password" class="erp-input" placeholder="Crie uma senha forte" required>
+      </div>
+      <div class="erp-field">
+        <label for="password2" class="erp-label">Confirmar senha</label>
+        <input type="password" id="password2" name="password2" autocomplete="new-password" class="erp-input" placeholder="Repita a senha" required>
+      </div>
+      <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="ciencia_privacidade" required><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a>.</span></label>
+      <button type="submit" class="erp-btn">Aceitar convite e entrar &rarr;</button>
+    </form>
+    {% endif %}
+  </section>
+</main>
+<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+</body>
+</html>

@@ -1,0 +1,138 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Importação e conferência | {{ academia_nome_sessao|default:"ERP Way" }}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+<style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:420px}</style>
+</head>
+<body class="way-preview">
+<div class="pv-wrap pv-layout">
+<aside class="pv-side" aria-label="Menu lateral">
+  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+  <nav class="pv-side-nav">
+    <a class="pv-side-item" href="{% url 'dashboard' %}">Início</a>
+    <a class="pv-side-item ativo" href="{% url 'importacao' %}">Importação</a>
+    <a class="pv-side-item" href="#fila">Conferência</a>
+    <a class="pv-side-item" href="#lotes">Lotes</a>
+  </nav>
+  <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Administrador</span></div>
+  <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
+</aside>
+<main class="erp-page">
+  <header class="pv-head"><div>
+    <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Implantação</div>
+    <h1>Importação e conferência</h1>
+    <p>Planilha com prévia antes de gravar, lote rastreável e reversível. Vale para academia vindo de outro sistema ou do papel: cadastro mínimo entra, o resto vira pendência na fila.</p>
+  </div></header>
+  {% include "trial_somente_leitura.html" %}
+  {% if messages %}{% for message in messages %}
+    <section class="erp-panel" role="status"><strong>{{ message }}</strong></section>
+  {% endfor %}{% endif %}
+  {% if aviso %}<section class="erp-panel"><p>{{ aviso }}</p></section>{% endif %}
+
+  {% if academia and disponivel %}
+  <section class="erp-panel" aria-label="Enviar planilha">
+    <div class="erp-panel-head"><div><h2>Enviar planilha</h2>
+    <p class="sub">CSV do modelo (coluna tipo) ou XLSX com abas instrutores, planos e alunos. Até 2 MB e 5.000 linhas. O arquivo é descartado depois do processamento; fica só o hash no lote.</p></div>
+    <a class="erp-btn erp-btn-ghost erp-btn-sm" href="{% url 'importacao_modelo' %}">Baixar modelo CSV</a></div>
+    <form method="post" enctype="multipart/form-data" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+      {% csrf_token %}<input type="hidden" name="acao" value="previa">
+      <label class="erp-field">Planilha
+        <input class="erp-input" type="file" name="planilha" accept=".csv,.xlsx" required>
+      </label>
+      <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Fazer prévia</button>
+    </form>
+    <p class="erp-muted">Senha nunca é migrada: aluno e instrutor importados recebem acesso pelo convite de primeiro acesso. Financeiro entra como situação inicial, sem histórico inventado.</p>
+  </section>
+
+  {% if previa %}
+  <section class="erp-panel" aria-label="Prévia da importação">
+    <div class="erp-panel-head"><div><h2>Prévia — nada gravado ainda</h2>
+    <p class="sub">{{ previa.resumo.linhas }} linha(s): {{ previa.resumo.novos }} novo(s), {{ previa.resumo.ja_existentes }} já existente(s), {{ previa.resumo.erros }} erro(s), {{ previa.resumo.pendencias }} pendência(s).</p></div></div>
+    {% if previa.erros %}
+    <h3>Erros — corrija a planilha</h3>
+    <div class="imp-scroll"><table class="imp-table"><thead><tr><th>Linha</th><th>Tipo</th><th>Campo</th><th>Problema</th></tr></thead>
+    <tbody>{% for erro in previa.erros %}<tr><td>{{ erro.linha|default:"—" }}</td><td>{{ erro.tipo }}</td><td>{{ erro.campo }}</td><td>{{ erro.mensagem }}</td></tr>{% endfor %}</tbody></table></div>
+    {% endif %}
+    {% if previa.pendencias %}
+    <h3>Pendências — entra e completa depois</h3>
+    <div class="imp-scroll"><table class="imp-table"><thead><tr><th>Linha</th><th>Tipo</th><th>Campo</th><th>Pendência</th></tr></thead>
+    <tbody>{% for pendencia in previa.pendencias %}<tr><td>{{ pendencia.linha }}</td><td>{{ pendencia.tipo }}</td><td>{{ pendencia.campo }}</td><td>{{ pendencia.mensagem }}</td></tr>{% endfor %}</tbody></table></div>
+    {% endif %}
+    {% if not previa.erros %}
+    <form method="post" style="margin-top:16px">
+      {% csrf_token %}<input type="hidden" name="acao" value="confirmar">
+      <input type="hidden" name="token_previa" value="{{ token_previa }}">
+      <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Confirmar importação</button>
+      <span class="erp-muted">Grava em lote transacional: ou entra tudo, ou nada.</span>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="erp-panel" id="fila" aria-label="Fila de conferência">
+    <div class="erp-panel-head"><div><h2>Fila de conferência</h2>
+    <p class="sub">Aluno completa, instrutor dá o OK, você valida e fecha. Divergência sinalizada precisa resolver ou devolver antes de validar.</p></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="acao" value="validar_lote">
+      <button class="erp-btn erp-btn-ghost erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Validar lote com OK</button></form></div>
+    {% if fila %}
+    <div class="imp-scroll"><table class="imp-table"><thead><tr><th>Quem</th><th>Papel</th><th>Estado</th><th>Pendências</th><th>Ações</th></tr></thead>
+    <tbody>{% for item in fila %}<tr>
+      <td>{{ item.nome }}{% if item.conferencia.divergencia %}<br><span class="erp-muted">{{ item.conferencia.divergencia }}</span>{% endif %}</td>
+      <td>{{ item.conferencia.papel }}</td>
+      <td>{{ item.conferencia.get_estado_display }}</td>
+      <td>{{ item.conferencia.campos_pendentes|join:", "|default:"—" }}</td>
+      <td>
+        {% if item.conferencia.estado == "sinalizado" %}
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="resolver"><input type="hidden" name="conferencia_id" value="{{ item.conferencia.pk }}"><button class="erp-btn erp-btn-ghost erp-btn-sm" type="submit">Resolver</button></form>
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="devolver"><input type="hidden" name="conferencia_id" value="{{ item.conferencia.pk }}"><button class="erp-btn erp-btn-ghost erp-btn-sm" type="submit">Devolver</button></form>
+        {% else %}
+        <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="validar"><input type="hidden" name="conferencia_id" value="{{ item.conferencia.pk }}"><button class="erp-btn erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Validar</button></form>
+        {% endif %}
+      </td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="erp-muted">Nenhum cadastro aguardando conferência.</p>{% endif %}
+  </section>
+
+  <section class="erp-panel" id="lotes" aria-label="Lotes importados">
+    <div class="erp-panel-head"><div><h2>Lotes</h2><p class="sub">Desfazer só enquanto os registros do lote não tiverem movimentação própria.</p></div></div>
+    {% if lotes %}<div class="imp-scroll"><table class="imp-table"><thead><tr><th>Lote</th><th>Quando</th><th>Arquivo</th><th>Estado</th><th>Conferência</th><th></th></tr></thead>
+    <tbody>{% for lote in lotes %}<tr><td>{{ lote.pk }}</td><td>{{ lote.criado_em|date:"d/m/Y H:i" }}</td><td>{{ lote.nome_arquivo }}</td><td>{{ lote.get_status_display }}</td>
+      <td>{{ lote.conferencia.alunos_ativos }} ativos · R$ {{ lote.conferencia.soma_mensalidades }}</td>
+      <td>{% if lote.status == "importado" %}<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirDesfazer('{{ lote.pk }}')">Desfazer</button>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="erp-muted">Nenhum lote importado ainda.</p>{% endif %}
+  </section>
+  {% endif %}
+  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados.</div></footer>
+</main>
+</div>
+
+<div id="modalDesfazer" class="erp-modal hidden" role="dialog" aria-modal="true">
+  <div class="erp-modal-card">
+    <button type="button" class="pv-x" style="float:right" onclick="fecharDesfazer()" aria-label="Fechar">✕</button>
+    <h2>Desfazer lote</h2>
+    <p>Remove somente os registros criados por este lote, se nenhum tiver movimentação própria. Quem já existia não é tocado.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="acao" value="desfazer">
+      <input type="hidden" name="lote_id" id="loteDesfazer">
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+        <button type="button" class="erp-btn-ghost" onclick="fecharDesfazer()">Cancelar</button>
+        <button type="submit" class="erp-btn">Desfazer lote</button>
+      </div></form>
+  </div>
+</div>
+<nav class="erp-bottombar" aria-label="Navegação principal">
+  <a href="{% url 'dashboard' %}">Início</a>
+  <a class="ativo" href="{% url 'importacao' %}">Importação</a>
+  <a href="#fila">Conferência</a>
+</nav>
+<script>
+function abrirDesfazer(id){document.getElementById('loteDesfazer').value=id;var m=document.getElementById('modalDesfazer');m.classList.remove('hidden');m.classList.add('flex');}
+function fecharDesfazer(){var m=document.getElementById('modalDesfazer');m.classList.remove('flex');m.classList.add('hidden');}
+document.getElementById('modalDesfazer').addEventListener('click',function(e){if(e.target===this)fecharDesfazer();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharDesfazer();});
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dois fatores do dono | ERP Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+</head>
+<body>
+<main class="erp-auth-split">
+  <section class="erp-auth-hero">
+    <a class="erp-logo" href="{% url 'dono_dashboard' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Plataforma</small></span></a>
+    <h1>Dois fatores<br>da conta do <em>dono.</em></h1>
+    <p>Senha mais código do aplicativo autenticador para entrar na área do dono. Os códigos de recuperação servem uma única vez, para quando o celular não estiver à mão.</p>
+  </section>
+  <section class="erp-auth-card">
+    <h1>Dois fatores</h1>
+    <p class="sub">Conta: <strong>{{ usuario_nome }}</strong></p>
+    {% if messages %}{% for message in messages %}<div class="erp-alert" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
+    {% if erro %}<div class="erp-alert erp-alert-erro">{{ erro }}</div>{% endif %}
+
+    {% if not tabela_existe %}
+      <div class="erp-alert erp-alert-erro">A tabela de dois fatores ainda não foi aplicada (migration 0007, passo separado com backup e plano). O login segue como antes até lá.</div>
+    {% elif ativo %}
+      <p class="sub">Os dois fatores estão <strong>ativos</strong>. O login do dono pede o código do aplicativo autenticador.</p>
+      <form method="POST" action="{% url 'dono_dois_fatores' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="desativar">
+        <div class="erp-field">
+          <label for="password" class="erp-label">Senha atual</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" class="erp-input" required>
+        </div>
+        <div class="erp-field">
+          <label for="codigo-desativar" class="erp-label">Código do autenticador ou de recuperação</label>
+          <input type="text" id="codigo-desativar" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
+        </div>
+        <button type="submit" class="erp-btn">Desativar dois fatores</button>
+      </form>
+    {% elif segredo %}
+      <p class="sub">Escaneie o QR com o aplicativo autenticador ou digite o segredo manualmente. Ele aparece <strong>só agora</strong>.</p>
+      {% if qr %}<p><img src="{{ qr }}" alt="QR para configurar o aplicativo autenticador" width="220" height="220"></p>{% endif %}
+      <p class="sub">Segredo: <strong>{{ segredo }}</strong></p>
+      <p class="sub">Códigos de recuperação (uso único, guarde fora do sistema):</p>
+      <ul>
+        {% for codigo in codigos_recuperacao %}<li><strong>{{ codigo }}</strong></li>{% endfor %}
+      </ul>
+      <form method="POST" action="{% url 'dono_dois_fatores' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="confirmar">
+        <div class="erp-field">
+          <label for="codigo-confirmar" class="erp-label">Código de 6 dígitos do aplicativo</label>
+          <input type="text" id="codigo-confirmar" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
+        </div>
+        <button type="submit" class="erp-btn">Confirmar e ativar &rarr;</button>
+      </form>
+    {% elif pendente %}
+      <p class="sub">Há uma ativação pendente. Confirme com o código do aplicativo ou recomece para gerar um novo segredo.</p>
+      <form method="POST" action="{% url 'dono_dois_fatores' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="confirmar">
+        <div class="erp-field">
+          <label for="codigo-pendente" class="erp-label">Código de 6 dígitos do aplicativo</label>
+          <input type="text" id="codigo-pendente" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
+        </div>
+        <button type="submit" class="erp-btn">Confirmar e ativar &rarr;</button>
+      </form>
+      <form method="POST" action="{% url 'dono_dois_fatores' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="iniciar">
+        <button type="submit" class="erp-btn">Recomeçar com novo segredo</button>
+      </form>
+    {% else %}
+      {% if not chave_configurada %}
+      <div class="erp-alert erp-alert-erro">Defina <strong>ERP_2FA_ENCRYPTION_KEY</strong> no .env e reinicie o servidor para ativar os dois fatores.</div>
+      {% endif %}
+      <p class="sub">Ative para o login do dono pedir, além da senha, o código do aplicativo autenticador.</p>
+      <form method="POST" action="{% url 'dono_dois_fatores' %}">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="iniciar">
+        <button type="submit" class="erp-btn" {% if not chave_configurada %}disabled{% endif %}>Ativar dois fatores &rarr;</button>
+      </form>
+    {% endif %}
+    <p class="sub"><a href="{% url 'dono_dashboard' %}">Voltar para a área do dono</a></p>
+  </section>
+</main>
+<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+</body>
+</html>

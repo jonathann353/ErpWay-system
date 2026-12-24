@@ -1,45 +1,108 @@
 from django.urls import path
-from . import views
+from .dominios.academia import importacao_views, relatorios
+from .dominios.academia import views_admin, views_aluno, views_instrutor
+from .dominios.contas import convites_views
+from .dominios.contas import views as contas_views
+from .dominios.core import base as core_base
+from .dominios.core import lgpd_views
+from .dominios.pagamentos import views as pagamentos_views
+from .dominios.plataforma import academias as plataforma_academias
+from .dominios.plataforma import views_dono as plataforma_views
+from .dominios.treinos import views as treinos_views
 
 urlpatterns = [
-    # path('politica-privacidade/', views.Politica_Privacidade, name="politica_privacidade"),
-    # path('termo-de-uso/', views.Termo_de_uso, name="termo_de_uso"),
-    path('dashboard/', views.dashboard, name='dashboard'),
-    path('Aluno/', views.Aluno, name='aluno'),
+    # Fase 6: textos legais publicos e saude do sistema.
+    path('privacidade/', lgpd_views.privacidade,
+         name='privacidade'),
+    path('termos/', lgpd_views.termos, name='termos'),
+    path('healthz/', lgpd_views.healthz, name='healthz'),
+    # Direitos do titular: exportar os proprios dados e
+    # solicitar exclusao; admin exporta a academia dele e
+    # decide as solicitacoes dela. Dono nao entra.
+    path('meus-dados/', lgpd_views.meus_dados,
+         name='meus_dados'),
+    path('meus-dados/exportar.<str:formato>',
+         lgpd_views.exportar_meus_dados,
+         name='exportar_meus_dados'),
+    path('meus-dados/academia.<str:formato>',
+         lgpd_views.exportar_academia,
+         name='exportar_academia'),
+    path('dashboard/', views_admin.dashboard, name='dashboard'),
+    path('Aluno/', views_admin.Aluno, name='aluno'),
     # path('instrutor/', views.instrutor_view, name='instrutor'),
     # path('salvar-treino/', views.salvar_treino, name='salvar_treino'),
-    path("", views.login_view, name='login'),
-    path("register/", views.register_view, name="register"),
-    path('logout/', views.logout_view, name='logout'),
-    path('Aluno/editar/<int:cod_aluno>/', views.editar_aluno, name='editar_aluno'),
-    path('buscar/', views.buscar_global, name='buscar_global'),
-    path('filtrar/', views.filtrar_alunos, name='filtrar_alunos'),
-    path('cadastrar-aluno/', views.cadastrar_aluno, name='cadastrar_aluno'),
-    path('cadastrar-instrutor/', views.cadastrar_instrutor, name='cadastrar_instrutor'),
-    path('gerenciar-plano/', views.gerenciar_plano, name='gerenciar_plano'),
-    path('agendar-aula-experimental/', views.agendar_aula_experimental, name='agendar_aula_experimental'),
-    path('relatorio/csv/', views.relatorio_csv, name='relatorio_csv'),
-    path('notificacoes/', views.notificacoes, name='notificacoes'),
-    path('notificacoes/lidas/', views.notificacoes_lidas, name='notificacoes_lidas'),
-    path('perfil/<int:cod_aluno>/', views.perfil, name='perfil'),
-    path('listar/instrutor/', views.listar_instrutores, name='listar_instrutores'),
-    path('instrutor/dashboard/', views.dashboard_instrutor, name='dashboard_instrutor_sem_codigo'),
-    path('dashboard_instrutor/<int:cod_instrutor>/', views.dashboard_instrutor, name='dashboard_instrutor'),
-    path('adicionar-treino/', views.adicionar_treino, name='adicionar_treino'),
-    path("api/treinos/aluno/<int:cod_aluno>/", views.listar_treinos_do_aluno, name="listar_treinos_do_aluno"),
-    path("adicionar-exercicios/", views.adicionar_exercicios_ao_treino, name="adicionar_exercicios_ao_treino"),
-    path('avaliacao/do/instrutor/<int:cod_instrutor>/', views.salvar_avaliacao, name='salvar_avaliacao'),
-    path('avaliacoes/<int:cod_aluno>/', views.listar_avaliacoes, name='listar_avaliacoes'),
-    path('atualizar/exercicio/<int:cod_aluno>/<int:cod_exercicio>/', views.atualizar_status, name='atualizar_status'),
-    path('pagamento/<int:cod_aluno>/', views.criar_pagamento_pix, name='criar_pagamento_pix'),
-    path('pagamento/<int:cod_aluno>/cancelar/<str:mp_payment_id>/', views.cancelar_pagamento_pix, name='cancelar_pagamento_pix'),
-    path('webhook/', views.webhook_mercadopago, name='webhook_mercadopago'),
-    path('dashboard/pagamentos/<int:cod_aluno>/', views.listar_pagamentos, name='listar_pagamentos'),
-    path('pagamento/atualizar/<str:payment_id>/', views.atualizar_status_pagamento, name='atualizar_status_pagamento'),
-    path('relatorio/pdf/<int:cod_aluno>/', views.gerar_relatorio_pdf, name='gerar_relatorio_pdf'),
-    path('relatorio/pdf/instrutor/<int:cod_instrutor>/', views.gerar_relatorio_pdf_instrutor, name='gerar_relatorio_pdf_instrutor'),
-    path('instrutor/editar/<int:cod_instrutor>/', views.editar_instrutor, name='editar_instrutor'),
-    path('Aluno/excluir/<int:cod_aluno>/', views.excluir_aluno, name='excluir_aluno'),
-    path('instrutor/excluir/<int:cod_instrutor>/', views.excluir_instrutor, name='excluir_instrutor'),
+    path("", contas_views.login_view, name='login'),
+    # Cadastro publico fechado (B02): a rota so explica que o
+    # acesso e por convite; nenhuma conta nasce nela.
+    path("register/", contas_views.register_view, name="register"),
+    # Aceite do convite de primeiro acesso: link pessoal de uso
+    # unico enviado por e-mail ao responsavel pelo contrato.
+    path('convite/<str:token>/', convites_views.convite_aceitar,
+         name='convite_aceitar'),
+    # Primeiro acesso de aluno/instrutor (B02): convite emitido
+    # pelo admin a partir do modal, aceite de uso unico.
+    path('convite/primeiro-acesso/<str:token>/',
+         convites_views.convite_primeiro_acesso_aceitar,
+         name='convite_primeiro_acesso_aceitar'),
+    path('convite-primeiro-acesso/<str:papel>/<int:codigo>/',
+         contas_views.enviar_convite_primeiro_acesso,
+         name='enviar_convite_primeiro_acesso'),
+    # Importacao assistida e onboarding: admin importa/valida na
+    # academia dele, instrutor da OK nos alunos dele, aluno e
+    # instrutor completam o proprio cadastro. Dono nao entra.
+    path('importacao/', importacao_views.importacao_view,
+         name='importacao'),
+    path('importacao/modelo.csv', importacao_views.modelo_planilha,
+         name='importacao_modelo'),
+    path('conferencia/', importacao_views.conferencia_instrutor,
+         name='conferencia_instrutor'),
+    path('completar-cadastro/', importacao_views.completar_cadastro,
+         name='completar_cadastro'),
+    path('logout/', contas_views.logout_view, name='logout'),
+    path('Aluno/editar/<int:cod_aluno>/', views_admin.editar_aluno, name='editar_aluno'),
+    path('buscar/', views_admin.buscar_global, name='buscar_global'),
+    path('filtrar/', views_admin.filtrar_alunos, name='filtrar_alunos'),
+    path('cadastrar-aluno/', views_admin.cadastrar_aluno, name='cadastrar_aluno'),
+    path('cadastrar-instrutor/', views_admin.cadastrar_instrutor, name='cadastrar_instrutor'),
+    path('gerenciar-plano/', views_admin.gerenciar_plano, name='gerenciar_plano'),
+    path('agendar-aula-experimental/', views_admin.agendar_aula_experimental, name='agendar_aula_experimental'),
+    path('relatorio/csv/', relatorios.relatorio_csv, name='relatorio_csv'),
+    path('notificacoes/', core_base.notificacoes, name='notificacoes'),
+    path('notificacoes/lidas/', core_base.notificacoes_lidas, name='notificacoes_lidas'),
+    path('perfil/<int:cod_aluno>/', views_aluno.perfil, name='perfil'),
+    path('listar/instrutor/', views_admin.listar_instrutores, name='listar_instrutores'),
+    path('instrutor/dashboard/', views_instrutor.dashboard_instrutor, name='dashboard_instrutor_sem_codigo'),
+    path('dashboard_instrutor/<int:cod_instrutor>/', views_instrutor.dashboard_instrutor, name='dashboard_instrutor'),
+    path('adicionar-treino/', treinos_views.adicionar_treino, name='adicionar_treino'),
+    path("api/treinos/aluno/<int:cod_aluno>/", treinos_views.listar_treinos_do_aluno, name="listar_treinos_do_aluno"),
+    path("adicionar-exercicios/", treinos_views.adicionar_exercicios_ao_treino, name="adicionar_exercicios_ao_treino"),
+    path('avaliacao/do/instrutor/<int:cod_instrutor>/', treinos_views.salvar_avaliacao, name='salvar_avaliacao'),
+    path('avaliacoes/<int:cod_aluno>/', treinos_views.listar_avaliacoes, name='listar_avaliacoes'),
+    path('atualizar/exercicio/<int:cod_aluno>/<int:cod_exercicio>/', treinos_views.atualizar_status, name='atualizar_status'),
+    path('pagamento/<int:cod_aluno>/', pagamentos_views.criar_pagamento_pix, name='criar_pagamento_pix'),
+    path('pagamento/<int:cod_aluno>/cancelar/<str:mp_payment_id>/', pagamentos_views.cancelar_pagamento_pix, name='cancelar_pagamento_pix'),
+    path('webhook/', pagamentos_views.webhook_mercadopago, name='webhook_mercadopago'),
+    path('dashboard/pagamentos/<int:cod_aluno>/', pagamentos_views.listar_pagamentos, name='listar_pagamentos'),
+    path('pagamento/atualizar/<str:payment_id>/', pagamentos_views.atualizar_status_pagamento, name='atualizar_status_pagamento'),
+    path('relatorio/pdf/<int:cod_aluno>/', relatorios.gerar_relatorio_pdf, name='gerar_relatorio_pdf'),
+    path('relatorio/pdf/instrutor/<int:cod_instrutor>/', relatorios.gerar_relatorio_pdf_instrutor, name='gerar_relatorio_pdf_instrutor'),
+    path('instrutor/editar/<int:cod_instrutor>/', views_admin.editar_instrutor, name='editar_instrutor'),
+    path('Aluno/excluir/<int:cod_aluno>/', views_admin.excluir_aluno, name='excluir_aluno'),
+    path('instrutor/excluir/<int:cod_instrutor>/', views_admin.excluir_instrutor, name='excluir_instrutor'),
+    # Area do dono da plataforma: papel, login e rotas proprios,
+    # separados do admin da academia (sem impersonacao).
+    path('dono/login/', plataforma_views.dono_login, name='dono_login'),
+    path('dono/sair/', plataforma_views.dono_logout, name='dono_logout'),
+    path('dono/dois-fatores/', plataforma_views.dono_dois_fatores,
+         name='dono_dois_fatores'),
+    path('dono/', plataforma_views.dono_dashboard, name='dono_dashboard'),
+    path('dono/academias/criar/', plataforma_academias.academia_criar, name='dono_academia_criar'),
+    path('dono/academias.csv', plataforma_academias.academias_csv, name='dono_academias_csv'),
+    path('dono/academias/<int:academia_id>/editar/', plataforma_academias.academia_editar, name='dono_academia_editar'),
+    path('dono/academias/<int:academia_id>/modulos/<str:modulo>/', plataforma_academias.academia_modulo, name='dono_academia_modulo'),
+    path('dono/academias/<int:academia_id>/status/', plataforma_academias.academia_status, name='dono_academia_status'),
+    path('dono/academias/<int:academia_id>/convite/<str:acao>/', plataforma_academias.academia_convite, name='dono_academia_convite'),
+    path('dono/academias/<int:academia_id>/implantacao/<str:item>/', plataforma_academias.academia_implantacao, name='dono_academia_implantacao'),
+    path('dono/academias/<int:academia_id>/revogar-admin/', plataforma_academias.academia_revogar_admin, name='dono_academia_revogar_admin'),
 
 ]

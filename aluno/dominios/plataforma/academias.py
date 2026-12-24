@@ -1,0 +1,178 @@
+"""Plataforma: gestao das academias pelo dono, visao HTTP fina.
+
+Cadastrar, editar, modulos, status, convite, implantacao e
+revogacao de admin, sem entrar na conta da academia. A regra
+mora em ``servicos.py`` (Fase 3); aqui fica gate, formulario
+e traducao do resultado para modal/redirect.
+"""
+
+import csv
+
+from django.contrib import messages
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.http import require_POST
+
+from ...models_plataforma import Academia
+from ..core.servicos import ErroDominio
+from ..plataforma.forms_plataforma import AcademiaForm, ConfiguracaoForm
+from . import base_dono, servicos
+from .base_dono import (
+    _academias_filtradas, _erros_do_formulario, _gate, _indisponivel,
+    _ip, _voltar, _voltar_com_erro,
+)
+
+
+def _base_url(request):
+    return request.build_absolute_uri('/').rstrip('/')
+
+
+def _traduzir(request, resultado):
+    nivel = resultado.dados.get('nivel', 'success')
+    getattr(messages, nivel)(request, resultado.mensagem)
+    return _voltar()
+
+
+def _traduzir_erro(request, erro):
+    if erro.status == 403 and not erro.mensagem:
+        return render(request, "403.html", status=403)
+    messages.error(request, erro.mensagem)
+    return _voltar_com_erro(
+        request, erro.dados.get('academia'), erro.dados.get('aba'))
+
+
+def _gate_disponivel(request):
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return None, recusa
+    if not base_dono._plataforma_disponivel():
+        return None, _indisponivel(request)
+    return usuario, None
+
+
+@require_POST
+def academia_revogar_admin(request, academia_id):
+    """Revogacao manual do admin, na aba Responsavel e convite."""
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    return _traduzir(request, servicos.revogar_admin(
+        usuario, _ip(request), academia_id))
+
+
+@require_POST
+def academia_criar(request):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    form = AcademiaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _erros_do_formulario(form))
+        return _voltar_com_erro(request)
+    try:
+        resultado = servicos.criar_academia(
+            usuario, _ip(request), _base_url(request),
+            form.cleaned_data)
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academia_editar(request, academia_id):
+    """Salva dados e configuracao da academia (abas Dados/Config)."""
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    academia = get_object_or_404(Academia, pk=academia_id)
+    form = AcademiaForm(request.POST, academia=academia)
+    config_form = ConfiguracaoForm(request.POST)
+    if not form.is_valid() or not config_form.is_valid():
+        erros = "; ".join(filter(None, [
+            _erros_do_formulario(form) if form.errors else "",
+            _erros_do_formulario(config_form) if config_form.errors else "",
+        ]))
+        messages.error(request, erros)
+        aba_erro = "configuracao" if config_form.errors \
+            and not form.errors else "dados"
+        return _voltar_com_erro(request, academia, aba_erro)
+    try:
+        resultado = servicos.editar_academia(
+            usuario, _ip(request), _base_url(request), academia,
+            form.cleaned_data, config_form.cleaned_data)
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academia_modulo(request, academia_id, modulo):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    try:
+        resultado = servicos.alternar_modulo(
+            usuario, _ip(request), academia_id, modulo,
+            request.POST.get("ativo"))
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academia_status(request, academia_id):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    try:
+        resultado = servicos.alterar_status(
+            usuario, _ip(request), academia_id,
+            request.POST.get("acao"), request.POST.get("motivo"))
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academia_convite(request, academia_id, acao):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    try:
+        resultado = servicos.gerenciar_convite(
+            usuario, _ip(request), _base_url(request), academia_id, acao)
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academia_implantacao(request, academia_id, item):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    try:
+        resultado = servicos.alternar_implantacao(
+            usuario, _ip(request), academia_id, item)
+    except ErroDominio as erro:
+        return _traduzir_erro(request, erro)
+    return _traduzir(request, resultado)
+
+
+@require_POST
+def academias_csv(request):
+    usuario, recusa = _gate_disponivel(request)
+    if recusa is not None:
+        return recusa
+    _resumos, filtrados, filtros = _academias_filtradas(
+        request, request.POST)
+    linhas = servicos.linhas_csv(
+        usuario, _ip(request), filtrados, filtros)
+    resposta = HttpResponse(content_type="text/csv; charset=utf-8")
+    resposta["Content-Disposition"] = \
+        'attachment; filename="erp-way-academias.csv"'
+    resposta.write("\ufeff")
+    escritor = csv.writer(resposta, delimiter=";")
+    for linha in linhas:
+        escritor.writerow(linha)
+    return resposta

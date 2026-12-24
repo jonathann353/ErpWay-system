@@ -4,12 +4,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meu Perfil | ERP Way</title>
+    <title>Meu Perfil | {{ academia_nome_sessao|default:"ERP Way" }}</title>
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
-    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         /* Os modais são abertos/fechados alternando a classe .hidden (JS existente):
@@ -26,8 +26,8 @@
 <div class="pv-wrap pv-layout">
 
 <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
-      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a><a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a><button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button></nav>
+      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a><a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a><button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><a class="pv-side-item" href="{% url 'completar_cadastro' %}"><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</a></nav>
       <div class="pv-side-user"><div class="pv-avatar">{{ aluno.nome|first|upper }}</div><div class="grow"><b>{{ aluno.nome }}</b><span>Aluno</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
@@ -37,7 +37,7 @@
         <!-- Cabeçalho do perfil -->
         <header class="pv-head" id="perfil-topo-head">
             <div>
-                <div class="k">Área do aluno</div>
+                <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Área do aluno</div>
                 <h1>Olá, {{ aluno.nome }}</h1>
                 <p>Seu treino, sua evolução e sua mensalidade, tudo no seu perfil.</p>
             </div>
@@ -45,6 +45,7 @@
             <div><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>{{ aluno.status }}{% if aluno.nome_instrutor %} · instrutor {{ aluno.nome_instrutor }}{% endif %}</span></div>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
+        {% include "trial_somente_leitura.html" %}
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
 
@@ -97,8 +98,12 @@
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
                 <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</div>
                 <p class="sub" style="margin:6px 0 16px">{% if plano_nome %}Plano {{ plano_nome }}. {% endif %}Valor direto do seu plano atual. O QR Code abre nesta mesma página.</p>
-                <button id="btnNovoPagamento" class="erp-btn" style="width:100%">Pagar com Pix</button>
-                {% if pix_pendente %}<button type="button" class="erp-btn erp-btn-ghost btn-cancelar-pix" data-mp-id="{{ pix_pendente.mp_payment_id }}" style="width:100%;margin-top:10px">Cancelar Pix pendente (R$ {{ pix_pendente.valor_fmt }})</button>{% endif %}
+                {% if pix_manual_ativo %}
+                <button id="btnNovoPagamento" class="erp-btn" style="width:100%" {% if somente_leitura %}disabled title="Somente leitura: período de teste encerrado"{% endif %}>Pagar com Pix</button>
+                {% else %}
+                <p class="pv-note">Pagamento por Pix está desativado nesta academia. Fale com a administração para pagar a mensalidade.</p>
+                {% endif %}
+                {% if pix_pendente %}<button type="button" class="erp-btn erp-btn-ghost btn-cancelar-pix" data-mp-id="{{ pix_pendente.mp_payment_id }}" style="width:100%;margin-top:10px" {% if somente_leitura %}disabled title="Somente leitura: período de teste encerrado"{% endif %}>Cancelar Pix pendente (R$ {{ pix_pendente.valor_fmt }})</button>{% endif %}
                 <div class="pv-note">O QR Code abre <b>nesta mesma página</b>, em modal nos moldes do faturamento. Nada de sair do perfil para pagar.</div>
                 <div class="erp-panel-head" style="margin-top:20px"><div><h2>Pagamentos anteriores</h2></div>
                     {% if pagamentos|length > 1 %}<button id="btnListarPagamentos" class="erp-btn erp-btn-ghost erp-btn-sm">Ver todos</button>{% endif %}</div>
@@ -179,7 +184,7 @@
         </div>
 
         <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3 mt-10 pb-4">
-            <p>© 2026 ERP Way. Todos os direitos reservados.</p>
+            <p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p>
             <nav class="flex gap-5">
             </nav>
         </footer>
@@ -285,7 +290,7 @@
                 {% else %}
                 <form method="post" action="{% url 'atualizar_status' cod_aluno ex.cod_exercicio %}">
                     {% csrf_token %}
-                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído" title="Marcar como feito"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+                    <button type="submit" name="status" value="on" class="pv-check" aria-label="Marcar exercício como concluído" title="Marcar como feito" {% if somente_leitura %}disabled{% endif %}><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
                 </form>
                 {% endif %}
             </li>
@@ -604,7 +609,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const modalPagamento = document.getElementById('modalPagamento');
     const fecharModalPagamento = document.getElementById('fecharModalPagamento');
 
-    btnNovoPagamento.addEventListener('click', () => {
+    if (btnNovoPagamento) btnNovoPagamento.addEventListener('click', () => {
         modalPagamento.classList.remove('hidden');
     });
     fecharModalPagamento.addEventListener('click', () => {

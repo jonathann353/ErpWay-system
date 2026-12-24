@@ -1,0 +1,676 @@
+"""Servicos da academia: gestao do admin sem impersonacao.
+
+Cadastro, edicao e exclusao de aluno/instrutor, plano, agenda
+e dados da dashboard, sem request/template (Fase 3). Tenant,
+trial somente-leitura, flag de aulas e limite de alunos ativos
+do plano travam aqui, via ContextoOperacao. A view autoriza,
+le o POST e traduz Resultado/ErroDominio nas mesmas mensagens
+e redirects de antes.
+"""
+
+import logging
+
+from dateutil import parser
+from django.db import IntegrityError
+
+from ..core import base, escritas_orm, leituras_orm
+from ..core.base import (
+    FUSO_SP, _completar, _foto_url, _log_erro_consulta,
+    _nome_pessoa, _parse_data, limpar_none, nome_completo,
+    status_bool, status_texto,
+)
+from ..core.servicos import ErroDominio, Resultado
+from ..pagamentos.servicos import (
+    _todos_pagamentos_dashboard, consultar_planos_supabase,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _exigir_limite_alunos(contexto):
+    """Limite do plano SaaS (B04): novo ativo so dentro do limite."""
+    academia = contexto.academia
+    if academia is None or academia.limite_alunos_ativos is None:
+        return
+    try:
+        ativos = base._alunos_ativos_agora()
+    except Exception:
+        logger.exception('Falha ao contar alunos ativos p/ limite')
+        return
+    if ativos >= academia.limite_alunos_ativos:
+        raise ErroDominio(base._mensagem_limite(
+            academia.limite_alunos_ativos, academia.plano_saas))
+
+
+def _notificar(contexto, destinatarios, *args, **kwargs):
+    if contexto.notificar is not None:
+        contexto.notificar(destinatarios, *args, **kwargs)
+
+def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
+    """Enriquece aulas experimentais para card e modal de detalhes.
+
+    So usa campos que existem em public.aulas_experimentais (nome, email,
+    telefone, tipo, cod_plano_interesse, cod_instrutor, data_aula,
+    hora_aula, objetivo, observacoes, status, criado_em). Campo vazio
+    continua vazio: a tela mostra "Nao informado", sem inventar dado.
+    Retorna (aulas, detalhes) na mesma ordem; o indice liga a linha
+    clicada ao detalhe no modal.
+    """
+    mapa_instrutores = mapa_instrutores or {}
+    mapa_planos = {}
+    for plano in planos or []:
+        if isinstance(plano, dict) and plano.get('id') is not None:
+            mapa_planos[plano['id']] = limpar_none(plano.get('nome'))
+            mapa_planos[str(plano['id'])] = limpar_none(plano.get('nome'))
+    detalhes = []
+    for aula in aulas or []:
+        if not isinstance(aula, dict):
+            continue
+        cod_instrutor = aula.get('cod_instrutor')
+        nome_instrutor = (limpar_none(aula.get('nome_instrutor'))
+                          or mapa_instrutores.get(cod_instrutor)
+                          or mapa_instrutores.get(str(cod_instrutor))
+                          or 'Não atribuído')
+        aula['nome_instrutor'] = nome_instrutor
+        data_aula = _parse_data(aula.get('data_aula'))
+        data_br = data_aula.strftime('%d/%m/%Y') if data_aula else limpar_none(aula.get('data_aula'))
+        hora_curta = limpar_none(aula.get('hora_aula'))[:5]
+        aula['data_br'] = data_br
+        aula['hora_curta'] = hora_curta
+        criado = None
+        if aula.get('criado_em'):
+            try:
+                criado = parser.parse(str(aula['criado_em']))
+                if criado.tzinfo is None:
+                    criado = criado.replace(tzinfo=FUSO_SP)
+                criado = criado.astimezone(FUSO_SP).strftime('%d/%m/%Y às %H:%M')
+            except (ValueError, TypeError):
+                criado = limpar_none(aula.get('criado_em'))
+        tipo = limpar_none(aula.get('tipo')).lower()
+        detalhes.append({
+            'nome': limpar_none(aula.get('nome')),
+            'email': limpar_none(aula.get('email')),
+            'telefone': limpar_none(aula.get('telefone')),
+            'tipo_label': {'visitante': 'Visitante', 'aluno': 'Aluno novo'}.get(tipo, limpar_none(aula.get('tipo'))),
+            'data_br': data_br,
+            'hora_curta': hora_curta,
+            'objetivo': limpar_none(aula.get('objetivo')),
+            'observacoes': limpar_none(aula.get('observacoes')),
+            'status': limpar_none(aula.get('status')),
+            'nome_instrutor': nome_instrutor,
+            'plano_nome': mapa_planos.get(aula.get('cod_plano_interesse'))
+                          or mapa_planos.get(str(aula.get('cod_plano_interesse'))) or '',
+            'criado_em_br': criado or '',
+        })
+    return aulas or [], detalhes
+
+
+def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
+                 eh_proprio_aluno, revogar_convite_se_mudou):
+    """Admin edita qualquer aluno; instrutor, só aluno vinculado a ele.
+
+    Ambos a partir da própria área (modal), sem impersonação.
+    """
+    contexto.exigir_escrita()
+
+    def inteiro(valor):
+        try:
+            return int(valor) if valor not in (None, '') else None
+        except (TypeError, ValueError):
+            return None
+
+    nome_digitado = (dados_post.get("nome") or '').strip()
+    sobrenome = (dados_post.get("sobrenome") or '').strip()
+    if "sobrenome" not in dados_post and ' ' in nome_digitado:
+        nome_digitado, sobrenome = nome_digitado.split(' ', 1)
+    # Nunca apagar dado: campo ausente/vazio no formulario preserva o
+    # valor atual (o modal pode nao ter recebido o campo da API).
+    dados = {"nome": nome_digitado}
+    for campo_post, campo_banco in (("sobrenome", "sobrenome"), ("cpf", "documento"),
+                                    ("email", "email"), ("telefone", "telefone")):
+        valor = (dados_post.get(campo_post) or '').strip()
+        if valor:
+            dados[campo_banco] = valor
+    if sobrenome and "sobrenome" not in dados:
+        dados["sobrenome"] = sobrenome
+    status_novo = status_bool(dados_post.get("status"))
+    if status_novo is not None:
+        dados["status"] = status_novo
+    if inteiro(dados_post.get("Cod_instrutor")) is not None:
+        dados["Cod_instrutor"] = inteiro(dados_post.get("Cod_instrutor"))
+    if inteiro(dados_post.get("plano")) is not None:
+        dados["Cod_plano"] = inteiro(dados_post.get("plano"))
+    if not dados["nome"]:
+        raise ErroDominio('Informe o nome do aluno.')
+    if not eh_admin:
+        # Instrutor/aluno não transferem aluno nem trocam plano pelo modal.
+        dados.pop("Cod_instrutor", None)
+        dados.pop("Cod_plano", None)
+    if eh_proprio_aluno:
+        # Aluno edita só os dados de contato dele.
+        for campo in ("documento", "status"):
+            dados.pop(campo, None)
+    antes = base._linha('aluno', 'cod_aluno', cod_aluno)
+    if not antes:
+        raise ErroDominio('', status=403)
+    if eh_admin:
+        # Relacao cruzada recusada antes de qualquer escrita.
+        if dados.get('Cod_instrutor') is not None and not base._linha(
+                'instrutor', 'cod_instrutor',
+                dados['Cod_instrutor']):
+            raise ErroDominio('', status=403)
+        if dados.get('Cod_plano') is not None and not base._linha(
+                'planos', 'id', dados['Cod_plano']):
+            raise ErroDominio('', status=403)
+    if eh_admin and dados.get('status') is True \
+            and status_bool(antes.get('status')) is not True:
+        _exigir_limite_alunos(contexto)
+    try:
+        escritas_orm.atualizar_aluno(
+            cod_aluno, dados,
+            lambda dados_supabase: base.supabase.table("aluno")
+            .update(dados_supabase).eq("cod_aluno", cod_aluno).execute())
+    except Exception as e:
+        logger.exception('Erro ao atualizar aluno %s', cod_aluno)
+        raise ErroDominio('Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
+    revogar_convite_se_mudou('aluno', cod_aluno, antes, dados)
+    # Notificacao e efeito colateral: falha aqui nao pode virar
+    # "Erro ao atualizar aluno" depois de o aluno ja ter sido salvo.
+    try:
+        mudancas = []
+        if antes.get('Cod_instrutor') != dados.get('Cod_instrutor', antes.get('Cod_instrutor')):
+            mudancas.append('instrutor alterado para ' + (
+                _nome_pessoa('instrutor', 'cod_instrutor', dados.get('Cod_instrutor'), 'novo instrutor')))
+        if antes.get('Cod_plano') != dados.get('Cod_plano', antes.get('Cod_plano')):
+            plano = base._linha('planos', 'id', dados.get('Cod_plano'))
+            mudancas.append('plano alterado para ' + (limpar_none(plano.get('nome')) or 'novo plano'))
+        if 'status' in dados and status_bool(antes.get('status')) != dados['status']:
+            mudancas.append('status agora é ' + ('Ativo' if dados['status'] else 'Inativo'))
+        if not mudancas:
+            mudancas.append('dados do cadastro atualizados')
+        nome_aluno = nome_completo(dados.get('nome'), dados.get('sobrenome') or antes.get('sobrenome'))
+        destinatarios = [('aluno', cod_aluno), ('admin', None),
+                         ('instrutor', antes.get('Cod_instrutor')),
+                         ('instrutor', dados.get('Cod_instrutor', antes.get('Cod_instrutor')))]
+        _notificar(contexto, destinatarios, 'aluno_editado',
+                   'Cadastro do aluno atualizado',
+                   f"{nome_aluno}: " + '; '.join(mudancas) + '.',
+                   'aluno', cod_aluno)
+    except Exception:
+        logger.exception('Aluno %s atualizado, mas falhou ao notificar', cod_aluno)
+    return Resultado(mensagem='Aluno atualizado com sucesso!')
+
+
+def editar_instrutor(contexto, cod_instrutor, dados_post,
+                     revogar_convite_se_mudou):
+    """Admin edita o instrutor a partir da área dele (modal)."""
+    contexto.exigir_escrita()
+    nome = (dados_post.get("nome") or '').strip()
+    if not nome:
+        raise ErroDominio('Informe o nome do instrutor.')
+    # Nunca apagar dado: campo vazio/ausente preserva o valor atual.
+    dados = {"nome": nome}
+    for campo in ("num_confef", "telefone", "email", "funcao"):
+        valor = (dados_post.get(campo) or '').strip()
+        if valor:
+            dados[campo] = valor
+    status_novo = status_bool(dados_post.get("status"))
+    if status_novo is not None:
+        dados["status"] = status_novo
+    antes = base._linha('instrutor', 'cod_instrutor', cod_instrutor)
+    if not antes:
+        raise ErroDominio('', status=403)
+    try:
+        escritas_orm.atualizar_instrutor(
+            cod_instrutor, dados,
+            lambda dados_supabase: base.supabase.table("instrutor")
+            .update(dados_supabase).eq("cod_instrutor", cod_instrutor)
+            .execute())
+        revogar_convite_se_mudou(
+            'instrutor', cod_instrutor, antes, dados)
+        _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_editado',
+                   'Seu cadastro foi atualizado',
+                   'A administração atualizou seus dados de instrutor.',
+                   'instrutor', cod_instrutor)
+    except Exception as e:
+        logger.exception('Erro ao atualizar instrutor %s', cod_instrutor)
+        raise ErroDominio('Nao foi possivel atualizar o instrutor agora. Tente de novo em alguns minutos.')
+
+
+def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
+    """Exclui de verdade; se vínculo (FK) impedir, inativa e avisa.
+
+    Retorna (ok, mensagem). Nunca quebra vínculo nem apaga histórico
+    financeiro/avaliativo ligado ao registro. Pelo ORM quando
+    configurado; o fallback reproduz o caminho Supabase anterior,
+    com o status inativo no formato da coluna de cada tabela
+    (aluno: texto 'false'; instrutor: booleano).
+    """
+    status_inativo = 'false' if tabela == 'aluno' else False
+
+    def fallback_supabase():
+        try:
+            base.supabase.table(tabela).delete().eq(coluna, codigo).execute()
+            return 'excluido'
+        except Exception:
+            base.supabase.table(tabela).update(
+                {"status": status_inativo}).eq(coluna, codigo).execute()
+            return 'inativado'
+
+    try:
+        modo = escritas_orm.excluir_ou_inativar(
+            tabela, codigo, fallback_supabase)
+    except Exception:
+        logger.exception('Erro ao excluir/inativar %s %s', tabela, codigo)
+        return False, f'Nao foi possivel excluir {rotulo.lower()} agora. Tente de novo em alguns minutos.'
+    if modo == 'inativado':
+        return True, (f'{rotulo} tem registros vinculados (treinos, pagamentos ou '
+                      'avaliações), então não foi apagado: foi inativado.')
+    return True, f'{rotulo} excluído com sucesso!'
+
+
+def excluir_aluno(contexto, cod_aluno, revogar_convite):
+    contexto.exigir_escrita()
+    antes = base._linha('aluno', 'cod_aluno', cod_aluno)
+    if not antes:
+        raise ErroDominio('', status=403)
+    ok, msg = _excluir_com_fallback("aluno", "cod_aluno", cod_aluno, 'Aluno')
+    if ok:
+        revogar_convite('aluno', cod_aluno)
+    if not ok:
+        raise ErroDominio(msg)
+    if ok:
+        nome_aluno = nome_completo(antes.get('nome'), antes.get('sobrenome')) or 'Aluno'
+        _notificar(contexto, [('instrutor', antes.get('Cod_instrutor')),
+                             ('aluno', cod_aluno)], 'aluno_excluido',
+                   'Aluno removido da sua lista',
+                   f"{nome_aluno} foi excluído ou inativado pela administração.",
+                   'aluno', cod_aluno)
+    return Resultado(mensagem=msg)
+
+
+def excluir_instrutor(contexto, cod_instrutor, revogar_convite):
+    contexto.exigir_escrita()
+    if not base._linha('instrutor', 'cod_instrutor', cod_instrutor):
+        raise ErroDominio('', status=403)
+    ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
+    if ok:
+        revogar_convite('instrutor', cod_instrutor)
+    if not ok:
+        raise ErroDominio(msg)
+    if ok:
+        _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_excluido',
+                   'Cadastro de instrutor encerrado',
+                   'A administração excluiu ou inativou seu cadastro de instrutor.',
+                   'instrutor', cod_instrutor)
+    return Resultado(mensagem=msg)
+
+
+def cadastrar_aluno(contexto, dados_post):
+
+    contexto.exigir_escrita()
+    if True:
+        aluno = {
+            'nome': dados_post.get('nome'),
+            'sobrenome': dados_post.get('sobrenome', ''),
+            'documento': dados_post.get('cpf'),
+            'email': dados_post.get('email'),
+            'telefone': dados_post.get('telefone'),
+            'Cod_instrutor': dados_post.get('Cod_instrutor'),
+            'status': status_bool(dados_post.get('status')) is True,
+            'data_nascimento': dados_post.get('data_nascimento'),
+            'sexo': dados_post.get('sexo'),
+            'Cod_plano': dados_post.get('plano')
+        }
+        if not (limpar_none(aluno['nome']) and limpar_none(aluno['email'])
+                and str(aluno['Cod_instrutor'] or '').strip().isdigit()):
+            raise ErroDominio('Informe nome, e-mail e instrutor do aluno.')
+
+        if not base._linha('instrutor', 'cod_instrutor',
+                      aluno['Cod_instrutor']):
+            raise ErroDominio('Instrutor fora da sua academia.')
+        if str(aluno.get('Cod_plano') or '').strip().isdigit() \
+                and not base._linha('planos', 'id', aluno['Cod_plano']):
+            raise ErroDominio('Plano fora da sua academia.')
+        if aluno['status']:
+            _exigir_limite_alunos(contexto)
+
+        def fallback_supabase(dados):
+            # Fase 4: sem ORM, insere direto na tabela; a PK
+            # volta na linha criada pelo PostgREST.
+            resposta = base.supabase.table('aluno').insert(
+                dados).execute()
+            linhas = resposta.data or []
+            return linhas[0].get('cod_aluno') if linhas else None
+
+        try:
+            cod_aluno = escritas_orm.criar_aluno(aluno, fallback_supabase)
+            _notificar(contexto, [('instrutor', aluno.get('Cod_instrutor'))],
+                       'aluno_novo', 'Novo aluno vinculado a você',
+                       f"{nome_completo(aluno.get('nome'), aluno.get('sobrenome'))} foi cadastrado e vinculado a você.",
+                       'aluno', cod_aluno)
+        except IntegrityError:
+            raise ErroDominio('Já existe aluno com este e-mail ou documento.')
+        except Exception:
+            logger.exception('Erro ao cadastrar aluno')
+            raise ErroDominio('Nao foi possivel cadastrar o aluno agora. Tente de novo em alguns minutos.')
+    return Resultado(
+        dados={'cod_aluno': cod_aluno},
+        mensagem='Aluno cadastrado com sucesso!')
+
+
+def dados_graficos():
+    try:
+        alunos = leituras_orm.alunos(
+            lambda: base._fallback_linhas('aluno'))
+        ativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is True)
+        inativos = sum(1 for aluno in alunos if status_bool(aluno.get('status')) is False)
+        labels = ['Ativos', 'Inativos']
+        data = [ativos, inativos]
+    except Exception:
+        logger.exception('Erro ao buscar dados do grafico')
+        labels = ['Ativos', 'Inativos']
+        data = [0, 0]
+    return {'labels': labels, 'data': data}
+
+
+def dados_dashboard():
+    erros = []
+    alunos = []
+    dados_api = []
+    mapa_instrutores = {}
+
+    # Buscas independentes em paralelo pelo ORM; Supabase direto
+    # so como fallback sem ORM ou em erro de leitura.
+    _buscas = base._paralelo(
+        alunos=lambda: leituras_orm.alunos(
+            lambda: base._fallback_linhas('aluno')),
+        instrutores=lambda: leituras_orm.instrutores(
+            lambda: base._fallback_linhas('instrutor')),
+        pagamentos=_todos_pagamentos_dashboard,
+        avaliacoes=lambda: leituras_orm.avaliacoes_cod_instrutor(
+            lambda: base.supabase.table("avaliacao_fisica")
+            .select('*').limit(1000).execute().data or []),
+        agenda=lambda: leituras_orm.aulas_experimentais(
+            lambda: base.supabase.table("aulas_experimentais").select("*")
+            .order("data_aula", desc=False).limit(20).execute().data or []),
+        planos=consultar_planos_supabase,
+    )
+
+    try:
+        if isinstance(_buscas['alunos'], Exception):
+            raise _buscas['alunos']
+        dados_api = _buscas['alunos'] or []
+    except Exception as e:
+        dados_api = []
+        _log_erro_consulta('Erro ao listar alunos', e)
+        erros.append('Nao foi possivel carregar os alunos agora.')
+
+    instrutores = []
+    try:
+        if isinstance(_buscas['instrutores'], Exception):
+            raise _buscas['instrutores']
+        instrutores = _buscas['instrutores'] or []
+        # No fallback a API nao devolve email/status: completar da
+        # tabela, senao todo instrutor aparece Inativo/sem e-mail e
+        # salvar a edicao apagava os dois. Pelo ORM ja vem completo.
+        linhas_instrutor = base._linhas_supabase(
+            'instrutor', 'cod_instrutor',
+            [i.get('cod_instrutor') for i in instrutores])
+        for instrutor in instrutores:
+            _completar(instrutor, linhas_instrutor.get(instrutor.get('cod_instrutor')),
+                       ('email', 'status', 'foto', 'foto_url'))
+            instrutor['email'] = limpar_none(instrutor.get('email'))
+            instrutor['foto_url'] = _foto_url(instrutor)
+            instrutor['status'] = status_bool(instrutor.get('status'))
+        mapa_instrutores = {
+            instrutor['cod_instrutor']: instrutor['nome']
+            for instrutor in instrutores
+            if instrutor.get('cod_instrutor') is not None
+        }
+    except Exception as e:
+        _log_erro_consulta('Erro ao listar instrutores', e)
+        erros.append('Nao foi possivel carregar os instrutores agora.')
+
+    # --- Processa os alunos ---
+    total_inativos = 0
+    total_ativos = 0
+
+    # /listar/aluno nao devolve Cod_plano/foto: completar da tabela,
+    # senao o Editar sempre mostra "Sem plano".
+    linhas_aluno = base._linhas_supabase(
+        'aluno', 'cod_aluno', [a.get('cod_aluno') for a in dados_api])
+    for aluno in dados_api:
+        _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
+                   ('Cod_plano', 'foto', 'foto_url', 'documento', 'status'))
+        aluno['foto_url'] = _foto_url(aluno)
+        status = status_texto(aluno.get('status'))
+        aluno['status'] = status
+
+        # Null/vazio/desconhecido nao conta como ativo nem inativo.
+        if status == 'Ativo':
+            total_ativos += 1
+        elif status == 'Inativo':
+            total_inativos += 1
+
+        aluno['nome'] = limpar_none(aluno.get('nome'))
+        aluno['sobrenome'] = limpar_none(aluno.get('sobrenome'))
+        aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
+        cod_instrutor = aluno.get('Cod_instrutor')
+        aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
+
+        alunos.append(aluno)
+
+    total_alunos = len(alunos)
+    total_instrutores = len(instrutores)
+
+    # --- Pagamentos reais (tabela pagamentos) ---
+    pagamentos_recentes = []
+    faturamento_aprovado = 0
+    faturamento_pendente = 0
+    qtd_aprovados = 0
+    qtd_pendentes = 0
+    try:
+        resp_pag = _buscas['pagamentos']
+        if isinstance(resp_pag, Exception):
+            raise resp_pag
+        todos_pagamentos = resp_pag or []
+        pagamentos_recentes = todos_pagamentos[:50]
+        for pag in todos_pagamentos:
+            valor_pag = float(pag.get('valor') or 0)
+            status_pag = str(pag.get('status') or '').lower()
+            if status_pag in ('approved', 'aprovado'):
+                faturamento_aprovado += valor_pag
+                qtd_aprovados += 1
+            elif status_pag in ('pending', 'pendente', 'in_process'):
+                faturamento_pendente += valor_pag
+                qtd_pendentes += 1
+    except Exception:
+        pagamentos_recentes = []
+
+    soma_valores = faturamento_aprovado
+    ultimo_valor_pago = float(pagamentos_recentes[0].get('valor') or 0) if pagamentos_recentes else 0
+
+    # --- Carga de alunos por instrutor ---
+    carga = {}
+    for aluno in alunos:
+        cod = aluno.get('Cod_instrutor')
+        if cod is not None:
+            carga[cod] = carga.get(cod, 0) + 1
+    for instrutor in instrutores:
+        instrutor['total_alunos'] = carga.get(instrutor.get('cod_instrutor'), 0)
+    instrutor_menor_carga = min(instrutores, key=lambda i: i.get('total_alunos', 0), default=None)
+
+    # --- Avaliações por instrutor (relatório) ---
+    avaliacoes_por_instrutor = {}
+    try:
+        resp_aval = _buscas['avaliacoes']
+        if isinstance(resp_aval, Exception):
+            raise resp_aval
+        for aval in (resp_aval or []):
+            cod = aval.get('cod_instrutor')
+            if cod is not None:
+                avaliacoes_por_instrutor[cod] = avaliacoes_por_instrutor.get(cod, 0) + 1
+    except Exception:
+        avaliacoes_por_instrutor = {}
+    for instrutor in instrutores:
+        instrutor['total_avaliacoes'] = avaliacoes_por_instrutor.get(instrutor.get('cod_instrutor'), 0)
+
+    # --- Agenda de aulas experimentais (tabela nova, pode ainda não existir) ---
+    aulas_experimentais = []
+    agenda_disponivel = True
+    try:
+        resp_agenda = _buscas['agenda']
+        if isinstance(resp_agenda, Exception):
+            raise resp_agenda
+        aulas_experimentais = resp_agenda or []
+    except Exception:
+        agenda_disponivel = False
+        aulas_experimentais = []
+
+    planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
+    aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
+        aulas_experimentais, mapa_instrutores, planos)
+    return erros, {
+        'alunos': alunos,
+        'total_alunos': total_alunos,
+        'total_instrutores': total_instrutores,
+        'total_inativos': total_inativos,
+        'total_ativos': total_ativos,
+        'instrutores': instrutores,
+        'instrutores_carga': sorted(instrutores, key=lambda i: i.get('total_alunos', 0), reverse=True),
+        'instrutor_menor_carga': instrutor_menor_carga,
+        'soma_valores': soma_valores,
+        'ultimo_pagamento': ultimo_valor_pago,
+        'planos': planos,
+        'pagamentos_recentes': pagamentos_recentes,
+        'faturamento_aprovado': faturamento_aprovado,
+        'faturamento_pendente': faturamento_pendente,
+        'qtd_aprovados': qtd_aprovados,
+        'qtd_pendentes': qtd_pendentes,
+        'aulas_experimentais': aulas_experimentais,
+        'aulas_experimentais_detalhes': aulas_detalhes,
+        'agenda_disponivel': agenda_disponivel,
+    }
+
+
+def cadastrar_instrutor(contexto, dados_post):
+    contexto.exigir_escrita()
+    nome = (dados_post.get('nome') or '').strip()
+    if not nome:
+        raise ErroDominio('Informe o nome do instrutor.')
+    def fallback_supabase(dados):
+        resp_novo = base.supabase.table("instrutor").insert(dados).execute()
+        return ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
+
+    try:
+        novo_cod = escritas_orm.criar_instrutor({
+            "nome": nome,
+            "num_confef": dados_post.get('num_confef'),
+            "telefone": dados_post.get('telefone'),
+            "funcao": dados_post.get('funcao'),
+            "email": dados_post.get('email'),
+            "status": True,
+        }, fallback_supabase)
+        _notificar(contexto, [('instrutor', novo_cod)], 'instrutor_novo',
+                   'Bem-vindo à equipe',
+                   'Seu cadastro de instrutor foi criado pela administração.',
+                   'instrutor', novo_cod)
+    except IntegrityError:
+        raise ErroDominio('Já existe instrutor com estes dados (Confef, nome e telefone).')
+    except Exception as e:
+        logger.exception('Erro ao cadastrar instrutor')
+        raise ErroDominio('Nao foi possivel cadastrar o instrutor agora. Tente de novo em alguns minutos.')
+    return Resultado(
+        dados={'cod_instrutor': novo_cod},
+        mensagem='Instrutor cadastrado com sucesso!')
+
+
+def gerenciar_plano(contexto, dados_post):
+    contexto.exigir_escrita()
+    nome = (dados_post.get('nome') or '').strip()
+    try:
+        valor_mensal = float((dados_post.get('valor_mensal') or '0').replace(',', '.'))
+        matricula = float((dados_post.get('matricula') or '0').replace(',', '.'))
+    except ValueError:
+        raise ErroDominio('Valor do plano inválido.')
+    if not nome or valor_mensal <= 0:
+        raise ErroDominio('Informe nome e valor mensal do plano.')
+    dados = {"nome": nome, "valor_mensal": valor_mensal, "matricula": matricula}
+    plano_id = dados_post.get('plano_id')
+    try:
+        if plano_id and not base._linha('planos', 'id', plano_id):
+            raise ErroDominio('', status=403)
+        if plano_id:
+            escritas_orm.salvar_plano(
+                dados, plano_id,
+                lambda dados_supabase: base.supabase.table("planos")
+                .update(dados_supabase).eq("id", int(plano_id)).execute())
+            mensagem = 'Plano atualizado com sucesso!'
+            try:
+                codigos = leituras_orm.codigos_alunos_do_plano(
+                    int(plano_id),
+                    lambda: [a.get('cod_aluno') for a in (
+                        base.supabase.table('aluno').select('*')
+                        .eq('Cod_plano', int(plano_id)).limit(500)
+                        .execute().data or [])])
+                _notificar(contexto,
+                           [('aluno', codigo) for codigo in codigos],
+                           'plano_editado', 'Seu plano foi atualizado',
+                           f"O plano {nome} agora custa R$ {valor_mensal:.2f} por mês.",
+                           'plano', int(plano_id))
+            except Exception:
+                logger.exception('Falha ao notificar alunos do plano %s', plano_id)
+        else:
+            escritas_orm.salvar_plano(
+                dados, None,
+                lambda dados_supabase: base.supabase.table("planos")
+                .insert(dados_supabase).execute())
+            mensagem = 'Plano criado com sucesso!'
+    except ErroDominio:
+        raise
+    except Exception:
+        logger.exception('Erro ao salvar plano')
+        raise ErroDominio('Nao foi possivel salvar o plano agora. Tente de novo em alguns minutos.')
+    return Resultado(mensagem=mensagem)
+
+
+def agendar_aula_experimental(contexto, dados_post):
+    contexto.exigir_escrita()
+    contexto.exigir_modulo(
+        'aulas_experimentais',
+        'Aulas experimentais estão desativadas nesta academia.')
+    nome = (dados_post.get('nome') or '').strip()
+    cod_instrutor = dados_post.get('cod_instrutor')
+    data_aula = dados_post.get('data_aula')
+    hora_aula = dados_post.get('hora_aula')
+    if not (nome and cod_instrutor and data_aula and hora_aula):
+        raise ErroDominio('Preencha nome, instrutor, data e horário da aula experimental.')
+    if not base._linha('instrutor', 'cod_instrutor', cod_instrutor):
+        raise ErroDominio('Instrutor fora da sua academia.')
+    if dados_post.get('cod_plano_interesse') and not base._linha(
+            'planos', 'id', dados_post.get('cod_plano_interesse')):
+        raise ErroDominio('Plano fora da sua academia.')
+    try:
+        escritas_orm.agendar_aula_experimental({
+            "nome": nome,
+            "email": dados_post.get('email') or None,
+            "telefone": dados_post.get('telefone') or None,
+            "tipo": dados_post.get('tipo') or 'visitante',
+            "cod_plano_interesse": int(dados_post.get('cod_plano_interesse')) if dados_post.get('cod_plano_interesse') else None,
+            "cod_instrutor": int(cod_instrutor),
+            "data_aula": data_aula,
+            "hora_aula": hora_aula,
+            "objetivo": dados_post.get('objetivo') or None,
+            "observacoes": dados_post.get('observacoes') or None,
+            "status": "agendada",
+        }, lambda dados_supabase: base.supabase.table("aulas_experimentais")
+            .insert(dados_supabase).execute())
+        _notificar(contexto, [('instrutor', int(cod_instrutor))],
+                   'aula_experimental', 'Aula experimental agendada para você',
+                   f"{nome} tem aula experimental em {data_aula} às {hora_aula} com você.",
+                   'aula_experimental', None)
+    except Exception:
+        raise ErroDominio('Não foi possível agendar a aula experimental agora. Tente de novo em alguns minutos.')
+    return Resultado(
+        mensagem='Aula experimental agendada com sucesso!')

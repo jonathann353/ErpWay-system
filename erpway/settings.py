@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from .database import montar_configuracao_banco_erp
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -19,8 +21,6 @@ MERCADO_PAGO_WEBHOOK_SECRET = os.environ.get("MERCADO_PAGO_WEBHOOK_SECRET", "")
 MERCADO_PAGO_NOTIFICATION_URL = os.environ.get("MERCADO_PAGO_NOTIFICATION_URL", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-API_FLASK_KEY = os.environ.get("API_FLASK_KEY", "")
 
 
 # SECURITY WARNING: don't run with debug turned on in production!
@@ -30,7 +30,86 @@ ALLOWED_HOSTS = [
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
     if host.strip()
 ]
-CSRF_TRUSTED_ORIGINS = []
+CSRF_TRUSTED_ORIGINS = [
+    origem.strip()
+    for origem in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origem.strip()
+]
+
+# Producao (B07): com DEBUG desligado, cookies so via HTTPS,
+# HSTS e redirecionamento para HTTPS ligam por padrao. Local em
+# HTTP continua funcionando com DJANGO_DEBUG=True; cada trava
+# pode ser ajustada por ambiente sem tocar no codigo.
+def _env_bool(nome, padrao):
+    bruto = os.environ.get(nome)
+    if bruto is None or bruto.strip() == "":
+        return padrao
+    return bruto.strip().lower() in {"1", "true", "yes", "on"}
+
+
+_HTTPS = _env_bool("DJANGO_HTTPS", not DEBUG)
+SESSION_COOKIE_SECURE = _env_bool("DJANGO_SESSION_COOKIE_SECURE", _HTTPS)
+CSRF_COOKIE_SECURE = _env_bool("DJANGO_CSRF_COOKIE_SECURE", _HTTPS)
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = os.environ.get(
+    "DJANGO_SESSION_COOKIE_SAMESITE", "Lax")
+CSRF_COOKIE_SAMESITE = os.environ.get(
+    "DJANGO_CSRF_COOKIE_SAMESITE", "Lax")
+SECURE_SSL_REDIRECT = _env_bool("DJANGO_SECURE_SSL_REDIRECT", _HTTPS)
+SECURE_HSTS_SECONDS = int(os.environ.get(
+    "DJANGO_HSTS_SECONDS", "31536000" if _HTTPS else "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool(
+    "DJANGO_HSTS_INCLUDE_SUBDOMAINS", _HTTPS)
+SECURE_HSTS_PRELOAD = _env_bool("DJANGO_HSTS_PRELOAD", False)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = os.environ.get(
+    "DJANGO_REFERRER_POLICY", "same-origin")
+X_FRAME_OPTIONS = "DENY"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+# Atras de proxy reverso (Render e afins): so confia no cabecalho
+# de protocolo quando o ambiente declara que ha proxy na frente.
+if _env_bool("DJANGO_TRUST_PROXY_HEADERS", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = _env_bool("DJANGO_USE_X_FORWARDED_HOST", False)
+
+# Sessao: expiracao e renovacao configuraveis. Padrao de 12 horas
+# com renovacao a cada pedido (uso continuo nao cai no meio do
+# expediente; sessao esquecida expira).
+SESSION_COOKIE_AGE = int(os.environ.get(
+    "DJANGO_SESSION_COOKIE_AGE", str(12 * 60 * 60)))
+SESSION_SAVE_EVERY_REQUEST = _env_bool(
+    "DJANGO_SESSION_SAVE_EVERY_REQUEST", True)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = _env_bool(
+    "DJANGO_SESSION_EXPIRE_AT_BROWSER_CLOSE", False)
+
+# Cache compartilhado (B07): com REDIS_URL no ambiente, trava de
+# forca bruta e rate limits valem para todos os workers. Sem
+# Redis, o cache e por processo (declarado): producao com varios
+# workers deve preencher REDIS_URL.
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": os.environ.get("DJANGO_CACHE_KEY_PREFIX", "erpway"),
+        }
+    }
+    CACHE_COMPARTILHADO = True
+else:
+    CACHES = {
+        "default": {
+            "BACKEND":
+                "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "erpway-local",
+        }
+    }
+    CACHE_COMPARTILHADO = False
+
+# Chave que cifra o segredo TOTP do dono (B07). Somente no .env;
+# sem ela, a ativacao do 2FA e recusada com motivo honesto.
+ERP_2FA_ENCRYPTION_KEY = os.environ.get("ERP_2FA_ENCRYPTION_KEY", "")
 
 # Tunel de desenvolvimento (ngrok): so libera os dominios do tunel quando
 # DJANGO_ALLOW_TUNNEL=1 estiver no ambiente local. Sem a variavel, nada muda
@@ -53,13 +132,16 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Fase 6: estaticos de producao servidos pelo app com
+    # compressao e cache, sem servidor separado.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'aluno.middleware.SimpleUserMiddleware',
+    'aluno.dominios.core.middleware.SimpleUserMiddleware',
 ]
 
 ROOT_URLCONF = 'erpway.urls'
@@ -75,6 +157,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'aluno.dominios.core.contexto_academia.estado_academia',
             ],
         },
     },
@@ -92,6 +175,20 @@ DATABASES = {
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
+
+# Fase 1: PostgreSQL do ERP no alias separado ``erp``. Ele so entra
+# quando ERP_DB_HOST/NAME/USER/PASSWORD estao preenchidos no ambiente.
+# Sem isso, nada muda: telas, sessoes e testes seguem no caminho atual.
+# Leituras ERP-only usam o alias via aluno/leituras_orm.py.
+_configuracao_banco_erp = montar_configuracao_banco_erp(os.environ)
+ERP_ORM_CONFIGURADO = _configuracao_banco_erp is not None
+if ERP_ORM_CONFIGURADO:
+    DATABASES['erp'] = _configuracao_banco_erp
+
+# Tabelas novas da plataforma (academia, configuracao, flags,
+# convite, auditoria) vivem no alias erp e nunca nascem no SQLite
+# local; o restante segue como esta (docs/fase1/plataforma-router-models.md).
+DATABASE_ROUTERS = ['erpway.database_router.PlataformaRouter']
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
@@ -130,6 +227,17 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
+# Fase 6: collectstatic comprime (gzip/brotli) e o WhiteNoise
+# serve com cache longo; sem manifesto para o ambiente sem
+# collectstatic (teste/local) nao quebrar a tag static.
+STORAGES = {
+    "default": {"BACKEND":
+        "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND":
+        "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+WHITENOISE_MAX_AGE = int(os.environ.get(
+    "DJANGO_STATIC_MAX_AGE", "31536000" if not DEBUG else "0"))
 
 
 # Default primary key field type
@@ -138,8 +246,48 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+# Trava simples de forca bruta no login (janela em segundos).
+# Com REDIS_URL o contador e compartilhado entre workers (B07);
+# sem Redis, vale por processo.
+# Dono da plataforma: papel separado do admin da academia. So os
+# usernames desta allowlist (separados por virgula, somente no .env
+# local) entram em /dono/. Vazia = ninguem entra (fail closed).
+# is_superuser/is_staff nao concedem esse papel.
+PLATFORM_OWNER_USERNAMES = tuple(
+    nome.strip()
+    for nome in os.environ.get("ERP_PLATFORM_OWNER_USERNAMES", "").split(",")
+    if nome.strip()
+)
+
+LOGIN_MAX_TENTATIVAS = int(os.environ.get("DJANGO_LOGIN_MAX_TENTATIVAS", "5"))
+LOGIN_JANELA_SEGUNDOS = int(os.environ.get("DJANGO_LOGIN_JANELA_SEGUNDOS", "900"))
+
 LOGIN_REDIRECT_URL = '/aluno/'
 LOGOUT_URL = 'accounts/login/'
+
+# E-mail do convite de primeiro acesso (SMTP por ambiente).
+# Sem ERP_EMAIL_HOST/ERP_EMAIL_FROM preenchidos, o convite fica
+# "envio pendente" com o motivo na area do dono -- o sistema nunca
+# finge que enviou. ERP_EMAIL_BACKEND=console so para teste local:
+# o link (com o token) aparece no terminal, nunca em producao.
+# ERP_BASE_URL fixa a base publica do link; vazio usa o host do
+# pedido do dono (conferido por ALLOWED_HOSTS).
+EMAIL_BACKEND = os.environ.get(
+    "ERP_EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend")
+if EMAIL_BACKEND in ("console", "locmem"):
+    EMAIL_BACKEND = f"django.core.mail.backends.{EMAIL_BACKEND}.EmailBackend"
+EMAIL_HOST = os.environ.get("ERP_EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("ERP_EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("ERP_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("ERP_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("ERP_EMAIL_USE_TLS", "1").strip().lower() \
+    in {"1", "true", "yes", "on"}
+EMAIL_USE_SSL = os.environ.get("ERP_EMAIL_USE_SSL", "0").strip().lower() \
+    in {"1", "true", "yes", "on"}
+EMAIL_TIMEOUT = int(os.environ.get("ERP_EMAIL_TIMEOUT", "10"))
+DEFAULT_FROM_EMAIL = os.environ.get("ERP_EMAIL_FROM", "")
+ERP_BASE_URL = os.environ.get("ERP_BASE_URL", "").rstrip("/")
 
 
 # Logs operacionais sem payloads nem dados pessoais. O detalhe de uma
@@ -148,7 +296,7 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
-        "padrao": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+        "padrao": {"()": "erpway.log_format.FormatadorJson"},
     },
     "handlers": {
         "console": {"class": "logging.StreamHandler", "formatter": "padrao"},
@@ -162,3 +310,22 @@ LOGGING = {
         "hpack": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
+
+
+# LGPD operacional (Fase 6): canal e versao dos textos por
+# ambiente; sem contato configurado, a politica manda procurar
+# a academia em vez de inventar um canal.
+ERP_PRIVACIDADE_CONTATO_EMAIL = os.environ.get(
+    "ERP_PRIVACIDADE_CONTATO_EMAIL", "")
+ERP_CONTROLADOR_NOME = os.environ.get(
+    "ERP_CONTROLADOR_NOME", "ERP Way")
+ERP_PRIVACIDADE_VERSAO = os.environ.get(
+    "ERP_PRIVACIDADE_VERSAO", "2026-12-23.1")
+# Retencao (dias) do comando retencao_dados; expurgo so com
+# flag explicita, auditoria nunca e apagada pelo comando.
+ERP_RETENCAO_CONVITES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_CONVITES_DIAS", "365"))
+ERP_RETENCAO_NOTIFICACOES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_NOTIFICACOES_DIAS", "180"))
+ERP_RETENCAO_AUDITORIA_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_AUDITORIA_DIAS", "1825"))

@@ -1,20 +1,19 @@
-from types import SimpleNamespace
-from django.shortcuts import redirect
+"""Compatibilidade (Fase 2): ``middleware`` vive em
+``aluno.dominios.core.middleware``. So reexportacao; codigo
+novo importa do dominio.
+"""
 
-class SimpleUserMiddleware:
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
-        user_id = request.session.get('user_id')
-        username = request.session.get('username')
-
-        if user_id and username:
-            request.user = SimpleNamespace(id=user_id, username=username, is_authenticated=True)
-        else:
-            request.user = SimpleNamespace(is_authenticated=False)
-            if request.path != '/' and not request.path.startswith(('/register/', '/webhook/', '/static/', '/favicon.ico')):
-                return redirect('login')
-
-        response = self.get_response(request)
-        return response
+from .dominios.core.middleware import (  # noqa: F401
+    _PUBLICOS,
+    _LIVRES_BLOQUEIO,
+    _LIVRES_SOMENTE_LEITURA,
+    _METODOS_ESCRITA,
+    MENSAGEM_SOMENTE_LEITURA,
+    SimpleUserMiddleware,
+    _recusa_somente_leitura,
+    _bloqueio_academia,
+    _alias_plataforma,
+    _conta_ativa,
+    _revalidar_sessao,
+    _revalidar_registro,
+)

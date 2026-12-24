@@ -1,0 +1,294 @@
+# Fase 1 — Aplicar as migrations no PostgreSQL (roteiro seguro)
+
+Roteiro para a etapa separada, com autorização própria, de aplicar
+as migrations do app `aluno` no alias `erp`. Estado atual:
+`aluno.0001` (baseline `managed=False`, sem DDL), `aluno.0002` (5
+tabelas `plataforma_*`), `aluno.0003` (colunas da área do dono) e
+`aluno.0004` (tabela `plataforma_vinculo_academia`, do convite do
+responsável) **já aplicadas** no banco de teste; `aluno.0005`
+(tabela `plataforma_convite_primeiro_acesso`, do convite de
+aluno/instrutor do B02) gerada e **não aplicada** — ver a seção
+da 0005 no fim.
+
+## Por que a sequência antiga estava errada
+
+A sequência anterior terminava em
+`migrate --database=erp --fake-initial`. Simulação em PostgreSQL
+efêmero (schema interno atual, sem tabelas `plataforma_*`) provou:
+
+- Registros internos **completos** em `django_migrations`: funciona,
+  mas o `--fake-initial` é desnecessário — só falta o app `aluno`.
+- Registros internos **ausentes ou só com as iniciais**: o
+  `--fake-initial` registra apenas as migrations *iniciais* cujas
+  tabelas existem e **executa de verdade** as seguintes dos apps
+  internos. Ele cria as tabelas `plataforma_*` e depois quebra em
+  `contenttypes.0002`, que tenta remover a coluna
+  `django_content_type.name`, já inexistente no schema atual.
+  Resultado: aplicação pela metade.
+- `migrate --plan` não avisa o que será fake: ele lista as
+  operações como se fossem executar. Plano sozinho não prova
+  segurança; quem classifica o cenário é a pré-checagem abaixo.
+- `migrate` **sem** `--database=erp` (distraído, no SQLite local)
+  não cria as tabelas da plataforma (o router bloqueia), mas marca
+  `aluno.0002/0003` como aplicadas no `django_migrations` do SQLite.
+  Nunca rode `migrate` sem `--database=erp` nesta etapa.
+
+## Passo 0 — Pré-checagem somente leitura (não grava nada)
+
+Na branch `fase1`, com o `.env` local preenchido:
+
+```bash
+python manage.py validar_conexao_orm
+python manage.py preparar_migrations_fase1
+python manage.py showmigrations --database=erp
+python manage.py migrate --plan --database=erp
+python manage.py sqlmigrate aluno 0001 --database=erp
+python manage.py sqlmigrate aluno 0002 --database=erp
+python manage.py sqlmigrate aluno 0003 --database=erp
+```
+
+Esperado:
+
+- `validar_conexao_orm`: `Conexao ORM somente leitura OK: 10 tabelas
+  vivas encontradas.`
+- `preparar_migrations_fase1`: um destes cenários —
+  `pronto_aluno`, `pronto_registrar_internas` ou `ja_aplicadas`.
+  Se sair `parar`, **pare**: não rode `migrate` nenhum; guarde a
+  saída (não contém segredo nem dado pessoal) e revise o cenário.
+- `showmigrations`: no cenário `pronto_aluno`, só `aluno.0001/0002/
+  0003` desmarcadas; no `pronto_registrar_internas`, tudo
+  desmarcado.
+- `migrate --plan`: no `pronto_aluno`, só as 3 do `aluno`.
+  Qualquer `ALTER`/`DROP` em tabela existente no plano = parar.
+- `sqlmigrate 0001`: só `(no-op)`. `0002`: só `CREATE TABLE`/
+  `CREATE INDEX`/FK das 5 `plataforma_*`. `0003`: só `ADD COLUMN`
+  em `plataforma_academia` e `plataforma_convite_academia`.
+
+## Passo 1 — Backup completo novo, conferido
+
+Sem backup conferido, sem `migrate`. No Git Bash, na pasta fora dos
+repositórios, com host/usuário do Session pooler (os mesmos do
+`.env` local; não cole valores no chat) e senha só pelo prompt:
+
+```bash
+cd /e/backups-erpway
+PGDUMP="/c/Program Files/PostgreSQL/16/bin/pg_dump.exe"
+PGRESTORE="/c/Program Files/PostgreSQL/16/bin/pg_restore.exe"
+DB_HOST=<host do Session pooler, do .env local>
+DB_USER=<usuario do Session pooler, do .env local>
+export PGSSLMODE=require
+"$PGDUMP" -h "$DB_HOST" -p 5432 -U "$DB_USER" -d postgres -W \
+  -Fc --schema=public --no-owner --no-privileges \
+  -f backup-antes-migrations-fase1.dump
+ls -lh backup-antes-migrations-fase1.dump
+"$PGRESTORE" --list backup-antes-migrations-fase1.dump | head -n 40
+sha256sum backup-antes-migrations-fase1.dump
+```
+
+Esperado: arquivo com tamanho maior que zero, `pg_restore --list`
+listando tabelas e dados do schema `public` (incluindo `aluno`,
+`auth_user` e `django_migrations`) e um hash SHA-256 anotado. Se o
+dump falhar, vier vazio ou a lista não abrir, parar aqui. O backup
+contém dados: fica fora dos repositórios e não é compartilhado.
+
+Limite honesto: `--list` prova que o arquivo abre e tem conteúdo;
+restauração de verdade só se prova restaurando num banco
+descartável, o que é etapa própria antes de produção.
+
+## Passo 2 — Aplicação (só com autorização separada)
+
+Conforme o cenário da pré-checagem, depois do backup conferido:
+
+Cenário `pronto_aluno` — um comando só:
+
+```bash
+python manage.py migrate aluno --database=erp
+```
+
+Esperado: `aluno.0001` (no-op), `aluno.0002` e `aluno.0003`
+aplicadas, nesta ordem, sem tocar em tabela existente.
+
+Cenário `pronto_registrar_internas` — registrar as internas
+(`--fake` só grava em `django_migrations`, sem DDL) nesta ordem
+provada em simulação, conferindo cada saída, e só depois o aluno:
+
+```bash
+python manage.py migrate contenttypes --database=erp --fake
+python manage.py migrate auth --database=erp --fake
+python manage.py migrate admin --database=erp --fake
+python manage.py migrate sessions --database=erp --fake
+python manage.py showmigrations --database=erp
+python manage.py migrate aluno --database=erp
+```
+
+Esperado: cada interna termina em `FAKED`; no `showmigrations`,
+só `aluno.0001/0002/0003` desmarcadas antes do último comando.
+
+Critérios de parada durante a aplicação: qualquer erro, qualquer
+`ALTER`/`DROP` inesperado em tabela existente, ou saída diferente
+da esperada. Não repita o comando por cima de um erro sem revisar:
+anote a última migration aplicada no `showmigrations` e o erro
+exato (sem segredos) antes de decidir.
+
+## Passo 3 — Validação pós-aplicação
+
+```bash
+python manage.py preparar_migrations_fase1
+python manage.py showmigrations --database=erp
+python manage.py validar_conexao_orm
+python manage.py test aluno --settings=erpway.test_settings
+python manage.py runserver
+```
+
+Esperado: pré-checagem em `ja_aplicadas`, tudo marcado no
+`showmigrations`, testes verdes e o aviso de migrations não
+aplicadas some do `runserver`. No navegador:
+
+1. `/dono/login/` com a conta separada do dono; a área abre sem o
+   aviso de tabelas não aplicadas.
+2. Cadastrar uma academia de teste e confirmar que o modal fecha; editar um
+   dado errado e conferir o reflexo na lista.
+3. Trocar o e-mail do responsável (convite antigo invalida, novo
+   fica pendente), ligar/desligar um módulo e mudar o status com
+   motivo; conferir tudo na auditoria.
+4. Admin da academia continua recebendo 403 em `/dono/`; as três
+   telas da academia, notificações e Pix (gerar e cancelar sem
+   pagar) seguem como antes.
+
+## Rollback honesto
+
+- Voltar o app `aluno` para `0001`
+  (`python manage.py migrate aluno 0001 --database=erp`) desfaz
+  `0003` e `0002`: **apaga as 5 tabelas `plataforma_*` e todos os
+  dados nelas** (academias, convites, auditoria). Provado em
+  simulação: reaplicar depois recria as tabelas vazias.
+- `migrate aluno zero --database=erp` também remove o registro da
+  baseline; as tabelas vivas legadas não são tocadas (a baseline é
+  `managed=False`).
+- Os registros `--fake` das internas não têm DDL para desfazer;
+  removê-los é apagar linhas de `django_migrations`, o que só faz
+  sentido restaurando o backup.
+- Se algo der errado no meio ou dados novos importarem, o caminho
+  seguro é restaurar o backup do Passo 1 num banco limpo e
+  reapontar o `.env` — não prometa reversão fina de schema com
+  dados dentro.
+
+
+## Migration 0004 — vínculo do responsável (pendente)
+
+Depois de 0001–0003 aplicadas, a pré-checagem
+`preparar_migrations_fase1` classifica o cenário como
+`pronto_0004`: tabelas base presentes e só a `0004` pendente.
+Aplicar continua sendo etapa separada, com autorização própria:
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado só
+   `aluno.0004_vinculo_academia`. Qualquer `ALTER`/`DROP` em
+   tabela existente = parar.
+3. `python manage.py sqlmigrate aluno 0004 --database=erp` —
+   esperado só `CREATE TABLE plataforma_vinculo_academia` e
+   índices.
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`).
+5. Validar: pré-checagem em `ja_aplicadas`, testes verdes, área do
+   dono sem o motivo `migration_0004_pendente` e, com SMTP
+   configurado no `.env` local, convite de academia de teste
+   chegando e aceite criando o admin vinculado.
+
+Rollback da 0004 (`migrate aluno 0003 --database=erp`) apaga a
+tabela de vínculos e os vínculos nela; com vínculos reais, o
+caminho seguro é restaurar o backup.
+
+
+## Migration 0005 — convite de aluno/instrutor (pendente)
+
+Depois de 0001–0004 aplicadas, a pré-checagem
+`preparar_migrations_fase1` classifica o cenário como
+`pronto_0005`: 6 de 7 tabelas `plataforma_*` presentes e só a
+`0005` pendente. Aplicar continua sendo etapa separada, com
+autorização própria:
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado só
+   `aluno.0005_convite_primeiro_acesso`. Qualquer `ALTER`/`DROP`
+   em tabela existente = parar.
+3. `python manage.py sqlmigrate aluno 0005 --database=erp` —
+   esperado só `CREATE TABLE plataforma_convite_primeiro_acesso`
+   e índices.
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`).
+5. Validar: pré-checagem em `ja_aplicadas` (7 de 7 tabelas),
+   testes verdes e, com SMTP configurado no `.env` local,
+   convite de aluno de teste chegando e aceite vinculando só
+   aquele registro.
+
+Rollback da 0005 (`migrate aluno 0004 --database=erp`) apaga a
+tabela de convites de primeiro acesso e os convites nela; com
+convites reais pendentes, o caminho seguro é restaurar o backup.
+Desenho completo em
+[`b02-primeiro-acesso-aluno-instrutor.md`](b02-primeiro-acesso-aluno-instrutor.md).
+
+
+## Migration 0006 — isolamento entre academias (pendente)
+
+Depois da `0005` aplicada, a pré-checagem classifica
+`pronto_0006`: nenhuma coluna `academia_id` no domínio e só a
+`0006` pendente. Com `0005` e `0006` pendentes juntas, o
+cenário é `pronto_0005` e o plano mostra as duas, nesta ordem.
+Qualquer coluna de tenant parcial = `parar`, sem `migrate`.
+
+1. Backup completo novo e conferido (Passo 1 acima), fora dos
+   repositórios.
+2. Plano somente leitura:
+   `python manage.py migrate --plan --database=erp` — esperado
+   só `aluno.0005`/`aluno.0006` pendentes. Qualquer outro
+   `ALTER`/`DROP` = parar.
+3. `python manage.py sqlmigrate aluno 0006 --database=erp` —
+   esperado o `ADD COLUMN academia_id` + FK + índice do convite
+   de primeiro acesso. O DDL do domínio (coluna nullable, FK
+   `ON DELETE RESTRICT`, índice por tabela e unicidade parcial
+   de `codigo_origem`) roda via `RunPython` PostgreSQL e está
+   descrito em
+   [`b01-b03-b05-isolamento.md`](b01-b03-b05-isolamento.md).
+4. Só então, com autorização separada:
+   `python manage.py migrate aluno --database=erp`
+   (nunca sem `--database=erp`). Reiniciar o servidor depois:
+   o ORM só passa a filtrar/carimbar tenant com a coluna
+   presente.
+5. Backfill do legado, primeiro dry-run (só contagens):
+   `python manage.py backfill_academia_legado --academia-id <id>`
+   e, conferidas as contagens e com autorização,
+   o mesmo comando com `--aplicar`. Idempotente; rodar de novo
+   atualiza 0.
+6. Validar: pré-checagem em `ja_aplicadas`, testes verdes,
+   admin vinculado vendo só a própria academia e registro
+   legado invisível para ele.
+
+Rollback da 0006 (`migrate aluno 0005 --database=erp`) remove
+colunas, FKs e índices de tenant — e com eles o isolamento e
+os `academia_id` já preenchidos. Com academias reais, o
+caminho seguro é restaurar o backup.
+
+## Migrations 0007 e 0008 — 2FA e importador (pendentes)
+
+Depois da `0006`, a pré-checagem classifica `pronto_0007`
+(dois fatores do dono, B07) e, aplicada ela, `pronto_0008`
+(importador/onboarding: `plataforma_lote_importacao`,
+`plataforma_item_importacao` e
+`plataforma_conferencia_cadastro`). Com várias pendentes
+juntas, o cenário nomeia a primeira e o plano mostra todas,
+nesta ordem. Tabela nova existindo sem registro, ou registro
+sem tabela, é `parar`.
+
+Mesmo ritual: backup novo conferido, `migrate --plan
+--database=erp` e `sqlmigrate` conferidos (só `CREATE TABLE`/
+índices das tabelas novas), autorização separada e
+`python manage.py migrate aluno --database=erp`. Sem aplicar,
+o 2FA do dono e o importador avisam que aguardam a migration
+e nada é gravado.
