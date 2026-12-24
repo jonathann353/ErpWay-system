@@ -5,7 +5,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Painel do Instrutor | ERP Way</title>
+  <title>Painel do Instrutor | {{ academia_nome_sessao|default:"ERP Way" }}</title>
   <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
@@ -28,7 +28,7 @@
 <div class="pv-wrap pv-layout">
 
 <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Meus alunos</a><button type="button" class="pv-side-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button><a class="pv-side-item" href="#agenda"><i class="fas fa-calendar-check" aria-hidden="true"></i>Aulas experimentais</a><a class="pv-side-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a><button type="button" class="pv-side-item" onclick="abrirCatalogoExercicio()"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}"><i class="fas fa-clipboard-check" aria-hidden="true"></i>Conferência</a><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><a class="pv-side-item" href="{% url 'completar_cadastro' %}"><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</a></nav>
       <div class="pv-side-user"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -52,7 +52,7 @@
 
     <header class="pv-head">
       <div>
-        <div class="k">Área do instrutor</div>
+        <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Área do instrutor</div>
         <h1>Dashboard do instrutor</h1>
         <p>Gráficos com os dados dele e modais de treino, exercício e avaliação, sem entrar no perfil do aluno.</p>
       </div>

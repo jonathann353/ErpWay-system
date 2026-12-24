@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meu Perfil | ERP Way</title>
+    <title>Meu Perfil | {{ academia_nome_sessao|default:"ERP Way" }}</title>
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -26,7 +26,7 @@
 <div class="pv-wrap pv-layout">
 
 <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a><a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a><button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><a class="pv-side-item" href="{% url 'completar_cadastro' %}"><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</a></nav>
       <div class="pv-side-user"><div class="pv-avatar">{{ aluno.nome|first|upper }}</div><div class="grow"><b>{{ aluno.nome }}</b><span>Aluno</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -37,7 +37,7 @@
         <!-- Cabeçalho do perfil -->
         <header class="pv-head" id="perfil-topo-head">
             <div>
-                <div class="k">Área do aluno</div>
+                <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Área do aluno</div>
                 <h1>Olá, {{ aluno.nome }}</h1>
                 <p>Seu treino, sua evolução e sua mensalidade, tudo no seu perfil.</p>
             </div>

@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Importação e conferência | ERP Way</title>
+<title>Importação e conferência | {{ academia_nome_sessao|default:"ERP Way" }}</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
 <style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:420px}</style>
@@ -12,7 +12,7 @@
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
 <aside class="pv-side" aria-label="Menu lateral">
-  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
   <nav class="pv-side-nav">
     <a class="pv-side-item" href="{% url 'dashboard' %}">Início</a>
     <a class="pv-side-item ativo" href="{% url 'importacao' %}">Importação</a>
@@ -24,7 +24,7 @@
 </aside>
 <main class="erp-page">
   <header class="pv-head"><div>
-    <div class="k">Implantação</div>
+    <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Implantação</div>
     <h1>Importação e conferência</h1>
     <p>Planilha com prévia antes de gravar, lote rastreável e reversível. Vale para academia vindo de outro sistema ou do papel: cadastro mínimo entra, o resto vira pendência na fila.</p>
   </div></header>

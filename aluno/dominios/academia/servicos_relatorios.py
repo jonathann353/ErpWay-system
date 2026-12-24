@@ -60,7 +60,8 @@ def linhas_relatorio_csv(contexto):
         pagamentos = []
     linhas = []
     writer = _EscritorLinhas(linhas)
-    writer.writerow(['Relatório da academia', date.today().isoformat()])
+    nome_academia = getattr(getattr(contexto, 'academia', None), 'nome', None)
+    writer.writerow([f'Relatório da academia {nome_academia}' if nome_academia else 'Relatório da academia', date.today().isoformat()])
     writer.writerow([])
     writer.writerow(['Instrutor', 'Alunos vinculados'])
     for instrutor in instrutores:
@@ -112,7 +113,7 @@ def _grafico_imc_png(avaliacoes):
         plt.close(fig)
 
 
-def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
+def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_nome=None):
     """Monta o PDF do relatório em memória com ReportLab."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -162,6 +163,7 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png):
     nome = nome_completo(nome, aluno_data.get("sobrenome"))
     story = [
         Paragraph("Relatório Completo do Aluno", titulo),
+        *([Paragraph(esc(academia_nome), corpo)] if academia_nome else []),
         Paragraph("Dados do Aluno", secao),
         Paragraph(f"<b>Nome:</b> {esc(nome)}", corpo),
         Paragraph(f"<b>Email:</b> {esc(aluno_data.get('email'))}", corpo),
@@ -244,7 +246,8 @@ def pdf_relatorio_aluno(contexto, cod_aluno):
             .eq("cod_aluno", cod_aluno).execute().data or [])
 
         return _pdf_relatorio_aluno(
-            aluno_data, treinos, avaliacoes, _grafico_imc_png(avaliacoes))
+            aluno_data, treinos, avaliacoes, _grafico_imc_png(avaliacoes),
+            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None))
     except ErroDominio:
         raise
     except Exception:
@@ -254,7 +257,7 @@ def pdf_relatorio_aluno(contexto, cod_aluno):
             status=500)
 
 
-def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avaliacoes):
+def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avaliacoes, academia_nome=None):
     """PDF do instrutor: dados, carga e alunos vinculados."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -281,6 +284,7 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
     ativos = sum(1 for a in alunos if status_bool(a.get('status')) is True)
     story = [
         Paragraph("Relatório do Instrutor", titulo),
+        *([Paragraph(esc(academia_nome), corpo)] if academia_nome else []),
         Paragraph("Dados do Instrutor", secao),
         Paragraph(f"<b>Nome:</b> {esc(instrutor_data.get('nome'))}", corpo),
         Paragraph(f"<b>Email:</b> {esc(instrutor_data.get('email'))}", corpo),
@@ -344,7 +348,8 @@ def pdf_relatorio_instrutor(contexto, cod_instrutor):
             lambda: len(base.supabase.table("avaliacao_fisica").select('*').eq(
                 "cod_instrutor", cod_instrutor).execute().data or []))
         return _pdf_relatorio_instrutor(
-            instrutor_data, alunos, total_treinos, total_avaliacoes)
+            instrutor_data, alunos, total_treinos, total_avaliacoes,
+            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None))
     except ErroDominio:
         raise
     except Exception:

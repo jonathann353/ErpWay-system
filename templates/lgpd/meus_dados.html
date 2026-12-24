@@ -3,14 +3,14 @@
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Meus dados | ERP Way Systems</title>
+<title>Meus dados | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}">
 </head>
 <body>
 <main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
   <header class="erp-page-head"><div>
-    <p class="erp-eyebrow">Privacidade</p>
+    <p class="erp-eyebrow">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Privacidade</p>
     <h1>Meus dados</h1>
     <p class="sub">Exporte os seus dados e acompanhe solicitações, conforme a <a href="{% url 'privacidade' %}">Política de Privacidade</a> (versão {{ versao_textos }}).</p>
   </div></header>

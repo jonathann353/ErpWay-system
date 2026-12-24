@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pagamentos | ERP Way</title>
+    <title>Pagamentos | {{ academia_nome_sessao|default:"ERP Way" }}</title>
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -19,7 +19,7 @@
 
     <!-- ===== Sidebar (desktop) ===== -->
     <aside class="erp-sidebar">
-        <a class="erp-logo" href="{% url 'perfil' cod_aluno=cod_aluno %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
+        <a class="erp-logo" href="{% url 'perfil' cod_aluno=cod_aluno %}"><span class="erp-logo-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></a>
 
         <nav class="flex flex-col gap-1 mt-6" aria-label="Navegação de pagamentos">
             <a class="erp-nav-item" href="{% url 'perfil' cod_aluno=cod_aluno %}"><i class="fas fa-home" aria-hidden="true"></i> Início</a>

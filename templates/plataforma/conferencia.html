@@ -3,7 +3,7 @@
 <html lang="pt-br">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Conferência de cadastros | ERP Way</title>
+<title>Conferência de cadastros | {{ academia_nome_sessao|default:"ERP Way" }}</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
 <style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:520px}</style>
@@ -11,7 +11,7 @@
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
 <aside class="pv-side" aria-label="Menu lateral">
-  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></div>
+  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
   <nav class="pv-side-nav">
     <a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
     <a class="pv-side-item ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
@@ -21,7 +21,7 @@
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
 </aside>
 <main class="erp-page">
-  <header class="pv-head"><div><div class="k">Área do instrutor</div>
+  <header class="pv-head"><div><div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Área do instrutor</div>
   <h1>Conferência dos meus alunos</h1>
   <p>Você confere o que conhece: aluno seu, plano e treino. Dado pessoal e financeiro quem valida é o admin, depois do seu OK.</p></div></header>
   {% include "trial_somente_leitura.html" %}
