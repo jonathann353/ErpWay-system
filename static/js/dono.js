@@ -183,12 +183,6 @@
     });
   }
 
-  // Toast das mensagens do servidor.
-  var toast = document.getElementById("toast");
-  if (toast && toast.textContent.trim()) {
-    toast.classList.add("visivel");
-    setTimeout(function () { toast.classList.remove("visivel"); }, 6000);
-  }
 
   // Retorno de erro de um POST: reabre só o cadastro ou o perfil na
   // aba certa. Sucesso volta sem estes marcadores e nenhum modal abre.

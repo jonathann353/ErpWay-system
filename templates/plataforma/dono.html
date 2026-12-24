@@ -642,11 +642,7 @@
   </div>
 </div>
 
-{% if messages %}
-<div class="toast {% for message in messages %}{% if message.tags == 'error' %}erro{% endif %}{% endfor %}" id="toast" role="status">
-  {% for message in messages %}{{ message }}{% if not forloop.last %}<br>{% endif %}{% endfor %}
-</div>
-{% endif %}
 <script src="{% static 'js/dono.js' %}?v=20261222"></script>
+{% include "feedback.html" %}
 </body>
 </html>

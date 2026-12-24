@@ -1,0 +1,3 @@
+{% load static %}
+{% if messages %}{% for message in messages %}<div hidden data-erp-popup="{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% else %}success{% endif %}">{{ message }}</div>{% endfor %}{% endif %}
+<script src="{% static 'js/validacao.js' %}?v=20261224"></script>

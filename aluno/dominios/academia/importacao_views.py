@@ -142,8 +142,25 @@ def completar_cadastro(request):
                 codigo, request.POST, _ator(request))
         except ErroDominio as erro:
             # Erro mantem o modal aberto com o digitado.
+            texto_erro = erro.mensagem.lower()
+            campos_invalidos = []
+            for trecho, campo in (
+                    ("ciência", "ciencia_privacidade"),
+                    ("ciencia", "ciencia_privacidade"),
+                    ("confirme que leu", "ciencia_privacidade"),
+                    ("politica de privacidade", "ciencia_privacidade"),
+                    ("sobrenome", "sobrenome"),
+                    ("cpf", "documento"),
+                    ("nascimento", "data_nascimento"),
+                    ("e-mail", "email")):
+                if trecho in texto_erro and \
+                        campo not in campos_invalidos:
+                    campos_invalidos.append(campo)
+            if not (request.POST.get("nome") or "").strip():
+                campos_invalidos.append("nome")
             request.session["completar_cadastro_erro"] = {
                 "erro": erro.mensagem,
+                "campos_invalidos": campos_invalidos,
                 "valores": {
                     campo: request.POST.get(campo, "")
                     for campo in (

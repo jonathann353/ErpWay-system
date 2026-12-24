@@ -17,7 +17,6 @@
   <section class="erp-auth-card">
     <h1>Dois fatores</h1>
     <p class="sub">Conta: <strong>{{ usuario_nome }}</strong></p>
-    {% if messages %}{% for message in messages %}<div class="erp-alert" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
     {% if erro %}<div class="erp-alert erp-alert-erro">{{ erro }}</div>{% endif %}
 
     {% if not tabela_existe %}
@@ -85,5 +84,6 @@
   </section>
 </main>
 <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+{% include "feedback.html" %}
 </body>
 </html>

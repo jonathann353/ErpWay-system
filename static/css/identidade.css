@@ -633,3 +633,23 @@ body.way-preview .pv-side-item{gap:10px;padding:10px 12px;border-radius:12px;fon
 .erp-form-2col .erp-input{width:100%;box-sizing:border-box}
 .erp-form-acoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;grid-column:1/-1}
 @media(max-width:760px){.erp-form-2col{grid-template-columns:minmax(0,1fr)}}
+
+/* Validacao vermelha global + popup sucesso/erro */
+.campo-invalido{border-color:#ef4444!important;outline:2px solid rgba(239,68,68,.35)!important;outline-offset:1px;color:#fecaca!important}
+.campo-invalido-wrap{color:#f87171!important}
+.campo-invalido-wrap>label,.campo-invalido-wrap label{color:#f87171!important}
+label.campo-invalido-wrap{border:1px solid #ef4444;border-radius:14px;padding:12px;background:rgba(239,68,68,.08)}
+label.campo-invalido-wrap span{color:#fca5a5}
+input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-color:#ef4444;outline:2px solid #ef4444;outline-offset:3px}
+.campo-erro{display:block;margin-top:6px;color:#f87171;font-size:13px;font-weight:800;line-height:1.4}
+.erp-popups{position:fixed;top:18px;right:18px;z-index:200;display:flex;flex-direction:column;gap:10px;width:min(400px,calc(100vw - 36px))}
+.erp-popup{display:flex;align-items:flex-start;gap:12px;background:linear-gradient(180deg,#1d1e24,#15161a);color:#f5f3ec;border:1px solid rgba(255,208,0,.65);border-radius:18px;padding:15px 16px;box-shadow:0 22px 55px rgba(0,0,0,.55);opacity:0;transform:translateY(-10px);transition:.22s}
+.erp-popup.visivel{opacity:1;transform:none}
+.erp-popup-error{border-color:rgba(239,68,68,.75)}
+.erp-popup-warning{border-color:rgba(255,176,32,.75)}
+.erp-popup-icone{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgb(255,208,0);color:#171500;font-weight:900}
+.erp-popup-error .erp-popup-icone{background:#ef4444;color:#fff}
+.erp-popup-texto{flex:1;font-weight:750;line-height:1.45}
+.erp-popup-fechar{flex:none;border:0;background:transparent;color:#a7a49b;font-size:17px;cursor:pointer;min-width:36px;min-height:36px;border-radius:10px}
+.erp-popup-fechar:hover{color:#fff;background:rgba(255,255,255,.08)}
+@media(max-width:680px){.erp-popups{top:12px;right:12px;left:12px;width:auto}}

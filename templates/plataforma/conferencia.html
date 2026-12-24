@@ -25,7 +25,6 @@
   <h1>Conferência dos meus alunos</h1>
   <p>Você confere o que conhece: aluno seu, plano e treino. Dado pessoal e financeiro quem valida é o admin, depois do seu OK.</p></div></header>
   {% include "trial_somente_leitura.html" %}
-  {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
   {% if aviso %}<section class="erp-panel"><p>{{ aviso }}</p></section>{% endif %}
   <section class="erp-panel">
     {% if fila %}
@@ -69,5 +68,6 @@ document.getElementById('modalSinalizar').addEventListener('click',function(e){i
 document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharSinalizar();});
 </script>
 {% include "plataforma/completar_cadastro_modal.html" %}
+{% include "feedback.html" %}
 </body>
 </html>

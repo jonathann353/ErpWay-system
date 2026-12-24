@@ -59,35 +59,6 @@
                     </div>
 
                     <div x-show="openTab === 1">
-                        {% if messages %}
-                        {% for message in messages %}
-                        <div id="alertBox" class="relative p-4 pr-12 mb-4 text-white border border-solid rounded-lg
-                                {% if message.tags == 'success' %}
-                                    bg-gradient-to-tl from-green-600 to-lime-400 border-lime-300
-                                {% elif message.tags == 'error' %}
-                                    bg-gradient-to-tl from-red-600 to-pink-400 border-pink-300
-                                {% endif %}">
-                            <div class="flex items-center justify-between">
-                                <div class="flex-1">
-                                    <strong>{{ message }}</strong>
-                                </div>
-                                <button type="button" class="text-white cursor-pointer ml-2"
-                                    data-bs-dismiss="alert" aria-label="Close">
-                                    <span aria-hidden="true">&#10005;</span>
-                                </button>
-                            </div>
-                        </div>
-                        {% endfor %}
-                        <script>
-                                    setTimeout(function () {
-                                        var alertBox = document.getElementById('alertBox');
-                                        if (alertBox) {
-                                            alertBox.style.display = 'none';
-                                        }
-                                    }, 3000);
-                                </script>
-                        {% endif %}
-
                         <div class="pv-filters">
                             <div class="pv-field"><label for="searchInputStudents">Buscar por nome</label>
                                 <input type="search" id="searchInputStudents" class="erp-input" placeholder="Ex.: Maria"></div>
@@ -1050,5 +1021,6 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 {% include "aula_experimental_detalhe.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
+{% include "feedback.html" %}
 </body>
 </html>

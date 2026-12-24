@@ -23,7 +23,6 @@
     <h1>Bem-vindo de volta</h1>
     <p class="sub">Entre com a sua conta para acessar o painel da academia.</p>
     {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
-    {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
     <form method="POST" action="{% url 'login' %}">
       {% csrf_token %}
       <div class="erp-field">
@@ -44,7 +43,7 @@
     <a href="{% url 'register' %}" class="erp-auth-switch">Primeiro acesso? <strong>Acesso por convite</strong></a>
   </section>
 </main>
-<script>setTimeout(function(){var a=document.getElementById('alertBox');if(a){a.style.display='none';}},3000);</script>
 <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+{% include "feedback.html" %}
 </body>
 </html>

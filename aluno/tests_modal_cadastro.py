@@ -74,3 +74,55 @@ class ModalCadastroTests(DuasAcademiasBase):
             "acao": "pular"})
         self.assertEqual(resposta.status_code, 302)
         self.assertNotIn("cadastro=aberto", resposta.url)
+
+
+class ValidacaoFeedbackTests(ModalCadastroTests):
+    def test_ciencia_obrigatoria_marcada_e_pular_sem_validar(self):
+        cliente, registro = self._cliente("instrutor")
+        resposta = cliente.post(reverse("completar_cadastro"), {
+            "nome": "Nome Digitado", "funcao": "Dança",
+        }, follow=True)
+        self.assertContains(
+            resposta,
+            'name="ciencia_privacidade" required aria-required="true"')
+        self.assertContains(
+            resposta, 'data-campos-invalidos="ciencia_privacidade"')
+        self.assertContains(resposta, 'value="pular" formnovalidate')
+        self.assertContains(resposta, "js/validacao.js")
+
+    def test_sucesso_fecha_modal_e_mostra_popup(self):
+        cliente, registro = self._cliente("instrutor")
+        resposta = cliente.post(reverse("completar_cadastro"), {
+            "nome": registro.nome,
+            "ciencia_privacidade": "on",
+        }, follow=True)
+        self.assertNotContains(
+            resposta, 'id="modalCompletarCadastro" class="erp-modal"')
+        self.assertContains(resposta, 'data-erp-popup="success"')
+        self.assertContains(resposta, "js/validacao.js")
+
+    def test_assets_validacao_e_popup_em_todas_as_telas(self):
+        from pathlib import Path
+        raiz = Path(settings.BASE_DIR)
+        js = (raiz / "static/js/validacao.js").read_text()
+        css = (raiz / "static/css/identidade.css").read_text()
+        dono_css = (raiz / "static/css/dono.css").read_text()
+        for trecho in ("campo-invalido", "aria-invalid",
+                       "aria-describedby", "erpPopupSucesso",
+                       "formNoValidate", "stopImmediatePropagation"):
+            self.assertIn(trecho, js)
+        for trecho in (".campo-invalido", ".campo-erro",
+                       ".erp-popup", "#ef4444"):
+            self.assertIn(trecho, css)
+            self.assertIn(trecho, dono_css)
+        telas = (
+            "aluno/dashboard.html", "aluno/perfil.html",
+            "instrutor/dashboard.html", "plataforma/dono.html",
+            "plataforma/convite_aceitar.html",
+            "plataforma/importacao.html",
+            "plataforma/conferencia.html", "lgpd/meus_dados.html",
+            "accounts/login.html", "plataforma/login_dono.html",
+        )
+        for tela in telas:
+            texto = (raiz / "templates" / tela).read_text()
+            self.assertIn('include "feedback.html"', texto, tela)

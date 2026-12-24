@@ -49,14 +49,6 @@
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
 
-        {% if messages %}
-        <div class="space-y-3 mb-8">
-            {% for message in messages %}
-            <div class="erp-panel {% if message.tags == 'success' %}ativo{% else %}inativo{% endif %}">{{ message }}</div>
-            {% endfor %}
-        </div>
-        {% endif %}
-
         <!-- ===== KPIs ===== -->
         <section class="erp-kpi-grid" aria-label="Resumo">
             <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treinos|length }}</p><p>{% if dias_restantes_treino is not None %}treino atual expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}{% else %}confira seus treinos abaixo{% endif %}</p></article>
@@ -622,7 +614,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     btnGerarPix.addEventListener('click', async () => {
         const form = document.getElementById('formPagamento');
-        if (!form.reportValidity()) return;
+        if (!erpValidarFormulario(form)) return;
         btnGerarPix.disabled = true;
         btnGerarPix.textContent = 'Gerando Pix...';
         // Limpa qualquer QR anterior: sucesso e erro nao coexistem,
@@ -687,10 +679,10 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             const dados = await response.json();
             if (!response.ok || dados.error) throw new Error(dados.error || 'Não foi possível cancelar o Pix.');
-            alert(dados.mensagem || 'Pix cancelado.');
-            window.location.reload();
+            erpPopupSucesso(dados.mensagem || 'Pix cancelado com sucesso!');
+            setTimeout(function(){ window.location.reload(); }, 900);
         } catch (erro) {
-            alert(erro.message);
+            erpPopupErro(erro.message);
             botao.disabled = false;
             botao.textContent = textoOriginal;
         }
@@ -904,5 +896,6 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
+{% include "feedback.html" %}
 </body>
 </html>

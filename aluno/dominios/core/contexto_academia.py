@@ -70,12 +70,14 @@ def _modal_completar_cadastro(request, academia):
                           "funcao", "telefone", "email")
         }
         erro = None
+        campos_invalidos = []
         aberto = request.GET.get("cadastro") == "aberto"
         guardado = sessao.pop("completar_cadastro_erro", None) \
             if aberto else None
         if guardado:
             valores.update(guardado.get("valores") or {})
             erro = guardado.get("erro")
+            campos_invalidos = guardado.get("campos_invalidos") or []
         return {
             "completar_papel": papel,
             "completar_registro": reg,
@@ -84,6 +86,7 @@ def _modal_completar_cadastro(request, academia):
                 papel, reg),
             "completar_aberto": aberto,
             "completar_erro": erro,
+            "completar_campos_invalidos": campos_invalidos,
         }
     except Exception:
         return {}

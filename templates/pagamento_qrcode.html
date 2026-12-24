@@ -41,7 +41,7 @@ function copiarCodigoPix() {
   codigo.setSelectionRange(0, 99999); // Mobile
   document.execCommand("copy");
 
-  alert("Código PIX copiado com sucesso!");
+  if (window.erpPopupSucesso) erpPopupSucesso("Código Pix copiado com sucesso!");
 }
 async function verificarStatusPagamento() {
   const paymentId = "{{ pagamento_id|default:None }}";  // ou mp_payment_id
@@ -64,3 +64,5 @@ async function verificarStatusPagamento() {
 // Consulta o status a cada 10 segundos
 setInterval(verificarStatusPagamento, 10000);
 </script>
+
+{% include "feedback.html" %}

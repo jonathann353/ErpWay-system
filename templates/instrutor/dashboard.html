@@ -480,11 +480,11 @@
         <p class="font-semibold" id="resumoTreinoNome"></p>
       </div>
       <div id="selecaoManualExercicio" class="grid gap-4">
-        <select id="alunoExercicioSelect" class="erp-select" aria-label="Aluno">
+        <select id="alunoExercicioSelect" class="erp-select" aria-label="Aluno" required>
           <option value="">Selecione um aluno</option>
           {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
         </select>
-        <select id="treinosDropdown" class="erp-select" aria-label="Treino">
+        <select id="treinosDropdown" class="erp-select" aria-label="Treino" required>
           <option value="">Selecione um treino</option>
         </select>
       </div>
@@ -948,11 +948,11 @@
                 body: JSON.stringify(payload)
               });
               const result = await resp.json().catch(() => ({}));
-              if (!resp.ok) { alert('Erro: ' + (result.message || 'não foi possível editar')); return; }
+              if (!resp.ok) { erpPopupErro('Erro: ' + (result.message || 'não foi possível editar')); return; }
               if (exercicioEmEdicao) Object.assign(exercicioEmEdicao, payload);
               fecharModalEditarExercicio();
-              alert('Exercício atualizado!');
-              location.reload();
+              erpPopupSucesso('Exercício atualizado com sucesso!');
+              setTimeout(function(){ location.reload(); }, 900);
             });
 
             function fecharModalAlunos() {
@@ -1068,7 +1068,7 @@
     function abrirModalExercicioManualmente() {
       const codAluno = document.querySelector('#formTreino select[name="cod_aluno"]').value;
       if (!codAluno) {
-        alert("Selecione um aluno antes de adicionar exercícios.");
+        erpPopupErro("Selecione um aluno antes de adicionar exercícios.");
         return;
       }
       document.getElementById('resumoTreinoExercicio').classList.add('hidden');
@@ -1113,15 +1113,15 @@
         if (response.ok) {
           const selectAluno = form.querySelector('select[name="cod_aluno"]');
           const nomeAluno = selectAluno.options[selectAluno.selectedIndex].text;
-          alert("Treino salvo com sucesso!");
+          erpPopupSucesso("Treino salvo com sucesso!");
           form.reset();
           abrirModalExercicio(result.cod_aluno || payload.cod_aluno,
             result.cod_treino, result.tipo_treino || payload.tipo_treino, nomeAluno);
         } else {
-          alert("Erro: " + (result.erro || result.message || "Erro ao salvar treino"));
+          erpPopupErro("Erro: " + (result.erro || result.message || "Erro ao salvar treino"));
         }
       } catch (error) {
-        alert("Erro inesperado.");
+        erpPopupErro("Erro inesperado.");
         console.error(error);
       }
     });
@@ -1167,14 +1167,14 @@
 
         const result = await response.json();
         if (response.ok) {
-          alert("Exercícios adicionados!");
+          erpPopupSucesso("Exercícios adicionados com sucesso!");
           closeModal('exercicioModal');
           form.reset();
         } else {
-          alert("Erro: " + (result.erro || result.message || "erro desconhecido"));
+          erpPopupErro("Erro: " + (result.erro || result.message || "erro desconhecido"));
         }
       } catch (error) {
-        alert("Erro ao adicionar exercícios.");
+        erpPopupErro("Erro ao adicionar exercícios.");
         console.error(error);
       }
     });
@@ -1357,5 +1357,6 @@
 {% include "aula_experimental_detalhe.html" %}
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
+{% include "feedback.html" %}
 </body>
 </html>

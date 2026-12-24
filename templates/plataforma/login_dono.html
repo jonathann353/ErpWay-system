@@ -24,7 +24,6 @@
     <p class="sub">Entre com a sua conta separada de dono. Conta de academia — inclusive admin — não acessa esta área.</p>
     {% if not allowlist_configurada %}<div class="erp-alert erp-alert-erro">Nenhum dono configurado ainda: defina <strong>ERP_PLATFORM_OWNER_USERNAMES</strong> no .env local com o username da conta do dono e reinicie o servidor.</div>{% endif %}
     {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
-    {% if messages %}{% for message in messages %}<div id="alertBox" class="erp-alert {% if message.tags == 'error' %}erp-alert-erro{% endif %}" role="alert"><strong>{{ message }}</strong></div>{% endfor %}{% endif %}
     {% if dois_fatores %}
     <form method="POST" action="{% url 'dono_login' %}">
       {% csrf_token %}
@@ -52,5 +51,6 @@
   </section>
 </main>
 <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+{% include "feedback.html" %}
 </body>
 </html>

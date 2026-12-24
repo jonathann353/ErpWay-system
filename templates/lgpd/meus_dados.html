@@ -27,7 +27,6 @@
     <h1>Meus dados</h1>
     <p>Exporte os seus dados e acompanhe solicitações, conforme a <a href="{% url 'privacidade' %}">Política de Privacidade</a> (versão {{ versao_textos }}).</p>
   </div></header>
-  {% if messages %}{% for message in messages %}<section class="erp-panel" role="status"><strong>{{ message }}</strong></section>{% endfor %}{% endif %}
   {% if not academia %}
   <section class="erp-panel"><p>Esta área é da academia vinculada. Sua sessão atual não tem academia, então não há dados para exportar por aqui.</p></section>
   {% elif papel == "admin" %}
@@ -88,5 +87,6 @@
   <a class="ativo" href="{% url 'meus_dados' %}">Meus dados</a>
 </nav>
 {% include "plataforma/completar_cadastro_modal.html" %}
+{% include "feedback.html" %}
 </body>
 </html>
