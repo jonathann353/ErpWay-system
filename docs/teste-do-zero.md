@@ -28,6 +28,27 @@ as migrations aplicadas.
    estrutura e migrations intactas. O comando recusa fora de
    ambiente de teste, sem backup declarado ou sem a frase exata.
 
+## Tabelas legadas (opcional, passo separado)
+
+`administrativo`, `agendamentos`, `bloqueios_horario`,
+`agendamento_log` e `messages` não são lidas nem escritas pelo
+código atual (prova por busca no repositório em 2026-12-24; a
+`messages` legada não é o framework de mensagens do Django, que
+guarda na sessão/cookie). Para excluir as tabelas de vez, com o
+mesmo backup conferido:
+
+```bash
+python manage.py excluir_tabelas_legadas
+python manage.py excluir_tabelas_legadas --aplicar --backup-conferido \
+    --confirmo "EXCLUIR TABELAS LEGADAS"
+```
+
+A simulação mostra contagens e dependências externas; aplicar
+recusa se alguma tabela de fora da lista tiver chave estrangeira ou
+view apontando para uma legada, e roda numa transação única sem
+CASCADE. Depois da exclusão, a simulação do `zerar_banco_teste`
+lista as legadas como ausentes ignoradas, o que é o esperado.
+
 ## Roteiro, na ordem
 
 Anotar cada erro com tela, papel e passo. Não pular passo: o erro
