@@ -324,7 +324,8 @@ def revogar_convite_se_mudou(academia_id, ator_id, username, papel,
             academia_id, ator_id, username, papel, codigo)
 
 def enviar_convite_primeiro_acesso(contexto, papel, codigo,
-                                  email_digitado, base_url):
+                                  email_digitado, base_url,
+                                  reutilizar_valido=False):
     """Admin emite/reenvia convite de aluno/instrutor (modal).
 
     Sem impersonacao: a acao vive na area do admin. O registro
@@ -362,6 +363,15 @@ def enviar_convite_primeiro_acesso(contexto, papel, codigo,
         return erro(
             'Convite de aluno/instrutor aguardando a migration 0005 '
             'ser aplicada. Nada foi enviado.')
+    if reutilizar_valido:
+        pendente = convites.pendente_primeiro_acesso(papel, codigo)
+        if (pendente is not None and pendente.esta_valido()
+                and pendente.enviado_em
+                and pendente.email == email):
+            return Resultado(mensagem=(
+                f'Convite de primeiro acesso já enviado para {email}. '
+                'O link vigente continua valendo; use Reenviar '
+                'convite se ele não tiver chegado.'))
     # E-mail corrigido no modal grava no cadastro antes de emitir:
     # o aceite confere o e-mail vigente do registro.
     if email != limpar_none(registro.get('email')).lower():
@@ -421,3 +431,46 @@ def enviar_convite_primeiro_acesso(contexto, papel, codigo,
             'Reenvie quando estiver configurado; o link anterior '
             'deixa de valer a cada reenvio.'),
             dados={'nivel': 'warning'})
+
+
+def enviar_convite_automatico(contexto, papel, codigo, email=None,
+                              ativo=None):
+    """Convite automatico pos-cadastro/edicao, sem desfazer o salvo.
+
+    Retorna (nivel, mensagem): 'success' quando o e-mail saiu (ou
+    ja havia convite valido enviado) e 'warning' com o motivo
+    quando ficou pendente -- SMTP, e-mail ausente/invalido,
+    inativo ou login ja vinculado. Nunca levanta: cadastro salvo
+    com convite pendente e sucesso parcial declarado, nao erro
+    silencioso nem rollback do cadastro.
+    """
+    if ativo is False:
+        rotulo = 'Aluno' if papel == 'aluno' else 'Instrutor'
+        return 'warning', (
+            f'Convite de primeiro acesso pendente: {rotulo} '
+            'inativo não recebe convite. Reative o cadastro e '
+            'use o botão Convite na lista.')
+    if email is not None and not limpar_none(email):
+        return 'warning', (
+            'Convite de primeiro acesso pendente: cadastro sem '
+            'e-mail. Informe o e-mail e use o botão Convite na '
+            'lista para enviar.')
+    try:
+        resultado = enviar_convite_primeiro_acesso(
+            contexto, papel, codigo, email or '',
+            getattr(contexto, 'base_url', ''),
+            reutilizar_valido=True)
+    except ErroDominio as erro:
+        return 'warning', (
+            f'Convite de primeiro acesso pendente: {erro.mensagem} '
+            'Use o botão Convite na lista para enviar quando '
+            'estiver resolvido.')
+    except Exception:
+        logger.exception(
+            'Falha inesperada no convite automatico de %s %s',
+            papel, codigo)
+        return 'warning', (
+            'Convite de primeiro acesso pendente: falha inesperada '
+            'ao emitir. Use o botão Convite na lista para tentar '
+            'de novo.')
+    return resultado.dados.get('nivel', 'success'), resultado.mensagem

@@ -33,7 +33,8 @@ def _contexto(request):
 
 def _traduzir(request, resultado, destino, destino_kwargs=None):
     if resultado.mensagem:
-        messages.success(request, resultado.mensagem)
+        nivel = resultado.dados.get('nivel', 'success')
+        getattr(messages, nivel)(request, resultado.mensagem)
     return redirect(destino, **(destino_kwargs or {}))
 
 

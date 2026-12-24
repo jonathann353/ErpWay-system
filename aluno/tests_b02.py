@@ -352,7 +352,7 @@ class ConviteAlunoInstrutorTests(DominioEspelhoBase):
         self.aluno.refresh_from_db()
         self.assertIsNone(self.aluno.id_auth)
 
-    def test_trocar_email_revoga_convite_pendente(self):
+    def test_trocar_email_revoga_antigo_e_reemite_para_o_novo(self):
         self.emitir()
         token = token_do_email()
         fake = self.fake_dominio()
@@ -362,9 +362,18 @@ class ConviteAlunoInstrutorTests(DominioEspelhoBase):
                 {"nome": "Maria", "sobrenome": "Silva",
                  "email": "maria.nova@exemplo.com"})
         self.assertEqual(resposta.status_code, 302)
-        convite = ConvitePrimeiroAcesso.objects.get()
-        self.assertEqual(convite.status,
+        convites_registro = list(
+            ConvitePrimeiroAcesso.objects.order_by("criado_em"))
+        self.assertEqual(len(convites_registro), 2)
+        self.assertEqual(convites_registro[0].status,
                          ConvitePrimeiroAcesso.Status.REVOGADO)
+        self.assertEqual(convites_registro[1].status,
+                         ConvitePrimeiroAcesso.Status.PENDENTE)
+        self.assertEqual(convites_registro[1].email,
+                         "maria.nova@exemplo.com")
+        self.assertIsNotNone(convites_registro[1].enviado_em)
+        self.assertEqual(mail.outbox[-1].to,
+                         ["maria.nova@exemplo.com"])
         resposta = Client().get(reverse(
             "convite_primeiro_acesso_aceitar", args=[token]))
         self.assertContains(resposta, "cancelado ou substituído")

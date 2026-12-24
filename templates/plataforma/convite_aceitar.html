@@ -44,7 +44,8 @@
       {% csrf_token %}
       <div class="erp-field">
         <label for="username" class="erp-label">Usuário</label>
-        <input type="text" id="username" name="username" autocomplete="username" class="erp-input" value="{{ valores.username|default:username_sugerido }}" maxlength="150" required>
+        <input type="text" id="username" name="username" autocomplete="username" class="erp-input" value="{{ valores.username|default:username_sugerido }}" maxlength="150" required aria-describedby="username-ajuda">
+        <p id="username-ajuda" class="erp-muted">Preenchemos uma sugestão a partir do seu e-mail. Você pode trocar: o usuário salvo será exatamente o que estiver neste campo, e é ele que você usará no login.</p>
       </div>
       <div class="erp-field">
         <label for="password1" class="erp-label">Senha</label>

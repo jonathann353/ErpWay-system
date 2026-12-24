@@ -303,3 +303,34 @@ def tentar_enviar_primeiro_acesso(base_ou_request, convite, token):
     convite.enviado_em = timezone.now()
     convite.save(update_fields=["enviado_em"])
     return True, ""
+
+
+def estados_primeiro_acesso():
+    """Mapa (papel, codigo) -> rotulo visivel do convite atual.
+
+    So o pendente mais recente interessa ao admin: enviado (com
+    data do envio), pendente de envio ou expirado. Sem tabela
+    0005, mapa vazio e a tela nao inventa estado.
+    """
+    if not primeiro_acesso_disponivel():
+        return {}
+    estados = {}
+    consulta = (_escopo_primeiro_acesso(ConvitePrimeiroAcesso.objects)
+                .order_by('-criado_em'))
+    for convite in consulta:
+        chave = (convite.papel, convite.cod_registro)
+        if chave in estados:
+            continue
+        if convite.status == ConvitePrimeiroAcesso.Status.ACEITO:
+            rotulo, classe = 'Convite aceito', 'ativo'
+        elif convite.status != ConvitePrimeiroAcesso.Status.PENDENTE:
+            continue
+        elif not convite.esta_valido():
+            rotulo, classe = 'Convite expirado', 'inativo'
+        elif convite.enviado_em:
+            rotulo, classe = 'Convite enviado', 'ativo'
+        else:
+            rotulo, classe = 'Convite pendente de envio', ''
+        estados[chave] = {'rotulo': rotulo, 'classe': classe,
+                          'email': convite.email}
+    return estados

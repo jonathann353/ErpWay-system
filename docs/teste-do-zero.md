@@ -77,10 +77,14 @@ de um passo costuma aparecer no seguinte.
    (com sobrenome) e aluno ligado a plano e instrutor. Campo
    obrigatório vazio fica vermelho; salvando certo o modal fecha
    com popup de sucesso e a lista atualiza.
-5. **Convites de primeiro acesso.** Admin convida instrutor e
-   aluno; cada um cria a própria conta pelo link. Sucesso: aluno
-   vê só o dele, instrutor vê só os alunos dele, admin não entra
-   no perfil de ninguém.
+5. **Convites de primeiro acesso.** Ao cadastrar instrutor e
+   aluno com e-mail, o convite sai automaticamente e o popup diz
+   enviado ou pendente com o motivo; na lista, o marcador mostra
+   Convite enviado/pendente e o botão vira Reenviar convite.
+   Cada um cria a própria conta pelo link. Sucesso: aluno vê só
+   o dele, instrutor vê só os alunos dele, admin não entra no
+   perfil de ninguém. Importação não dispara e-mail em massa:
+   convites importados saem em ondas pelo botão da lista.
 6. **Completar cadastro e conferência.** Aluno completa o cadastro
    no modal marcando a ciência de privacidade/termos; instrutor
    recebe a notificação, dá OK ou sinaliza divergência; admin

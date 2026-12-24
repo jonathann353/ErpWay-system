@@ -151,7 +151,7 @@
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalAluno')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Novo cadastro</p>
         <h2 class="erp-title">Cadastrar Novo Aluno</h2>
-        <p class="erp-muted">Preencha os dados do aluno para concluir o cadastro. Plano e instrutor são obrigatórios: cadastre os dois antes do primeiro aluno.</p>
+        <p class="erp-muted">Preencha os dados do aluno para concluir o cadastro. Plano e instrutor são obrigatórios: cadastre os dois antes do primeiro aluno. Ao salvar, o convite de primeiro acesso é enviado automaticamente para o e-mail do aluno.</p>
         {% if not instrutores %}
         <div class="pv-empty" role="alert" style="margin:12px 0">Nenhum instrutor cadastrado ainda. Sem instrutor o aluno fica sem responsável por treino e avaliação.<br><button type="button" class="erp-btn erp-btn-sm" style="margin-top:8px" onclick="closeModal('modalAluno');openModal('modalInstrutor')">Cadastrar instrutor</button></div>
         {% endif %}
@@ -233,7 +233,7 @@
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalInstrutor')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Equipe</p>
         <h2 class="erp-title">Cadastrar Instrutor</h2>
-        <p class="erp-muted">O instrutor entra na lista de responsáveis pelos alunos. O login dele é vinculado depois, no cadastro de usuário.</p>
+        <p class="erp-muted">O instrutor entra na lista de responsáveis pelos alunos. Ao salvar com e-mail, o convite de primeiro acesso é enviado automaticamente para ele criar o próprio login.</p>
         <form action="{% url 'cadastrar_instrutor' %}" method="post">
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -660,7 +660,9 @@
             status: "{{ aluno.status|escapejs }}",
             nome_instrutor: "{{ aluno.nome_instrutor|default:''|escapejs }}",
             cod_instrutor: "{{ aluno.Cod_instrutor|default:''|escapejs }}",
-            cod_plano: "{{ aluno.Cod_plano|default:''|escapejs }}"
+            cod_plano: "{{ aluno.Cod_plano|default:''|escapejs }}",
+            convite_status: "{{ aluno.convite_status|default:''|escapejs }}",
+            convite_classe: "{{ aluno.convite_classe|default:''|escapejs }}"
         } {% if not forloop.last %}, {% endif %}
         {% endfor %}
     ];
@@ -677,7 +679,9 @@
             funcao: "{{ instrutor.funcao|default:''|escapejs }}",
             status: "{% if instrutor.status is True %}Ativo{% elif instrutor.status is False %}Inativo{% else %}Sem status{% endif %}",
             total_alunos: "{{ instrutor.total_alunos|default:0 }}",
-            total_avaliacoes: "{{ instrutor.total_avaliacoes|default:0 }}"
+            total_avaliacoes: "{{ instrutor.total_avaliacoes|default:0 }}",
+            convite_status: "{{ instrutor.convite_status|default:''|escapejs }}",
+            convite_classe: "{{ instrutor.convite_classe|default:''|escapejs }}"
         } {% if not forloop.last %}, {% endif %}
         {% endfor %}
     ];
@@ -701,7 +705,7 @@
         const cod = esc(aluno.cod_aluno);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="editar" data-cod="${cod}">Editar</button>`
-            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="convite" data-cod="${cod}">Convite</button>`
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-aluno="convite" data-cod="${cod}">${aluno.convite_status ? 'Reenviar convite' : 'Convite'}</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-aluno="excluir" data-cod="${cod}">Excluir</button>`
             + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfAluno, aluno.cod_aluno)}">PDF</a>`;
     }
@@ -709,7 +713,7 @@
         const cod = esc(instrutor.cod_instrutor);
         return `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="ver" data-cod="${cod}">Ver</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="editar" data-cod="${cod}">Editar</button>`
-            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="convite" data-cod="${cod}">Convite</button>`
+            + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" data-acao-instrutor="convite" data-cod="${cod}">${instrutor.convite_status ? 'Reenviar convite' : 'Convite'}</button>`
             + `<button type="button" class="erp-btn erp-btn-ghost erp-btn-sm pv-btn-danger" data-acao-instrutor="excluir" data-cod="${cod}">Excluir</button>`
             + `<a class="erp-btn erp-btn-sm" target="_blank" rel="noopener" href="${urlComCodigo(URLS_ADMIN.pdfInstrutor, instrutor.cod_instrutor)}">PDF</a>`;
     }
@@ -721,7 +725,7 @@
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
             + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
             + `<div class="grow"><b>${esc(nome)}</b><small>${esc(detalhe)}</small></div>`
-            + `<span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span></div>`
+            + `<span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span>${aluno.convite_status ? `<span class="erp-chip ${esc(aluno.convite_classe)}">${esc(aluno.convite_status)}</span>` : ''}</div>`
             + `<div class="pv-actions">${acoesAluno(aluno)}</div></div>`;
     }
     function linhaInstrutor(instrutor) {
@@ -730,7 +734,7 @@
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
             + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
             + `<div class="grow"><b>${esc(nomeCompletoDe(instrutor.nome, instrutor.sobrenome))}</b><small>${esc(detalhe)}</small></div>`
-            + `<span class="erp-chip ${instrutor.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(instrutor.status)}</span></div>`
+            + `<span class="erp-chip ${instrutor.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(instrutor.status)}</span>${instrutor.convite_status ? `<span class="erp-chip ${esc(instrutor.convite_classe)}">${esc(instrutor.convite_status)}</span>` : ''}</div>`
             + `<div class="pv-actions">${acoesInstrutor(instrutor)}</div></div>`;
     }
     function preencher(id, valor) {

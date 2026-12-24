@@ -324,6 +324,7 @@ def contexto_operacao(request, modulos=None):
         notificar=lambda *args, **kwargs: _notificar(
             request, *args, **kwargs),
         modulos=dict(modulos or {}),
+        base_url=request.build_absolute_uri('/').rstrip('/'),
     )
 
 

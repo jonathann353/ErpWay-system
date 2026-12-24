@@ -11,6 +11,8 @@ e redirects de antes.
 import logging
 
 from dateutil import parser
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError
 
 from ..core import base, escritas_orm, leituras_orm
@@ -56,6 +58,35 @@ def _exigir_limite_alunos(contexto):
 def _notificar(contexto, destinatarios, *args, **kwargs):
     if contexto.notificar is not None:
         contexto.notificar(destinatarios, *args, **kwargs)
+
+
+def _validar_email_opcional(email, rotulo):
+    email = limpar_none(email).lower()
+    if not email:
+        return ''
+    try:
+        validate_email(email)
+    except ValidationError:
+        raise ErroDominio(f'Informe um e-mail válido do {rotulo}.')
+    return email
+
+
+def _resultado_com_convite(contexto, papel, codigo, mensagem, dados=None,
+                           email='', ativo=True):
+    """Cadastro salvo + convite automatico na mesma resposta.
+
+    Falha de e-mail nao desfaz o cadastro: o popup diz que
+    salvou e que o convite ficou pendente, com o motivo.
+    """
+    from ..contas import servicos as servicos_contas
+
+    nivel, mensagem_convite = servicos_contas.enviar_convite_automatico(
+        contexto, papel, codigo, email=email, ativo=ativo)
+    dados = dict(dados or {})
+    dados['nivel'] = nivel
+    dados['convite'] = mensagem_convite
+    return Resultado(dados=dados,
+                     mensagem=f'{mensagem} {mensagem_convite}')
 
 def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
     """Enriquece aulas experimentais para card e modal de detalhes.
@@ -151,6 +182,9 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         dados["Cod_instrutor"] = inteiro(dados_post.get("Cod_instrutor"))
     if inteiro(dados_post.get("plano")) is not None:
         dados["Cod_plano"] = inteiro(dados_post.get("plano"))
+    if dados.get('email'):
+        dados['email'] = _validar_email_opcional(
+            dados['email'], 'aluno')
     if not dados["nome"]:
         raise ErroDominio('Informe o nome do aluno.')
     if not eh_admin:
@@ -241,6 +275,16 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
                    'aluno', cod_aluno)
     except Exception:
         logger.exception('Aluno %s atualizado, mas falhou ao notificar', cod_aluno)
+    email_mudou = bool(dados.get('email')) and (
+        limpar_none(dados.get('email')).lower()
+        != limpar_none(antes.get('email')).lower())
+    ativou = dados.get('status') is True and \
+        status_bool(antes.get('status')) is not True
+    if eh_admin and (email_mudou or ativou) and not antes.get('ID_auth'):
+        return _resultado_com_convite(
+            contexto, 'aluno', cod_aluno,
+            'Aluno atualizado com sucesso!',
+            email=dados.get('email') or antes.get('email'))
     return Resultado(mensagem='Aluno atualizado com sucesso!')
 
 
@@ -261,6 +305,9 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
         valor = (dados_post.get(campo) or '').strip()
         if valor:
             dados[campo] = valor
+    if dados.get('email'):
+        dados['email'] = _validar_email_opcional(
+            dados['email'], 'instrutor')
     status_novo = status_bool(dados_post.get("status"))
     if status_novo is not None:
         dados["status"] = status_novo
@@ -290,6 +337,16 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
         logger.exception(
             'Instrutor %s atualizado, mas falhou ao revogar '
             'convite/notificar', cod_instrutor)
+    email_mudou = bool(dados.get('email')) and (
+        limpar_none(dados.get('email')).lower()
+        != limpar_none(antes.get('email')).lower())
+    ativou = dados.get('status') is True and \
+        status_bool(antes.get('status')) is not True
+    if (email_mudou or ativou) and not antes.get('ID_auth'):
+        return _resultado_com_convite(
+            contexto, 'instrutor', cod_instrutor,
+            'Instrutor atualizado com sucesso!',
+            email=dados.get('email') or antes.get('email'))
     return Resultado(mensagem='Instrutor atualizado com sucesso!')
 
 
@@ -384,6 +441,8 @@ def cadastrar_aluno(contexto, dados_post):
             raise ErroDominio(
                 'Informe nome, e-mail, instrutor e plano do aluno.')
 
+        aluno['email'] = _validar_email_opcional(
+            aluno['email'], 'aluno')
         if not base._linha('instrutor', 'cod_instrutor',
                       aluno['Cod_instrutor']):
             raise ErroDominio('Instrutor fora da sua academia.')
@@ -414,9 +473,11 @@ def cadastrar_aluno(contexto, dados_post):
                        'aluno', cod_aluno)
         except Exception:
             logger.exception('Aluno %s cadastrado, mas falhou ao notificar', cod_aluno)
-    return Resultado(
-        dados={'cod_aluno': cod_aluno},
-        mensagem='Aluno cadastrado com sucesso!')
+    return _resultado_com_convite(
+        contexto, 'aluno', cod_aluno,
+        'Aluno cadastrado com sucesso!',
+        dados={'cod_aluno': cod_aluno}, email=aluno['email'],
+        ativo=aluno['status'])
 
 
 def dados_graficos():
@@ -597,6 +658,23 @@ def dados_dashboard():
     planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
         aulas_experimentais, mapa_instrutores, planos)
+    try:
+        from ..contas import convites as _convites
+
+        estados_convite = _convites.estados_primeiro_acesso()
+    except Exception:
+        logger.exception('Falha ao ler estados de convite')
+        estados_convite = {}
+    for aluno in alunos:
+        estado = estados_convite.get(
+            ('aluno', aluno.get('cod_aluno'))) or {}
+        aluno['convite_status'] = estado.get('rotulo', '')
+        aluno['convite_classe'] = estado.get('classe', '')
+    for instrutor in instrutores:
+        estado = estados_convite.get(
+            ('instrutor', instrutor.get('cod_instrutor'))) or {}
+        instrutor['convite_status'] = estado.get('rotulo', '')
+        instrutor['convite_classe'] = estado.get('classe', '')
     return erros, {
         'alunos': alunos,
         'total_alunos': total_alunos,
@@ -627,6 +705,8 @@ def cadastrar_instrutor(contexto, dados_post):
     if not nome:
         raise ErroDominio('Informe o nome do instrutor.')
     _exigir_coluna_sobrenome(sobrenome)
+    email = _validar_email_opcional(
+        dados_post.get('email'), 'instrutor')
     def fallback_supabase(dados):
         resp_novo = base.supabase.table("instrutor").insert(dados).execute()
         return ((resp_novo.data or [{}])[0] or {}).get('cod_instrutor')
@@ -638,7 +718,7 @@ def cadastrar_instrutor(contexto, dados_post):
             "num_confef": dados_post.get('num_confef'),
             "telefone": dados_post.get('telefone'),
             "funcao": dados_post.get('funcao'),
-            "email": dados_post.get('email'),
+            "email": email or None,
             "status": True,
         }, fallback_supabase)
     except IntegrityError:
@@ -653,9 +733,10 @@ def cadastrar_instrutor(contexto, dados_post):
                    'instrutor', novo_cod)
     except Exception:
         logger.exception('Instrutor %s cadastrado, mas falhou ao notificar', novo_cod)
-    return Resultado(
-        dados={'cod_instrutor': novo_cod},
-        mensagem='Instrutor cadastrado com sucesso!')
+    return _resultado_com_convite(
+        contexto, 'instrutor', novo_cod,
+        'Instrutor cadastrado com sucesso!',
+        dados={'cod_instrutor': novo_cod}, email=email)
 
 
 def gerenciar_plano(contexto, dados_post):

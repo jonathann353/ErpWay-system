@@ -52,6 +52,7 @@ class ContextoOperacao:
     username: str = ''
     notificar: object = None
     modulos: dict = field(default_factory=dict)
+    base_url: str = ''
 
     @property
     def academia_id(self):
