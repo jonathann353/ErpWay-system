@@ -564,13 +564,13 @@
       e.stopPropagation();
       dropdown.classList.toggle('hidden');
     });
-    window.addEventListener('click', () => dropdown.classList.add('hidden'));
+    window.addEventListener('click', () => { if (dropdown) dropdown.classList.add('hidden'); });
 
     function toggleDropdown() {
       const dropdown = document.getElementById('dropdownProfile');
       const icon = document.getElementById('gearIcon');
-      dropdown.classList.toggle('hidden');
-      icon.classList.toggle('rotate-180');
+      if (dropdown) dropdown.classList.toggle('hidden');
+      if (icon) icon.classList.toggle('rotate-180');
     }
 
     const menuBtn = document.getElementById('menuBtn');
@@ -971,13 +971,6 @@
             });
           </script>
 <script>
-    function closeModal(id) {
-      document.getElementById(id).classList.add("hidden");
-    }
-    function openModal(id) {
-      document.getElementById(id).classList.remove("hidden");
-    }
-
     function addExercicio() {
       const container = document.getElementById("exerciciosContainer");
       const div = document.createElement("div");
@@ -1193,24 +1186,8 @@
       }
     }
 
-    function closeModal(id) {
-      document.getElementById(id).classList.add('hidden');
-    }
-
-    function openModal(id) {
-      document.getElementById(id).classList.remove('hidden');
-    }
   </script>
 <script>
-    // Modal functions
-    function openModal(id) {
-      document.getElementById(id).classList.remove('hidden');
-    }
-
-    function closeModal(id) {
-      document.getElementById(id).classList.add('hidden');
-    }
-
     // Barras da semana (dados reais do instrutor)
     document.addEventListener('DOMContentLoaded', function () {
       var labels = JSON.parse(document.getElementById('treinos-semana-labels').textContent);

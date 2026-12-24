@@ -1,16 +1,18 @@
 {% comment %}Sino de notificacoes + polling de reflexo imediato.
 Incluir dentro do .pv-who das tres telas e o painel antes de </body>
-via include com painel=1.{% endcomment %}
+via include com painel=1. O token CSRF vai embutido no HTML: o
+cookie csrftoken e HttpOnly (B07), document.cookie nao o le --
+era isso que quebrava marcar como lida em silencio.{% endcomment %}
 {% if painel %}
-<div id="modalNotificacoes" class="erp-modal hidden" role="dialog" aria-label="Notificações">
+<div id="modalNotificacoes" class="erp-modal hidden" role="dialog" aria-modal="true" aria-label="Notificações" data-csrf="{{ csrf_token }}">
   <div class="erp-modal-card pv-notif-card">
     <button type="button" class="pv-x" style="float:right" onclick="fecharNotificacoes()" aria-label="Fechar">✕</button>
     <p class="erp-eyebrow">Atualizações</p>
     <h2 class="erp-title">Notificações</h2>
-    <p class="erp-muted" id="notifResumo">O que foi alterado, quando e por quem.</p>
+    <p class="erp-muted" id="notifResumo">O que aconteceu, quem fez, de onde veio e quando. Toque em um card para marcar como lida e abrir a tela do assunto.</p>
     <div id="notifLista" class="pv-notif-lista"></div>
     <div class="pv-notif-acoes">
-      <button type="button" class="erp-btn-ghost" onclick="marcarNotificacoesLidas()">Marcar todas como lidas</button>
+      <button type="button" class="erp-btn-ghost" id="notifMarcarTodas" onclick="marcarNotificacoesLidas()">Marcar todas como lidas</button>
       <button type="button" class="erp-btn" onclick="fecharNotificacoes()">Fechar</button>
     </div>
   </div>
@@ -22,10 +24,10 @@ via include com painel=1.{% endcomment %}
 </div>
 <script>
 (function () {
-  var ultimoId = 0, primeira = true, disponivel = true;
+  var ultimoId = 0, primeira = true, disponivel = true, itens = [];
   function csrf() {
-    var m = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
-    return m ? decodeURIComponent(m[1]) : '';
+    var m = document.getElementById('modalNotificacoes');
+    return m ? (m.getAttribute('data-csrf') || '') : '';
   }
   function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
@@ -43,6 +45,7 @@ via include com painel=1.{% endcomment %}
   }
   function render(dados) {
     disponivel = dados.disponivel !== false;
+    itens = dados.itens || [];
     document.querySelectorAll('[data-notif-badge]').forEach(function (b) {
       b.textContent = dados.nao_lidas > 99 ? '99+' : dados.nao_lidas;
       b.classList.toggle('hidden', !dados.nao_lidas);
@@ -50,73 +53,111 @@ via include com painel=1.{% endcomment %}
     document.querySelectorAll('[data-notif-sino]').forEach(function (s) {
       s.classList.toggle('sem-tabela', !disponivel);
       s.title = disponivel ? 'Notificações' :
-        'Notificações aguardando a tabela no Supabase (SQL docs/sql/notificacoes.sql)';
+        'Notificações indisponíveis no momento';
+      s.setAttribute('aria-label', dados.nao_lidas ?
+        'Abrir notificações, ' + dados.nao_lidas + ' nova(s)' :
+        'Abrir notificações');
     });
     var lista = document.getElementById('notifLista');
+    var todas = document.getElementById('notifMarcarTodas');
+    if (todas) todas.disabled = !disponivel || !dados.nao_lidas;
     if (!disponivel) {
-      lista.innerHTML = '<p class="erp-muted">Notificações ainda não ativadas: falta rodar uma vez o SQL da tabela <b>notificacoes</b> no Supabase.</p>';
+      lista.innerHTML = '<p class="erp-muted">Notificações indisponíveis no momento. Tente de novo em alguns minutos.</p>';
       return;
     }
-    if (!dados.itens.length) {
-      lista.innerHTML = '<p class="erp-muted">Nenhuma notificação por aqui. Quando algo mudar, aparece neste painel.</p>';
+    if (!itens.length) {
+      lista.innerHTML = '<p class="erp-muted">Nenhuma notificação por aqui. Quando algo mudar para você, aparece neste painel.</p>';
       return;
     }
-    lista.innerHTML = dados.itens.map(function (n) {
-      return '<article class="pv-notif-item' + (n.lida ? '' : ' nao-lida') + '" data-notif-id="' + n.id + '">' +
-        '<div class="pv-notif-topo"><b>' + esc(n.titulo) + '</b>' +
-        (n.lida ? '' : '<span class="pv-notif-ponto" aria-label="Não lida"></span>') + '</div>' +
-        '<p>' + esc(n.mensagem) + '</p>' +
-        '<small>' + esc(n.quando) + ' · por ' + esc(n.ator_nome) +
-        (n.ator_papel ? ' (' + esc(n.ator_papel) + ')' : '') + '</small></article>';
+    lista.innerHTML = itens.map(function (n) {
+      var estado = n.lida ? 'Lida' : 'Nova';
+      return '<button type="button" class="pv-notif-item' + (n.lida ? ' lida' : ' nao-lida') +
+        '" data-notif-id="' + n.id + '" data-notif-destino="' + esc(n.destino || '') +
+        '" aria-label="' + esc(n.titulo) + ', ' + estado + '. Marcar como lida' +
+        (n.destino ? ' e abrir a tela do assunto' : '') + '">' +
+        '<span class="pv-notif-topo"><b>' + esc(n.titulo) + '</b>' +
+        '<span class="pv-notif-estado ' + (n.lida ? 'lida' : 'nova') + '">' + estado + '</span></span>' +
+        '<span class="pv-notif-msg">' + esc(n.mensagem) + '</span>' +
+        (n.acao ? '<span class="pv-notif-acao">' + esc(n.acao) + '</span>' : '') +
+        '<small>' + esc(n.quando) + ' · ' + esc(n.ator_nome) +
+        (n.ator_papel_rotulo ? ' (' + esc(n.ator_papel_rotulo) + ')' : '') +
+        (n.origem ? ' · ' + esc(n.origem) : '') + '</small></button>';
     }).join('');
     lista.querySelectorAll('[data-notif-id]').forEach(function (el) {
       el.addEventListener('click', function () {
-        marcarNotificacoesLidas([el.getAttribute('data-notif-id')]);
+        var destino = el.getAttribute('data-notif-destino');
+        marcarNotificacoesLidas([el.getAttribute('data-notif-id')], destino);
       });
     });
   }
   function toast(n) {
     var t = document.getElementById('notifToast');
     t.innerHTML = '<b>' + esc(n.titulo) + '</b><span>' + esc(n.mensagem) + '</span>' +
-      '<small>' + esc(n.quando) + ' · por ' + esc(n.ator_nome) + '</small>';
+      '<small>' + esc(n.quando) + ' · ' + esc(n.ator_nome) +
+      (n.ator_papel_rotulo ? ' (' + esc(n.ator_papel_rotulo) + ')' : '') + '</small>';
     t.classList.remove('hidden');
     setTimeout(function () { t.classList.add('hidden'); }, 6000);
   }
   function buscar() {
-    fetch('{% url "notificacoes" %}?desde=' + ultimoId,
+    return fetch('{% url "notificacoes" %}?desde=' + ultimoId,
           {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'})
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error('notificacoes ' + r.status);
+        return r.json();
+      })
       .then(function (dados) {
         render(dados);
         var novos = dados.novos || [];
         if (!primeira && novos.length) {
           toast(novos[0]);
-          // Reflexo imediato: recarrega os dados da tela, mas nunca
-          // atropela modal aberto/formulario em edicao.
           if (modalAberto() || digitando()) {
             document.getElementById('notifAtualizar').classList.remove('hidden');
-          } else {
+          } else if (document.getElementById('modalNotificacoes').classList.contains('hidden')) {
             setTimeout(function () { location.reload(); }, 1400);
           }
         }
         primeira = false;
         if (dados.ultimo_id) ultimoId = Math.max(ultimoId, dados.ultimo_id);
+        return dados;
       })
       .catch(function () { /* rede instavel: tenta no proximo ciclo */ });
   }
   window.abrirNotificacoes = function () {
-    document.getElementById('modalNotificacoes').classList.remove('hidden');
+    var m = document.getElementById('modalNotificacoes');
+    m.classList.remove('hidden'); m.classList.add('flex');
     buscar();
   };
   window.fecharNotificacoes = function () {
-    document.getElementById('modalNotificacoes').classList.add('hidden');
+    var m = document.getElementById('modalNotificacoes');
+    m.classList.add('hidden'); m.classList.remove('flex');
   };
-  window.marcarNotificacoesLidas = function (ids) {
+  window.marcarNotificacoesLidas = function (ids, destino) {
     fetch('{% url "notificacoes_lidas" %}', {
       method: 'POST', credentials: 'same-origin',
-      headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+      headers: {'Content-Type': 'application/json',
+                'X-CSRFToken': csrf(), 'X-Requested-With': 'fetch'},
       body: JSON.stringify(ids ? {ids: ids} : {})
-    }).then(buscar).catch(function () {});
+    }).then(function (r) {
+      if (!r.ok) throw new Error('lidas ' + r.status);
+      return r.json();
+    }).then(function (dados) {
+      if (!dados.ok) throw new Error('lidas recusado');
+      // Reflexo imediato no card e no contador, sem esperar polling.
+      itens.forEach(function (n) {
+        if (!ids || ids.map(String).indexOf(String(n.id)) >= 0) n.lida = true;
+      });
+      var naoLidas = itens.filter(function (n) { return !n.lida; }).length;
+      render({disponivel: true, itens: itens, nao_lidas: naoLidas});
+      if (destino && destino !== location.pathname + location.search) {
+        location.href = destino;
+      } else {
+        buscar();
+      }
+    }).catch(function () {
+      var lista = document.getElementById('notifLista');
+      lista.insertAdjacentHTML('afterbegin',
+        '<p class="erp-muted" role="alert">Não foi possível marcar como lida agora. Tente de novo.</p>');
+    });
   };
   document.getElementById('modalNotificacoes').addEventListener('click', function (e) {
     if (e.target === this) fecharNotificacoes();
@@ -124,6 +165,15 @@ via include com painel=1.{% endcomment %}
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') fecharNotificacoes();
   });
+  // Destino ?abrir=faturamento (notificacao de pagamento) abre o
+  // modal certo ja na chegada, sem o admin cacar o botao.
+  var abrir = new URLSearchParams(location.search).get('abrir');
+  var modais = {faturamento: 'modalFaturamento',
+                planos: 'modalPlanos', agenda: 'modalAgendarAula'};
+  if (abrir && modais[abrir] && document.getElementById(modais[abrir]) &&
+      typeof window.openModal === 'function') {
+    window.openModal(modais[abrir]);
+  }
   buscar();
   setInterval(buscar, 8000);
 })();

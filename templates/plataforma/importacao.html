@@ -18,6 +18,7 @@
     <a class="pv-side-item ativo" href="{% url 'importacao' %}">Importação</a>
     <a class="pv-side-item" href="#fila">Conferência</a>
     <a class="pv-side-item" href="#lotes">Lotes</a>
+    <button type="button" class="pv-side-item" onclick="abrirNotificacoes()">Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button>
   </nav>
   <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Administrador</span></div>
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -90,6 +91,7 @@
         {% else %}
         <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="validar"><input type="hidden" name="conferencia_id" value="{{ item.conferencia.pk }}"><button class="erp-btn erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Validar</button></form>
         {% endif %}
+        {% if item.conferencia.estado == "pendente" or item.conferencia.estado == "sinalizado" %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="avisar"><input type="hidden" name="papel" value="{{ item.conferencia.papel }}"><input type="hidden" name="cod_registro" value="{{ item.conferencia.cod_registro }}"><button class="erp-btn erp-btn-ghost erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Avisar</button></form>{% endif %}
       </td></tr>{% endfor %}</tbody></table></div>
     {% else %}<p class="erp-muted">Nenhum cadastro aguardando conferência.</p>{% endif %}
   </section>
@@ -124,6 +126,7 @@
   <a href="{% url 'dashboard' %}">Início</a>
   <a class="ativo" href="{% url 'importacao' %}">Importação</a>
   <a href="#fila">Conferência</a>
+  <button type="button" onclick="abrirNotificacoes()">Notificações</button>
 </nav>
 <script>
 function abrirDesfazer(id){document.getElementById('loteDesfazer').value=id;var m=document.getElementById('modalDesfazer');m.classList.remove('hidden');m.classList.add('flex');}
@@ -131,6 +134,7 @@ function fecharDesfazer(){var m=document.getElementById('modalDesfazer');m.class
 document.getElementById('modalDesfazer').addEventListener('click',function(e){if(e.target===this)fecharDesfazer();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharDesfazer();});
 </script>
+{% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
 </body>
 </html>

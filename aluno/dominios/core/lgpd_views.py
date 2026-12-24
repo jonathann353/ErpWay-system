@@ -20,7 +20,7 @@ from ...models_plataforma import (
     SolicitacaoTitular,
     VinculoAcademia,
 )
-from . import lgpd
+from . import base, lgpd
 
 
 def _contexto_legal():
@@ -172,10 +172,19 @@ def meus_dados(request):
                     "sessao atual nao tem academia.")
             if acao == "solicitar_exclusao" and \
                     papel in ("aluno", "instrutor"):
-                _, criada = lgpd.solicitar_exclusao(
+                solicitacao, criada = lgpd.solicitar_exclusao(
                     academia, titular_papel, codigo,
                     _ator(request),
                     request.POST.get("motivo", ""))
+                if criada:
+                    base._notificar(
+                        request, [('admin', None)],
+                        'lgpd_exclusao_solicitada',
+                        'Solicitação de exclusão de dados',
+                        f'Um {titular_papel} solicitou a exclusão '
+                        'dos próprios dados. Decida em Privacidade '
+                        '/ Meus dados; nada foi apagado ainda.',
+                        titular_papel, codigo)
                 messages.success(request, (
                     "Solicitacao registrada. A administracao da "
                     "academia decide e voce acompanha o estado "
@@ -185,12 +194,24 @@ def meus_dados(request):
                     "ela segue aguardando a administracao."))
             elif acao in ("aprovar", "recusar") and \
                     papel == "admin":
-                lgpd.decidir_solicitacao(
+                solicitacao = lgpd.decidir_solicitacao(
                     academia,
                     request.POST.get("solicitacao_id"),
                     aprovar=acao == "aprovar",
                     ator=_ator(request),
                     motivo=request.POST.get("motivo", ""))
+                if acao == "recusar":
+                    base._notificar(
+                        request,
+                        [(solicitacao.papel,
+                          solicitacao.cod_registro)],
+                        'lgpd_exclusao_recusada',
+                        'Solicitação de exclusão recusada',
+                        'A administração recusou sua solicitação '
+                        'de exclusão. Confira o motivo registrado '
+                        'em Meus dados.',
+                        solicitacao.papel,
+                        solicitacao.cod_registro)
                 messages.success(request, (
                     "Solicitacao aprovada e dados anonimizados; "
                     "historico financeiro e auditoria retidos."

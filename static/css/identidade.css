@@ -557,11 +557,17 @@ body.way-preview .pv-lightbox-card{width:min(680px,100%);max-height:calc(100dvh 
 .pv-side-badge.hidden{display:none}
 body.way-preview .pv-notif-card{width:min(620px,100%)}
 .pv-notif-lista{display:flex;flex-direction:column;gap:10px;margin-top:16px;max-height:56dvh;overflow-y:auto;padding-right:2px}
-.pv-notif-item{border:1px solid var(--line);border-radius:15px;padding:13px 15px;background:rgba(0,0,0,.22);cursor:pointer;text-align:left}
+.pv-notif-item{display:flex;flex-direction:column;gap:5px;width:100%;border:1px solid var(--line);border-radius:15px;padding:13px 15px;background:rgba(0,0,0,.22);cursor:pointer;text-align:left;color:var(--ink);font:inherit}
+.pv-notif-item:hover{border-color:rgba(255,208,0,.55)}
+.pv-notif-item:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+.pv-notif-item.lida{opacity:.72}
+.pv-notif-estado{flex:none;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:900;letter-spacing:.04em;text-transform:uppercase}
+.pv-notif-estado.nova{background:var(--y);color:var(--yink,#171500)}
+.pv-notif-estado.lida{border:1px solid var(--line);color:var(--mut)}
+.pv-notif-msg{font-weight:600;line-height:1.45}
+.pv-notif-acao{color:var(--y);font-weight:800;font-size:13px}
 .pv-notif-item.nao-lida{border-color:rgba(255,208,0,.55);background:rgba(255,208,0,.06)}
 .pv-notif-topo{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.pv-notif-ponto{flex:none;width:10px;height:10px;border-radius:999px;background:var(--y)}
-.pv-notif-item p{margin:5px 0;color:var(--ink);font-weight:600;line-height:1.45}
 .pv-notif-item small{color:var(--mut);font-weight:700}
 .pv-notif-acoes{display:flex;justify-content:space-between;gap:12px;margin-top:18px;flex-wrap:wrap}
 .pv-notif-toast{position:fixed;right:18px;bottom:18px;z-index:90;width:min(360px,calc(100vw - 36px));border:1px solid rgba(255,208,0,.55);border-radius:16px;background:var(--card2,#1c1d23);color:var(--ink);padding:14px 16px;box-shadow:0 18px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:3px}

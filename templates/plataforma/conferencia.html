@@ -16,6 +16,7 @@
     <a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
     <a class="pv-side-item ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
     <button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>
+    <button type="button" class="pv-side-item" onclick="abrirNotificacoes()">Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button>
   </nav>
   <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Instrutor</span></div>
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -36,6 +37,7 @@
         <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="ok"><input type="hidden" name="cod_aluno" value="{{ item.conferencia.cod_registro }}">
         <button class="erp-btn erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Dar OK</button></form>
         <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirSinalizar('{{ item.conferencia.cod_registro }}','{{ item.nome|escapejs }}')">Sinalizar</button>
+        {% if item.conferencia.estado == "pendente" or item.conferencia.estado == "sinalizado" %}<form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="acao" value="avisar"><input type="hidden" name="cod_aluno" value="{{ item.conferencia.cod_registro }}"><button class="erp-btn erp-btn-ghost erp-btn-sm" type="submit" {% if somente_leitura %}disabled{% endif %}>Avisar aluno</button></form>{% endif %}
       </td></tr>{% endfor %}</tbody></table></div>
     {% else %}<p class="erp-muted">Nenhum aluno seu aguardando conferência.</p>{% endif %}
   </section>
@@ -60,6 +62,7 @@
   <a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a>
   <a class="ativo" href="{% url 'conferencia_instrutor' %}">Conferência</a>
   <button type="button" data-abrir-completar-cadastro>Meu cadastro</button>
+  <button type="button" onclick="abrirNotificacoes()">Notificações</button>
 </nav>
 <script>
 function abrirSinalizar(cod,nome){document.getElementById('sinalizarCod').value=cod;document.getElementById('sinalizarNome').textContent=nome;var m=document.getElementById('modalSinalizar');m.classList.remove('hidden');m.classList.add('flex');}
@@ -68,6 +71,7 @@ document.getElementById('modalSinalizar').addEventListener('click',function(e){i
 document.addEventListener('keydown',function(e){if(e.key==='Escape')fecharSinalizar();});
 </script>
 {% include "plataforma/completar_cadastro_modal.html" %}
+{% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
 </body>
 </html>

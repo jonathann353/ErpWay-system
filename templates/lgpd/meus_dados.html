@@ -17,6 +17,7 @@
     {% elif papel == "instrutor" %}<a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}">Conferência</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>
     {% elif papel == "aluno" %}<button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>{% endif %}
     <a class="pv-side-item ativo" href="{% url 'meus_dados' %}">Meus dados</a>
+    <button type="button" class="pv-side-item" onclick="abrirNotificacoes()">Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button>
   </nav>
   <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>{{ papel|title }}</span></div>
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -85,8 +86,10 @@
   {% elif papel == "instrutor" %}<a href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a href="{% url 'conferencia_instrutor' %}">Conferência</a><button type="button" data-abrir-completar-cadastro>Meu cadastro</button>
   {% elif papel == "aluno" %}<button type="button" data-abrir-completar-cadastro>Meu cadastro</button>{% endif %}
   <a class="ativo" href="{% url 'meus_dados' %}">Meus dados</a>
+  <button type="button" onclick="abrirNotificacoes()">Notificações</button>
 </nav>
 {% include "plataforma/completar_cadastro_modal.html" %}
+{% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
 </body>
 </html>

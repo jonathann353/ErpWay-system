@@ -298,12 +298,12 @@ def marcar_exercicio(contexto, cod_exercicio, cod_aluno, status):
             linha_aluno = base._linha('aluno', 'cod_aluno', cod_aluno)
             nome_aluno = nome_completo(linha_aluno.get('nome'), linha_aluno.get('sobrenome')) or 'Aluno'
             if conclusao is True:
-                _notificar(contexto, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                _notificar(contexto, [('instrutor', linha_aluno.get('Cod_instrutor'))],
                            'treino_concluido', 'Treino concluído',
                            f"{nome_aluno} concluiu todos os exercícios de um treino.",
                            'aluno', cod_aluno)
             else:
-                _notificar(contexto, [('instrutor', linha_aluno.get('Cod_instrutor')), ('admin', None)],
+                _notificar(contexto, [('instrutor', linha_aluno.get('Cod_instrutor'))],
                            'exercicio_concluido', 'Exercício concluído',
                            f"{nome_aluno} marcou um exercício como concluído.",
                            'aluno', cod_aluno)
@@ -363,9 +363,9 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                 return linhas[0].get('id') if linhas else None
 
             escritas_orm.salvar_avaliacao(avaliacao, fallback_supabase)
-            _notificar(contexto, [('aluno', int(cod_aluno)), ('admin', None)],
+            _notificar(contexto, [('aluno', int(cod_aluno))],
                        'avaliacao_nova', 'Nova avaliação física registrada',
-                       'Sua avaliação física foi registrada. Confira sua evolução no perfil.',
+                       f"Sua avaliação física de {data_avaliacao} foi registrada pelo seu instrutor. Confira sua evolução no perfil.",
                        'aluno', int(cod_aluno))
         except ErroDominio:
             raise
@@ -459,7 +459,7 @@ def adicionar_treino(contexto, dados, cod_instrutor,
         cod_treino = escritas_orm.criar_treino(
             treino_payload, fallback_supabase)
 
-        _notificar(contexto, [('aluno', int(cod_aluno)), ('admin', None)],
+        _notificar(contexto, [('aluno', int(cod_aluno))],
                    'treino_novo', 'Novo treino para você',
                    f"Seu instrutor criou o treino {tipo_treino}. Abra seu perfil para ver os exercícios.",
                    'treino', cod_treino)
@@ -529,10 +529,9 @@ def editar_exercicio(contexto, cod_exercicio, dados,
     linha_treino = base._linha(
         'treino', 'cod_treino', linha.get('cod_treino'))
     _notificar(contexto,
-               [('aluno', linha_treino.get('cod_aluno')),
-                ('admin', None)],
+               [('aluno', linha_treino.get('cod_aluno'))],
                'exercicio_editado', 'Exercício atualizado',
-               'Seu instrutor atualizou um exercício do seu treino.',
+               f"Seu instrutor atualizou o exercício {preparado['exercicio']} do seu treino.",
                'treino', linha.get('cod_treino'))
     return Resultado(
         dados={"status": "success", "exercicio": preparado},
@@ -585,7 +584,7 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
         escritas_orm.criar_exercicios(payloads, fallback_supabase)
 
         linha_treino = base._linha('treino', 'cod_treino', exercicios[0].get('cod_treino'))
-        _notificar(contexto, [('aluno', linha_treino.get('cod_aluno')), ('admin', None)],
+        _notificar(contexto, [('aluno', linha_treino.get('cod_aluno'))],
                    'exercicios_novos', 'Exercícios atualizados no seu treino',
                    f"{len(exercicios)} exercício(s) foram adicionados ao seu treino.",
                    'treino', exercicios[0].get('cod_treino'))

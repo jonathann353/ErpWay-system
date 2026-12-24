@@ -33,6 +33,7 @@ from ..core import lgpd
 from ..core.leituras_orm import (
     coluna_sobrenome_instrutor_existe, coluna_tenant_existe,
     marcar_sobrenome_instrutor_ausente)
+from ..core import servicos_notificacoes
 from ..core.servicos import Resultado
 from ..contas import autenticacao
 
@@ -571,6 +572,26 @@ def aceitar_convite_primeiro_acesso(token, dados_post, ip):
         return Resultado(dados={"contexto": contexto})
 
     cache.delete(_chave_tentativas(ip, token))
+    # Quem precisa saber do primeiro acesso: administracao e,
+    # se aluno, o instrutor dele. O proprio nao recebe.
+    try:
+        registro = _registro_primeiro_acesso(convite, alias)
+        destinatarios = [('admin', None)]
+        if convite.papel == 'aluno' and registro is not None:
+            destinatarios.append(
+                ('instrutor', registro.cod_instrutor_id))
+        nome_aceite = (convite.nome or username).strip()
+        servicos_notificacoes.gravar_direto(
+            convite.academia,
+            (convite.papel, convite.cod_registro, nome_aceite),
+            destinatarios, 'convite_aceito',
+            'Primeiro acesso concluído',
+            f'{nome_aceite} aceitou o convite e criou o acesso '
+            f'de {PAPEIS_ROTULOS.get(convite.papel, convite.papel)}. '
+            'Acompanhe o completar cadastro na conferência.',
+            convite.papel, convite.cod_registro)
+    except Exception:
+        logger.exception('Falha ao notificar aceite de convite')
     sessao = {"username": username, "user_id": usuario_id,
               "papel": convite.papel}
     if convite.academia_id:

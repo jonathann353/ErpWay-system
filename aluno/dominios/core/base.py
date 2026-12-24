@@ -415,7 +415,7 @@ def _ator(request):
     codigo = (request.session.get('cod_aluno') if papel == 'aluno'
               else request.session.get('cod_instrutor') if papel == 'instrutor' else None)
     nome = limpar_none(request.session.get('username')) or {
-        'admin': 'Administrador', 'instrutor': 'Instrutor',
+        'admin': 'Administração', 'instrutor': 'Instrutor',
         'aluno': 'Aluno'}.get(papel, 'Sistema')
     return papel, codigo, nome
 
@@ -444,6 +444,16 @@ def _notificar(request, destinatarios, tipo, titulo, mensagem,
     """Compatibilidade: regra em servicos_notificacoes.gravar."""
     contexto = contexto_operacao(request, modulos={
         'notificacoes': _modulo_ativo(request, 'notificacoes')})
+    if ator is None:
+        papel_ator, codigo_ator, _nome = contexto.ator
+        if papel_ator in ('aluno', 'instrutor') and codigo_ator:
+            # Nome da pessoa, nao o username: o card diz quem
+            # fez. So aqui, ao notificar, para nao pesar nem
+            # consumir leitura de quem so montou o contexto.
+            nome_real = _nome_pessoa(
+                papel_ator, f'cod_{papel_ator}', codigo_ator)
+            if nome_real:
+                contexto.ator = (papel_ator, codigo_ator, nome_real)
     return servicos_notificacoes.gravar(
         contexto, supabase, destinatarios, tipo, titulo, mensagem,
         entidade=entidade, entidade_codigo=entidade_codigo, ator=ator)

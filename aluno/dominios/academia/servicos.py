@@ -200,9 +200,21 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         if not mudancas:
             mudancas.append('dados do cadastro atualizados')
         nome_aluno = nome_completo(dados.get('nome'), dados.get('sobrenome') or antes.get('sobrenome'))
-        destinatarios = [('aluno', cod_aluno), ('admin', None),
-                         ('instrutor', antes.get('Cod_instrutor')),
-                         ('instrutor', dados.get('Cod_instrutor', antes.get('Cod_instrutor')))]
+        # Quem precisa saber: admin editando avisa aluno e
+        # instrutor(es); instrutor editando avisa so o aluno;
+        # aluno editando o proprio contato avisa so o instrutor
+        # dele. Admin nao recebe ciencia do que nao precisa agir.
+        if eh_admin:
+            destinatarios = [
+                ('aluno', cod_aluno),
+                ('instrutor', antes.get('Cod_instrutor')),
+                ('instrutor', dados.get(
+                    'Cod_instrutor', antes.get('Cod_instrutor')))]
+        elif eh_proprio_aluno:
+            destinatarios = [
+                ('instrutor', antes.get('Cod_instrutor'))]
+        else:
+            destinatarios = [('aluno', cod_aluno)]
         _notificar(contexto, destinatarios, 'aluno_editado',
                    'Cadastro do aluno atualizado',
                    f"{nome_aluno}: " + '; '.join(mudancas) + '.',
@@ -641,7 +653,7 @@ def gerenciar_plano(contexto, dados_post):
                 _notificar(contexto,
                            [('aluno', codigo) for codigo in codigos],
                            'plano_editado', 'Seu plano foi atualizado',
-                           f"O plano {nome} agora custa R$ {valor_mensal:.2f} por mês.",
+                           f"A administração atualizou o plano {nome}: agora custa R$ {valor_mensal:,.2f} por mês. Confira no seu perfil.".replace(',', 'X').replace('.', ',').replace('X', '.'),
                            'plano', int(plano_id))
             except Exception:
                 logger.exception('Falha ao notificar alunos do plano %s', plano_id)
