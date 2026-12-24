@@ -506,6 +506,7 @@
                         <option value="">Manter instrutor atual</option>
                         {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>{% endfor %}
                     </select></div>
+                <div><label class="erp-muted" for="ed-aluno-motivo-status">Motivo da inativação/reativação (vai no e-mail ao aluno)</label><input id="ed-aluno-motivo-status" name="motivo_status" class="erp-input" placeholder="Ex.: pendência financeira"></div>
                 <div><label class="erp-muted" for="ed-aluno-plano">Plano</label>
                     <select id="ed-aluno-plano" name="plano" class="erp-select">
                         <option value="">Manter plano atual</option>
@@ -576,6 +577,7 @@
                     <select id="ed-inst-status" name="status" class="erp-select">
                         <option value="">Manter status atual</option><option value="Ativo">Ativo</option><option value="Inativo">Inativo</option>
                     </select></div>
+                <div><label class="erp-muted" for="ed-inst-motivo-status">Motivo da inativação/reativação (vai no e-mail ao instrutor)</label><input id="ed-inst-motivo-status" name="motivo_status" class="erp-input" placeholder="Ex.: afastamento combinado"></div>
             </div>
             <div class="flex justify-end gap-4">
                 <button type="button" onclick="closeModal('modalEditarInstrutor')" class="erp-btn-ghost">Cancelar</button>

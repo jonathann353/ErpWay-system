@@ -72,7 +72,7 @@ def _validar_email_opcional(email, rotulo):
 
 
 def _resultado_com_convite(contexto, papel, codigo, mensagem, dados=None,
-                           email='', ativo=True):
+                           email='', ativo=True, aviso_email=None):
     """Cadastro salvo + convite automatico na mesma resposta.
 
     Falha de e-mail nao desfaz o cadastro: o popup diz que
@@ -83,10 +83,155 @@ def _resultado_com_convite(contexto, papel, codigo, mensagem, dados=None,
     nivel, mensagem_convite = servicos_contas.enviar_convite_automatico(
         contexto, papel, codigo, email=email, ativo=ativo)
     dados = dict(dados or {})
+    if aviso_email:
+        nivel_email, mensagem_email = aviso_email
+        if nivel_email == 'warning':
+            nivel = 'warning'
+        dados['aviso_email'] = mensagem_email
+        mensagem = f'{mensagem} {mensagem_email}'
     dados['nivel'] = nivel
     dados['convite'] = mensagem_convite
     return Resultado(dados=dados,
                      mensagem=f'{mensagem} {mensagem_convite}')
+
+class _TransicaoJaAvisada(Exception):
+    pass
+
+
+def _avisar_transicao_status(contexto, papel, codigo, antes, depois,
+                              motivo='', origem='administracao',
+                              encerrado=False):
+    """Trilha unica de inativacao/reativacao (manual ou futura
+    automatica, ex. inadimplencia): notificacao interna para
+    quem precisa agir/ter ciencia + e-mail para a pessoa.
+
+    So dispara em transicao real (antes != depois): salvar de
+    novo com o mesmo status nao duplica aviso. Retorna
+    (nivel, mensagem_email) ou None sem transicao. Falha de
+    notificacao/e-mail nao desfaz o status ja gravado; o
+    resultado do e-mail volta para o popup do admin.
+    """
+    status_antes = status_bool((antes or {}).get('status'))
+    if encerrado:
+        transicao = True
+        ativo = False
+    else:
+        status_depois = status_bool((depois or {}).get('status'))
+        if status_depois is None or status_antes is status_depois:
+            return None
+        transicao = True
+        ativo = status_depois
+    if not transicao:
+        return None
+    nome = nome_completo(
+        (depois or {}).get('nome') or (antes or {}).get('nome'),
+        (depois or {}).get('sobrenome')
+        or (antes or {}).get('sobrenome'))
+    email = ((depois or {}).get('email')
+             or (antes or {}).get('email'))
+    motivo = limpar_none(motivo)
+    detalhe_motivo = f' Motivo: {motivo}.' if motivo else ''
+    ator_papel = (contexto.ator or ('sistema', None, ''))[0]
+    try:
+        if papel == 'aluno':
+            tipo = 'aluno_reativado' if ativo else 'aluno_inativado'
+            destinatarios = [('aluno', codigo)]
+            # Instrutor do aluno (antes e depois, se trocou na
+            # mesma edicao) sempre tem ciencia; admin so quando
+            # nao foi ele quem agiu (instrutor/sistema/inadimplencia).
+            for cod in ((antes or {}).get('Cod_instrutor'),
+                        (depois or {}).get(
+                            'Cod_instrutor',
+                            (antes or {}).get('Cod_instrutor'))):
+                if cod:
+                    destinatarios.append(('instrutor', cod))
+            if ator_papel != 'admin':
+                destinatarios.append(('admin', None))
+            titulo = {
+                'aluno': ('Seu cadastro foi reativado' if ativo
+                          else 'Seu cadastro foi inativado'),
+                'instrutor': (
+                    'Seu aluno foi reativado' if ativo
+                    else 'Seu aluno foi inativado'),
+                'admin': ('Aluno reativado' if ativo
+                          else 'Aluno inativado'),
+            }
+            mensagem = {
+                'aluno': (
+                    'Seu acesso voltou a funcionar com o mesmo '
+                    'usuário e senha.' + detalhe_motivo
+                    if ativo else
+                    'Seu acesso está pausado. Para regularizar, '
+                    'fale com a administração da academia ou com '
+                    'seu instrutor.' + detalhe_motivo),
+                'instrutor': (
+                    f'{nome} foi '
+                    + ('reativado e voltou a ter acesso.'
+                       if ativo else
+                       'inativado e está sem acesso no momento.')
+                    + detalhe_motivo),
+                'admin': (
+                    f'{nome} foi '
+                    + ('reativado.' if ativo else 'inativado.')
+                    + detalhe_motivo),
+            }
+        else:
+            tipo = ('instrutor_reativado' if ativo
+                    else 'instrutor_inativado')
+            destinatarios = [('instrutor', codigo)]
+            if ator_papel != 'admin':
+                destinatarios.append(('admin', None))
+            titulo = {
+                'instrutor': ('Seu cadastro foi reativado' if ativo
+                              else 'Seu cadastro foi inativado'),
+                'admin': ('Instrutor reativado' if ativo
+                          else 'Instrutor inativado'),
+            }
+            mensagem = {
+                'instrutor': (
+                    'Seu acesso voltou a funcionar com o mesmo '
+                    'usuário e senha.' + detalhe_motivo
+                    if ativo else
+                    'Seu acesso está pausado. Para regularizar, '
+                    'fale com a administração da academia.'
+                    + detalhe_motivo),
+                'admin': (
+                    f'{nome} foi '
+                    + ('reativado.' if ativo else 'inativado.')
+                    + detalhe_motivo),
+            }
+        _notificar(contexto, destinatarios, tipo, titulo, mensagem,
+                   papel, codigo)
+    except Exception:
+        logger.exception(
+            'Falha ao notificar transicao de %s %s', papel, codigo)
+    from ..contas import avisos_email
+
+    try:
+        return avisos_email.enviar_aviso_status(
+            contexto, papel, nome, email, ativo, motivo=motivo,
+            origem=origem, encerrado=encerrado)
+    except Exception:
+        logger.exception(
+            'Falha inesperada no aviso por e-mail de %s %s',
+            papel, codigo)
+        return 'warning', (
+            'Aviso por e-mail pendente: falha inesperada ao '
+            'enviar. O status foi alterado; avise a pessoa por '
+            'outro canal.')
+
+
+def _resultado_com_aviso_email(mensagem, aviso, dados=None):
+    """Popup declara status gravado + resultado do e-mail."""
+    if not aviso:
+        return Resultado(mensagem=mensagem, dados=dados or {})
+    nivel, mensagem_email = aviso
+    dados = dict(dados or {})
+    dados['nivel'] = nivel
+    dados['aviso_email'] = mensagem_email
+    return Resultado(
+        mensagem=f'{mensagem} {mensagem_email}', dados=dados)
+
 
 def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
     """Enriquece aulas experimentais para card e modal de detalhes.
@@ -239,9 +384,16 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         logger.exception('Erro ao atualizar aluno %s', cod_aluno)
         raise ErroDominio('Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
     revogar_convite_se_mudou('aluno', cod_aluno, antes, dados)
+    aviso_email = _avisar_transicao_status(
+        contexto, 'aluno', cod_aluno, antes, dados,
+        motivo=dados_post.get('motivo_status'))
     # Notificacao e efeito colateral: falha aqui nao pode virar
     # "Erro ao atualizar aluno" depois de o aluno ja ter sido salvo.
+    # Com transicao de status, o aviso explicito acima substitui
+    # o generico de edicao (sem duplicar para instrutor/aluno).
     try:
+        if aviso_email is not None:
+            raise _TransicaoJaAvisada
         mudancas = []
         if antes.get('Cod_instrutor') != dados.get('Cod_instrutor', antes.get('Cod_instrutor')):
             mudancas.append('instrutor alterado para ' + (
@@ -277,6 +429,8 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
                     'instrutor': f"{nome_aluno}: "
                     + '; '.join(mudancas) + '.'},
                    'aluno', cod_aluno)
+    except _TransicaoJaAvisada:
+        pass
     except Exception:
         logger.exception('Aluno %s atualizado, mas falhou ao notificar', cod_aluno)
     email_mudou = bool(dados.get('email')) and (
@@ -288,8 +442,10 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         return _resultado_com_convite(
             contexto, 'aluno', cod_aluno,
             'Aluno atualizado com sucesso!',
-            email=dados.get('email') or antes.get('email'))
-    return Resultado(mensagem='Aluno atualizado com sucesso!')
+            email=dados.get('email') or antes.get('email'),
+            aviso_email=aviso_email)
+    return _resultado_com_aviso_email(
+        'Aluno atualizado com sucesso!', aviso_email)
 
 
 def editar_instrutor(contexto, cod_instrutor, dados_post,
@@ -330,13 +486,18 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
     # Gravou: revogar convite e notificar sao efeitos colaterais.
     # Falha neles nao pode virar erro depois de o instrutor ja
     # ter sido salvo (nem deixar a view sem Resultado).
+    aviso_email = None
     try:
         revogar_convite_se_mudou(
             'instrutor', cod_instrutor, antes, dados)
-        _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_editado',
-                   'Seu cadastro foi atualizado',
-                   'A administração atualizou seus dados de instrutor.',
-                   'instrutor', cod_instrutor)
+        aviso_email = _avisar_transicao_status(
+            contexto, 'instrutor', cod_instrutor, antes, dados,
+            motivo=dados_post.get('motivo_status'))
+        if aviso_email is None:
+            _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_editado',
+                       'Seu cadastro foi atualizado',
+                       'A administração atualizou seus dados de instrutor.',
+                       'instrutor', cod_instrutor)
     except Exception:
         logger.exception(
             'Instrutor %s atualizado, mas falhou ao revogar '
@@ -350,8 +511,10 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
         return _resultado_com_convite(
             contexto, 'instrutor', cod_instrutor,
             'Instrutor atualizado com sucesso!',
-            email=dados.get('email') or antes.get('email'))
-    return Resultado(mensagem='Instrutor atualizado com sucesso!')
+            email=dados.get('email') or antes.get('email'),
+            aviso_email=aviso_email)
+    return _resultado_com_aviso_email(
+        'Instrutor atualizado com sucesso!', aviso_email)
 
 
 def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
@@ -396,38 +559,40 @@ def excluir_aluno(contexto, cod_aluno, revogar_convite):
         revogar_convite('aluno', cod_aluno)
     if not ok:
         raise ErroDominio(msg)
+    aviso_email = None
     if ok:
-        nome_aluno = nome_completo(antes.get('nome'), antes.get('sobrenome')) or 'Aluno'
-        _notificar(contexto, [('instrutor', antes.get('Cod_instrutor')),
-                             ('aluno', cod_aluno)], 'aluno_excluido',
-                   {'instrutor': 'Aluno removido da sua lista',
-                    'aluno': 'Seu cadastro foi encerrado'},
-                   {'instrutor':
-                    f"{nome_aluno} foi excluído ou inativado pela "
-                    "administração.",
-                    'aluno':
-                    'A administração excluiu ou inativou o seu '
-                    'cadastro. Fale com a academia se isso não '
-                    'era esperado.'},
-                   'aluno', cod_aluno)
-    return Resultado(mensagem=msg)
+        # Excluido de verdade = encerrado; com vinculo = inativado.
+        # A mesma trilha avisa instrutor no sistema e aluno por
+        # e-mail, sem o texto generico anterior.
+        aviso_email = _avisar_transicao_status(
+            contexto, 'aluno', cod_aluno, antes,
+            {'status': False, 'nome': antes.get('nome'),
+             'sobrenome': antes.get('sobrenome'),
+             'email': antes.get('email'),
+             'Cod_instrutor': antes.get('Cod_instrutor')},
+            encerrado='foi inativado' not in msg)
+    return _resultado_com_aviso_email(msg, aviso_email)
 
 
 def excluir_instrutor(contexto, cod_instrutor, revogar_convite):
     contexto.exigir_escrita()
-    if not base._linha('instrutor', 'cod_instrutor', cod_instrutor):
+    antes = base._linha('instrutor', 'cod_instrutor', cod_instrutor)
+    if not antes:
         raise ErroDominio('', status=403)
     ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
     if ok:
         revogar_convite('instrutor', cod_instrutor)
     if not ok:
         raise ErroDominio(msg)
+    aviso_email = None
     if ok:
-        _notificar(contexto, [('instrutor', cod_instrutor)], 'instrutor_excluido',
-                   'Cadastro de instrutor encerrado',
-                   'A administração excluiu ou inativou seu cadastro de instrutor.',
-                   'instrutor', cod_instrutor)
-    return Resultado(mensagem=msg)
+        aviso_email = _avisar_transicao_status(
+            contexto, 'instrutor', cod_instrutor, antes,
+            {'status': False, 'nome': antes.get('nome'),
+             'sobrenome': antes.get('sobrenome'),
+             'email': antes.get('email')},
+            encerrado='foi inativado' not in msg)
+    return _resultado_com_aviso_email(msg, aviso_email)
 
 
 def cadastrar_aluno(contexto, dados_post):

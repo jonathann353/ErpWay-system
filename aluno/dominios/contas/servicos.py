@@ -105,173 +105,170 @@ def _dados_tenant(registro):
         dados['academia_nome'] = academia.nome
     return dados
 
+def _recusa_login(ip, username):
+    """Recusa unica do login: nao enumera o motivo.
+
+    Usuario inexistente, senha errada, conta inativa, dono da
+    plataforma no login errado, academia suspensa/cancelada,
+    admin revogado, aluno/instrutor inativo, sem vinculo ou com
+    vinculo duplicado respondem exatamente o mesmo texto, com a
+    sessao limpa e a tentativa contada na trava de forca bruta.
+    Dizer "autenticado, mas nao vinculado" confirmava a senha e
+    expunha o estado interno do cadastro.
+    """
+    _login_registrar_falha(ip, username)
+    raise ErroDominio(LOGIN_ERRO_GENERICO, status=200,
+                      dados={'limpar_sessao': True})
+
+
+def _senha_confere(user, password):
+    """(confere, era_hash_legado) sem gravar nada ainda.
+
+    A migracao do SHA-256 legado so grava depois de o login
+    inteiro ser autorizado: conta recusada nao sofre escrita.
+    """
+    armazenado = (user or {}).get('password') or ''
+    if not armazenado or not password:
+        return False, False
+    if check_password(password, armazenado):
+        return True, False
+    if len(armazenado) == 64 and hmac.compare_digest(
+            hashlib.sha256(password.encode()).hexdigest(),
+            armazenado):
+        return True, True
+    return False, False
+
+
+def _migrar_hash_legado(user, password):
+    try:
+        novo_hash = make_password(password)
+        escritas_orm.atualizar_senha_usuario(
+            user['id'], novo_hash,
+            lambda: base.supabase.table("auth_user").update(
+                {"password": novo_hash}
+            ).eq("id", user['id']).execute())
+    except Exception:
+        logger.exception('Migracao de hash legado falhou no login')
+
+
 def autenticar(username, password, ip):
-    if True:
-        username = (username or '').strip()
-        password = password or ''
+    username = (username or '').strip()
+    password = password or ''
 
-        if _login_bloqueado(ip, username):
-            raise ErroDominio(LOGIN_BLOQUEIO, status=429,
-                              dados={'limpar_sessao': True})
+    if _login_bloqueado(ip, username):
+        raise ErroDominio(LOGIN_BLOQUEIO, status=429,
+                          dados={'limpar_sessao': True})
 
-        try:
-            # Buscar usuario: ORM quando configurado, senao Supabase.
-            user = leituras_orm.usuario_por_username(
-                username,
-                lambda: (base.supabase.table("auth_user").select("*")
-                         .eq("username", username).execute().data or [{}])[0] or {})
+    try:
+        # Buscar usuario: ORM quando configurado, senao Supabase.
+        user = leituras_orm.usuario_por_username(
+            username,
+            lambda: (base.supabase.table("auth_user").select("*")
+                     .eq("username", username).execute().data or [{}])[0] or {})
 
-            if user:
-                if not _conta_ativa(user):
-                    _login_registrar_falha(ip, username)
-                    raise ErroDominio(LOGIN_ERRO_GENERICO, status=200,
-                                      dados={'limpar_sessao': True})
-                stored_password_hash = user['password']
+        if not user:
+            # Confere contra hash ficticio para o tempo de
+            # resposta nao entregar que o usuario nao existe.
+            check_password(password, make_password(
+                'usuario-inexistente-erpway'))
+            _recusa_login(ip, username)
 
-                senha_ok = check_password(password, stored_password_hash)
-                if not senha_ok and len(stored_password_hash) == 64:
-                    # Hash antigo em SHA-256 puro: confere e migra para hash forte
-                    if hmac.compare_digest(
-                        hashlib.sha256(password.encode()).hexdigest(),
-                        stored_password_hash,
-                    ):
-                        senha_ok = True
-                        novo_hash = make_password(password)
-                        escritas_orm.atualizar_senha_usuario(
-                            user['id'], novo_hash,
-                            lambda: base.supabase.table("auth_user").update(
-                                {"password": novo_hash}
-                            ).eq("id", user['id']).execute())
+        senha_ok, hash_legado = _senha_confere(user, password)
+        if (not senha_ok or not _conta_ativa(user)
+                or autenticacao.eh_dono_plataforma(username)):
+            # Dono da plataforma e conta separada: nao entra pelo
+            # login da academia, nem como admin.
+            _recusa_login(ip, username)
 
-                if senha_ok and autenticacao.eh_dono_plataforma(username):
-                    # Conta do dono da plataforma e separada: nao entra
-                    # pelo login da academia, nem como admin. Mesma
-                    # mensagem unica, sem enumerar.
-                    _login_registrar_falha(ip, username)
-                    raise ErroDominio(LOGIN_ERRO_GENERICO, status=200,
-                                      dados={'limpar_sessao': True})
+        # Admin vinculado pelo aceite do convite: conta comum,
+        # sem superusuario, amarrada a academia. Academia
+        # suspensa/cancelada ou vinculo revogado recusa generico.
+        vinculo = _vinculo_admin(user['id'])
+        if vinculo is not None:
+            academia = vinculo.academia
+            if not academia.operante:
+                _recusa_login(ip, username)
+            if hash_legado:
+                _migrar_hash_legado(user, password)
+            _login_limpar_falhas(ip, username)
+            return Resultado(dados={
+                'sessao': {
+                    'username': user['username'],
+                    'user_id': user['id'],
+                    'papel': 'admin',
+                    'academia_id': academia.pk,
+                    'academia_nome': academia.nome},
+                'destino': 'dashboard', 'args': ()})
 
-                if senha_ok:
-                    # Admin vinculado pelo aceite do convite: conta
-                    # comum, sem superusuario, amarrada a academia.
-                    # Academia suspensa/cancelada nao opera.
-                    vinculo = _vinculo_admin(user['id'])
-                    if vinculo is not None:
-                        academia = vinculo.academia
-                        if not academia.operante:
-                            _login_registrar_falha(ip, username)
-                            estado = ('suspensa' if academia.status
-                                      == 'suspensa' else 'cancelada')
-                            raise ErroDominio(
-                                f"A academia {academia.nome} "
-                                f"está {estado} no momento. "
-                                "Fale com o dono da plataforma.",
-                                status=200,
-                                dados={'limpar_sessao': True})
-                        _login_limpar_falhas(ip, username)
-                        return Resultado(dados={
-                            'sessao': {
-                                'username': user['username'],
-                                'user_id': user['id'],
-                                'papel': 'admin',
-                                'academia_id': academia.pk,
-                                'academia_nome': academia.nome},
-                            'destino': 'dashboard', 'args': ()})
+        sessao = {'username': user['username'],
+                  'user_id': user['id']}
 
-                    _login_limpar_falhas(ip, username)
-                    sessao = {'username': user['username'],
-                              'user_id': user['id']}
+        if user.get('is_superuser', False):
+            if hash_legado:
+                _migrar_hash_legado(user, password)
+            _login_limpar_falhas(ip, username)
+            sessao['papel'] = 'admin'
+            return Resultado(dados={
+                'sessao': sessao, 'destino': 'dashboard',
+                'args': ()})
 
-                    # Verifica se é superusuário
-                    if user.get('is_superuser', False):
-                        sessao['papel'] = 'admin'
-                        return Resultado(dados={
-                            'sessao': sessao, 'destino': 'dashboard',
-                            'args': ()})
+        # Aluno/instrutor: o registro vinculado pelo ID_auth
+        # define codigo e tenant da sessao (B01). A busca roda
+        # SEM escopo de tenant: o escopo da sessao anterior
+        # filtraria o registro ja backfillado. Registro inativo
+        # nao e candidato; duplicado ativo tambem recusa --
+        # tudo com a mesma mensagem generica.
+        with tenant.sem_escopo():
+            registros_instrutor = (
+                leituras_orm.registros_por_id_auth(
+                    'instrutor', user['id'],
+                    lambda: base.supabase.table("instrutor")
+                    .select("*").eq("ID_auth", user['id'])
+                    .execute().data or []))
+            registros_aluno = (
+                leituras_orm.registros_por_id_auth(
+                    'aluno', user['id'],
+                    lambda: base.supabase.table("aluno")
+                    .select("*").eq("ID_auth", user['id'])
+                    .execute().data or []))
+        candidatos = [
+            ('instrutor', r) for r in registros_instrutor
+            if r.get('cod_instrutor')
+            and status_bool(r.get('status')) is not False
+        ] + [
+            ('aluno', r) for r in registros_aluno
+            if r.get('cod_aluno')
+            and status_bool(r.get('status')) is not False
+        ]
+        if len(candidatos) != 1:
+            _recusa_login(ip, username)
+        papel, registro = candidatos[0]
+        if not _academia_operante(registro.get('academia_id')):
+            _recusa_login(ip, username)
+        if hash_legado:
+            _migrar_hash_legado(user, password)
+        _login_limpar_falhas(ip, username)
+        sessao['papel'] = papel
+        codigo = registro[
+            'cod_instrutor' if papel == 'instrutor'
+            else 'cod_aluno']
+        sessao['cod_' + papel] = codigo
+        sessao.update(_dados_tenant(registro))
+        return Resultado(dados={
+            'sessao': sessao,
+            'destino': ('dashboard_instrutor'
+                        if papel == 'instrutor'
+                        else 'perfil'),
+            'args': (codigo,)})
 
-                    # Aluno/instrutor: o registro vinculado pelo
-                    # ID_auth define codigo e tenant da sessao
-                    # (B01). A busca roda SEM escopo de tenant: o
-                    # escopo da sessao anterior (legado nulo ou
-                    # outra academia) filtraria o registro ja
-                    # backfillado e o login diria "nao vinculado".
-                    # ID_auth duplicado (mais de um registro ativo
-                    # para a conta) e recusado, nunca resolvido
-                    # escolhendo o primeiro em silencio.
-                    with tenant.sem_escopo():
-                        registros_instrutor = (
-                            leituras_orm.registros_por_id_auth(
-                                'instrutor', user['id'],
-                                lambda: base.supabase.table("instrutor")
-                                .select("*").eq("ID_auth", user['id'])
-                                .execute().data or []))
-                        registros_aluno = (
-                            leituras_orm.registros_por_id_auth(
-                                'aluno', user['id'],
-                                lambda: base.supabase.table("aluno")
-                                .select("*").eq("ID_auth", user['id'])
-                                .execute().data or []))
-                    candidatos = [
-                        ('instrutor', r) for r in registros_instrutor
-                        if r.get('cod_instrutor')
-                        and status_bool(r.get('status')) is not False
-                    ] + [
-                        ('aluno', r) for r in registros_aluno
-                        if r.get('cod_aluno')
-                        and status_bool(r.get('status')) is not False
-                    ]
-                    if len(candidatos) > 1:
-                        raise ErroDominio(
-                            "Sua conta está vinculada a mais de um "
-                            "cadastro. Fale com a administração da "
-                            "academia para corrigir o vínculo.",
-                            dados={'limpar_sessao': True,
-                                   'mensagem_redirect': True})
-                    if candidatos:
-                        papel, registro = candidatos[0]
-                        if not _academia_operante(
-                                registro.get('academia_id')):
-                            raise ErroDominio(
-                                'A academia está suspensa ou cancelada '
-                                'no momento. Fale com a administração.',
-                                status=200,
-                                dados={'limpar_sessao': True})
-                        sessao['papel'] = papel
-                        codigo = registro[
-                            'cod_instrutor' if papel == 'instrutor'
-                            else 'cod_aluno']
-                        sessao['cod_' + papel] = codigo
-                        sessao.update(_dados_tenant(registro))
-                        return Resultado(dados={
-                            'sessao': sessao,
-                            'destino': ('dashboard_instrutor'
-                                        if papel == 'instrutor'
-                                        else 'perfil'),
-                            'args': (codigo,)})
-
-                    raise ErroDominio(
-                        "Usuário autenticado, mas não vinculado como "
-                        "aluno ou instrutor.",
-                        dados={'limpar_sessao': True,
-                               'mensagem_redirect': True})
-
-                else:
-                    _login_registrar_falha(ip, username)
-                    raise ErroDominio(LOGIN_ERRO_GENERICO, status=200,
-                                      dados={'limpar_sessao': True})
-            else:
-                _login_registrar_falha(ip, username)
-                raise ErroDominio(LOGIN_ERRO_GENERICO, status=200,
-                                  dados={'limpar_sessao': True})
-
-        except ErroDominio:
-            raise
-        except Exception:
-            logger.exception('Erro inesperado no login')
-            raise ErroDominio(
-                'Nao foi possivel entrar agora. Tente de novo em '
-                'alguns minutos.', status=200,
-                dados={'limpar_sessao': False})
+    except ErroDominio:
+        raise
+    except Exception:
+        logger.exception('Erro inesperado no login')
+        raise ErroDominio(
+            'Nao foi possivel entrar agora. Tente de novo em '
+            'alguns minutos.', status=200,
+            dados={'limpar_sessao': True})
 
 def _ator_usuario(user_id):
     """auth_user do admin, ou None (auditoria/criado_por)."""

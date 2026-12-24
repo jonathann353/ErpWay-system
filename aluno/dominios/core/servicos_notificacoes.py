@@ -48,12 +48,20 @@ ORIGENS = {
     'aluno_novo': ('Cadastro de aluno', 'Confira o aluno na sua lista.'),
     'aluno_editado': ('Cadastro de aluno', 'Confira os dados atualizados.'),
     'aluno_excluido': ('Cadastro de aluno', 'Confira sua lista de alunos.'),
+    'aluno_inativado': ('Cadastro de aluno',
+        'Confira o aluno na sua lista; o acesso dele está pausado.'),
+    'aluno_reativado': ('Cadastro de aluno',
+        'Confira o aluno na sua lista; o acesso dele voltou.'),
     'instrutor_novo': ('Cadastro de instrutor',
         'Complete seu cadastro no primeiro acesso.'),
     'instrutor_editado': ('Cadastro de instrutor',
         'Confira seus dados atualizados.'),
     'instrutor_excluido': ('Cadastro de instrutor',
         'Fale com a administração se isso não era esperado.'),
+    'instrutor_inativado': ('Cadastro de instrutor',
+        'Confira a equipe; o acesso do instrutor está pausado.'),
+    'instrutor_reativado': ('Cadastro de instrutor',
+        'Confira a equipe; o acesso do instrutor voltou.'),
     'plano_editado': ('Planos', 'Confira o valor atual do seu plano.'),
     'aula_experimental': ('Agenda',
         'Confira a aula experimental na sua agenda.'),
@@ -105,6 +113,16 @@ ACOES_POR_PAPEL = {
     ('aluno_editado', 'aluno'): 'Confira seus dados no seu perfil.',
     ('aluno_editado', 'instrutor'):
         'Confira os dados atualizados do seu aluno.',
+    ('aluno_inativado', 'instrutor'):
+        'Acompanhe a regularização do seu aluno.',
+    ('aluno_reativado', 'instrutor'):
+        'Seu aluno voltou a ter acesso.',
+    ('aluno_inativado', 'admin'):
+        'Acompanhe a regularização do aluno.',
+    ('instrutor_inativado', 'admin'):
+        'Confira a equipe e os alunos vinculados.',
+    ('instrutor_reativado', 'admin'):
+        'Confira a equipe; o acesso voltou.',
     ('treino_vencendo', 'instrutor'):
         'Renove ou monte o próximo treino do seu aluno.',
     ('treino_vencido', 'instrutor'):
@@ -153,6 +171,13 @@ def _destino(tipo, entidade, entidade_codigo, papel, codigo):
     if tipo in ('instrutor_novo', 'instrutor_editado') \
             and papel == 'instrutor' and codigo:
         return f'/dashboard_instrutor/{codigo}/?cadastro=aberto'
+    if tipo in ('aluno_inativado', 'aluno_reativado',
+                'instrutor_inativado', 'instrutor_reativado',
+                'aluno_excluido', 'instrutor_excluido') \
+            and papel in ('admin', 'instrutor'):
+        return ('/dashboard/' if papel == 'admin'
+                else f'/dashboard_instrutor/{codigo}/'
+                if codigo else '')
     return ''
 
 

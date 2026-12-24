@@ -305,7 +305,8 @@ class AceiteConviteTests(AreaDoDonoBase):
         # Sair continua possivel.
         self.assertEqual(
             self.anonimo.post(reverse("logout")).status_code, 302)
-        # Login novo tambem e recusado com o motivo.
+        # Login novo tambem e recusado, mas com a mensagem
+        # generica: motivo interno nao enumera no login.
         linha = {
             "id": usuario.pk, "username": usuario.username,
             "password": usuario.password, "email": usuario.email,
@@ -316,7 +317,8 @@ class AceiteConviteTests(AreaDoDonoBase):
                           FakeSupabase({"auth_user": [linha]})):
             resposta = cliente.post("/", {
                 "username": "carla.admin", "password": SENHA_FORTE})
-        self.assertContains(resposta, "suspensa")
+        self.assertContains(resposta, "Usuário ou senha inválidos.")
+        self.assertNotContains(resposta, "suspensa")
         self.assertNotIn("papel", cliente.session)
 
     def test_checklist_e_pendentes_refletem_aceite(self):

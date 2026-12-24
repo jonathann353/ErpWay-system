@@ -27,6 +27,8 @@ só o admin, nunca o instrutor.
 | Exclusão LGPD solicitada | Admin | — |
 | Exclusão LGPD recusada | Titular | — |
 | Treino/avaliação vencendo ou vencido | Aluno e instrutor dele | Admin (acompanha pelo KPI) |
+| Aluno inativado/reativado | Instrutor dele (sistema) e aluno (e-mail); admin se não foi ele quem agiu | — |
+| Instrutor inativado/reativado | Instrutor (e-mail); admin se não foi ele quem agiu | Alunos |
 
 O card mostra título, mensagem, ação esperada, data/hora em
 America/Sao_Paulo, nome e papel de quem fez e a origem. O texto
@@ -47,3 +49,10 @@ lida caía em 403 silencioso. O token agora vai embutido no
 HTML do painel. Eventos de onboarding/conferência também não
 emitiam notificação nenhuma; agora emitem na transição de
 estado, sem duplicar ao salvar de novo.
+
+Inativação/reativação usa trilha única com e-mail para a pessoa
+(motivo e caminho para regularizar), sem duplicar ao salvar com
+o mesmo status; falha de e-mail aparece no popup do admin. A
+mesma trilha vale para a futura inativação por inadimplência.
+WhatsApp é melhoria futura atrás de flag e consentimento —
+ver `docs/plano-melhorias-notificacoes.md`.

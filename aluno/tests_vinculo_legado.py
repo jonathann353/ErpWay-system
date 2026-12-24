@@ -168,7 +168,9 @@ class LoginPosBackfillTests(PosBackfillBase):
 
     def test_id_auth_duplicado_e_recusado(self):
         client, resposta = self.login_orm("duplicado", None)
-        self.assertEqual(resposta.url, reverse("login"))
+        # Mensagem generica, sem revelar duplicidade/vinculo.
+        self.assertContains(resposta, "Usuário ou senha inválidos.")
+        self.assertNotContains(resposta, "mais de um")
         self.assertNotIn("papel", client.session)
 
 

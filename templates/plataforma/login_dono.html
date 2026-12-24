@@ -27,7 +27,7 @@
     {% if dois_fatores %}
     <form method="POST" action="{% url 'dono_login' %}">
       {% csrf_token %}
-      <p class="sub">Senha conferida para <strong>{{ username_pendente }}</strong>. Digite o código do aplicativo autenticador ou um código de recuperação.</p>
+      <p class="sub">Digite o código do aplicativo autenticador ou um código de recuperação para concluir o acesso.</p>
       <div class="erp-field">
         <label for="codigo" class="erp-label">Código de dois fatores</label>
         <input type="text" id="codigo" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" placeholder="000000" required autofocus>
