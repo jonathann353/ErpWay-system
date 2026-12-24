@@ -79,3 +79,17 @@ def registro_por_id_auth(tabela, user_id, fallback):
         return linhas[0] if linhas else {}
 
     return _ler(f"{tabela} por ID_auth (registro)", consulta, fallback)
+
+
+def registros_por_id_auth(tabela, user_id, fallback):
+    """Linhas aluno/instrutor vinculadas ao auth_user (ate 3).
+
+    Login usa a lista para recusar ID_auth duplicado em vez de
+    escolher o primeiro registro em silencio.
+    """
+    campo = _campo_filtro(tabela, "ID_auth")
+
+    def consulta():
+        return _consultar(tabela, {campo: user_id}, limite=3)
+
+    return _ler(f"{tabela} por ID_auth (registros)", consulta, fallback)

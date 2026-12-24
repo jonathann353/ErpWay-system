@@ -35,7 +35,7 @@ from .dominios.core.leituras_orm import (  # noqa: F401
     linhas_compartilhadas_por_ids,
     codigos_alunos_do_plano,
     codigo_por_id_auth,
-    registro_por_id_auth,
+    registro_por_id_auth, registros_por_id_auth,
     treinos_do_aluno,
     exercicios_dos_treinos,
     treinos_do_aluno_com_exercicios,

@@ -15,12 +15,12 @@ Na pasta do repositório ERP, branch `fase1`:
 ```
 git pull
 python -m pip install -r requirements.txt
-python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos aluno.tests_fase6 aluno.tests_regressao_nomes aluno.tests_pre_migration --settings=erpway.test_settings
+python manage.py test aluno.tests aluno.tests_dono aluno.tests_convite aluno.tests_b01 aluno.tests_b02 aluno.tests_b04 aluno.tests_b06_b07 aluno.tests_importacao aluno.tests_servicos aluno.tests_fase6 aluno.tests_regressao_nomes aluno.tests_pre_migration aluno.tests_vinculo_legado --settings=erpway.test_settings
 python manage.py check
 python manage.py makemigrations --check --dry-run
 ```
 
-Esperado: **280 testes OK**, check sem issues, nenhuma
+Esperado: **289 testes OK**, check sem issues, nenhuma
 migration nova detectada. (A lista explícita de módulos é a
 suíte completa; `manage.py test aluno` sozinho encontra só
 parte dos testes.)
@@ -209,3 +209,40 @@ autorização, `migrate aluno --database=erp`). Detalhes em
   teste, convites, dono e trial somente leitura. Qualquer
   diferença é regressão: reportar tela e linha exata do erro,
   nunca log cru nem segredo.
+
+## 14. Pos-migrations e backfill: vincular contas legadas
+
+Depois de aplicar `0005`-`0009` (backup conferido, plano e
+autorizacao, `migrate aluno --database=erp`) e rodar o
+backfill para a academia, os dados ja sao da academia, mas a
+conta admin antiga ainda nao tem vinculo e ve a tela vazia
+(escopo legado nulo). Aluno/instrutor entra pelo `ID_auth` que
+ja existia; a busca do login roda sem o escopo da sessao
+anterior, e `ID_auth` duplicado e recusado com mensagem.
+
+Vincular o admin e assistido e nomeado, nunca por e-mail
+(B02 continua fechado). Primeiro o dry-run, so relatorio:
+
+```
+python manage.py vincular_contas_legadas --academia-id 1 --admin-username <username-do-admin>
+```
+
+O relatorio reconhece aluno/instrutor com `ID_auth` unico na
+academia, sinaliza e-mail divergente e recusa duplicado/sem
+conta listando so papel+codigo. Conferido, aplicar:
+
+```
+python manage.py vincular_contas_legadas --academia-id 1 --admin-username <username-do-admin> --aplicar
+```
+
+Grava em transacao, com auditoria; rodar de novo nao muda
+nada. Depois sair e entrar de novo: o admin ve os dados da
+academia, aluno/instrutor entram nos seus registros e outra
+academia continua isolada. Se a conta nomeada tambem for
+aluno/instrutor por `ID_auth`, o comando recusa ate repetir
+com `--confirmo-que-e-admin`.
+
+2FA do dono: gerar a chave localmente, sem mostrar o valor,
+acrescentar `ERP_2FA_ENCRYPTION_KEY=<valor-gerado>` ao `.env`
+local (nunca no chat nem no repositorio) e reiniciar o
+servidor antes de ativar em `/dono/dois-fatores/`.

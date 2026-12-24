@@ -50,6 +50,22 @@ def academia_id():
 
 
 @contextmanager
+def sem_escopo():
+    """Contexto inativo temporario (login: tenant ainda nao existe).
+
+    O login troca de conta: o escopo da sessao anterior (legado
+    nulo ou outra academia) nao pode filtrar a busca do registro
+    pelo ID_auth, senao aluno/instrutor ja vinculado some depois
+    do backfill e o login diz "nao vinculado".
+    """
+    token = _contexto.set(_INATIVO)
+    try:
+        yield
+    finally:
+        _contexto.reset(token)
+
+
+@contextmanager
 def escopo(valor):
     token = definir(valor)
     try:

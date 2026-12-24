@@ -17,7 +17,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import DatabaseError, transaction
 
-from ..core import base, escritas_orm, leituras_orm
+from ..core import base, escritas_orm, leituras_orm, tenant
 from ..core.base import limpar_none, nome_completo, status_bool
 from ..core.servicos import ErroDominio, Resultado
 from . import autenticacao, convites
@@ -189,62 +189,65 @@ def autenticar(username, password, ip):
                             'sessao': sessao, 'destino': 'dashboard',
                             'args': ()})
 
-                    # Verifica se é instrutor: o registro vinculado
-                    # define codigo e tenant da sessao (B01).
-                    registro_instrutor = leituras_orm.registro_por_id_auth(
-                        'instrutor', user['id'],
-                        lambda: (base.supabase.table("instrutor")
-                                 .select("*")
-                                 .eq("ID_auth", user['id'])
-                                 .execute().data or [{}])[0] or {})
-                    cod_instrutor = registro_instrutor.get(
-                        'cod_instrutor')
-                    if cod_instrutor and status_bool(
-                            registro_instrutor.get('status')) is False:
-                        cod_instrutor = None
-
-                    if cod_instrutor:
+                    # Aluno/instrutor: o registro vinculado pelo
+                    # ID_auth define codigo e tenant da sessao
+                    # (B01). A busca roda SEM escopo de tenant: o
+                    # escopo da sessao anterior (legado nulo ou
+                    # outra academia) filtraria o registro ja
+                    # backfillado e o login diria "nao vinculado".
+                    # ID_auth duplicado (mais de um registro ativo
+                    # para a conta) e recusado, nunca resolvido
+                    # escolhendo o primeiro em silencio.
+                    with tenant.sem_escopo():
+                        registros_instrutor = (
+                            leituras_orm.registros_por_id_auth(
+                                'instrutor', user['id'],
+                                lambda: base.supabase.table("instrutor")
+                                .select("*").eq("ID_auth", user['id'])
+                                .execute().data or []))
+                        registros_aluno = (
+                            leituras_orm.registros_por_id_auth(
+                                'aluno', user['id'],
+                                lambda: base.supabase.table("aluno")
+                                .select("*").eq("ID_auth", user['id'])
+                                .execute().data or []))
+                    candidatos = [
+                        ('instrutor', r) for r in registros_instrutor
+                        if r.get('cod_instrutor')
+                        and status_bool(r.get('status')) is not False
+                    ] + [
+                        ('aluno', r) for r in registros_aluno
+                        if r.get('cod_aluno')
+                        and status_bool(r.get('status')) is not False
+                    ]
+                    if len(candidatos) > 1:
+                        raise ErroDominio(
+                            "Sua conta está vinculada a mais de um "
+                            "cadastro. Fale com a administração da "
+                            "academia para corrigir o vínculo.",
+                            dados={'limpar_sessao': True,
+                                   'mensagem_redirect': True})
+                    if candidatos:
+                        papel, registro = candidatos[0]
                         if not _academia_operante(
-                                registro_instrutor.get('academia_id')):
+                                registro.get('academia_id')):
                             raise ErroDominio(
                                 'A academia está suspensa ou cancelada '
                                 'no momento. Fale com a administração.',
                                 status=200,
                                 dados={'limpar_sessao': True})
-                        sessao['papel'] = 'instrutor'
-                        sessao['cod_instrutor'] = cod_instrutor
-                        sessao.update(_dados_tenant(registro_instrutor))
+                        sessao['papel'] = papel
+                        codigo = registro[
+                            'cod_instrutor' if papel == 'instrutor'
+                            else 'cod_aluno']
+                        sessao['cod_' + papel] = codigo
+                        sessao.update(_dados_tenant(registro))
                         return Resultado(dados={
                             'sessao': sessao,
-                            'destino': 'dashboard_instrutor',
-                            'args': (cod_instrutor,)})
-
-                    # Verifica se é aluno: registro define tenant.
-                    registro_aluno = leituras_orm.registro_por_id_auth(
-                        'aluno', user['id'],
-                        lambda: (base.supabase.table("aluno")
-                                 .select("*")
-                                 .eq("ID_auth", user['id'])
-                                 .execute().data or [{}])[0] or {})
-                    cod_aluno = registro_aluno.get('cod_aluno')
-                    if cod_aluno and status_bool(
-                            registro_aluno.get('status')) is False:
-                        cod_aluno = None
-
-                    if cod_aluno:
-                        if not _academia_operante(
-                                registro_aluno.get('academia_id')):
-                            raise ErroDominio(
-                                'A academia está suspensa ou cancelada '
-                                'no momento. Fale com a administração.',
-                                status=200,
-                                dados={'limpar_sessao': True})
-                        sessao['papel'] = 'aluno'
-                        sessao['cod_aluno'] = cod_aluno
-                        sessao.update(_dados_tenant(registro_aluno))
-                        return Resultado(dados={
-                            'sessao': sessao, 'destino': 'perfil',
-                            'args': (cod_aluno,)})
+                            'destino': ('dashboard_instrutor'
+                                        if papel == 'instrutor'
+                                        else 'perfil'),
+                            'args': (codigo,)})
 
                     raise ErroDominio(
                         "Usuário autenticado, mas não vinculado como "
