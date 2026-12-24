@@ -734,9 +734,9 @@ def dados_dashboard():
             instrutor['foto_url'] = _foto_url(instrutor)
             instrutor['status'] = status_bool(instrutor.get('status'))
         mapa_instrutores = {
-            instrutor['cod_instrutor']: instrutor['nome_completo']
+            int(instrutor['cod_instrutor']): instrutor['nome_completo']
             for instrutor in instrutores
-            if instrutor.get('cod_instrutor') is not None
+            if str(instrutor.get('cod_instrutor') or '').strip().isdigit()
         }
     except Exception as e:
         _log_erro_consulta('Erro ao listar instrutores', e)
@@ -752,7 +752,7 @@ def dados_dashboard():
         'aluno', 'cod_aluno', [a.get('cod_aluno') for a in dados_api])
     for aluno in dados_api:
         _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
-                   ('Cod_plano', 'foto', 'foto_url', 'documento', 'status', 'sobrenome'))
+                   ('Cod_instrutor', 'Cod_plano', 'foto', 'foto_url', 'documento', 'status', 'sobrenome'))
         aluno['foto_url'] = _foto_url(aluno)
         status = status_texto(aluno.get('status'))
         aluno['status'] = status
@@ -769,6 +769,9 @@ def dados_dashboard():
             aluno['nome'], aluno['sobrenome'])
         aluno['documento'] = limpar_none(aluno.get('documento') or aluno.get('cpf'))
         cod_instrutor = aluno.get('Cod_instrutor')
+        if isinstance(cod_instrutor, str) and cod_instrutor.strip().isdigit():
+            cod_instrutor = int(cod_instrutor.strip())
+            aluno['Cod_instrutor'] = cod_instrutor
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
 
         alunos.append(aluno)
@@ -810,7 +813,9 @@ def dados_dashboard():
         if cod is not None:
             carga[cod] = carga.get(cod, 0) + 1
     for instrutor in instrutores:
-        instrutor['total_alunos'] = carga.get(instrutor.get('cod_instrutor'), 0)
+        cod_i = instrutor.get('cod_instrutor')
+        instrutor['total_alunos'] = carga.get(
+            int(cod_i) if str(cod_i or '').strip().isdigit() else cod_i, 0)
     instrutor_menor_carga = min(instrutores, key=lambda i: i.get('total_alunos', 0), default=None)
 
     # --- Avaliações por instrutor (relatório) ---
@@ -826,7 +831,9 @@ def dados_dashboard():
     except Exception:
         avaliacoes_por_instrutor = {}
     for instrutor in instrutores:
-        instrutor['total_avaliacoes'] = avaliacoes_por_instrutor.get(instrutor.get('cod_instrutor'), 0)
+        cod_i = instrutor.get('cod_instrutor')
+        instrutor['total_avaliacoes'] = avaliacoes_por_instrutor.get(
+            int(cod_i) if str(cod_i or '').strip().isdigit() else cod_i, 0)
 
     # --- Agenda de aulas experimentais (tabela nova, pode ainda não existir) ---
     aulas_experimentais = []

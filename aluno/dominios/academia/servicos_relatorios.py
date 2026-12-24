@@ -44,10 +44,12 @@ def linhas_relatorio_csv(contexto):
             lambda: base._fallback_linhas('instrutor'))
     except Exception:
         instrutores = []
-    mapa = {i.get('cod_instrutor'): nome_completo(i.get('nome'), i.get('sobrenome')) for i in instrutores}
+    mapa = {int(i['cod_instrutor']): nome_completo(i.get('nome'), i.get('sobrenome')) for i in instrutores if str(i.get('cod_instrutor') or '').strip().isdigit()}
     carga = {}
     for aluno in alunos:
         cod = aluno.get('Cod_instrutor')
+        if isinstance(cod, str) and cod.strip().isdigit():
+            cod = int(cod.strip())
         if cod is not None:
             carga[cod] = carga.get(cod, 0) + 1
     pagamentos = []
@@ -65,13 +67,13 @@ def linhas_relatorio_csv(contexto):
     writer.writerow([])
     writer.writerow(['Instrutor', 'Alunos vinculados'])
     for instrutor in instrutores:
-        writer.writerow([nome_completo(instrutor.get('nome'), instrutor.get('sobrenome')), carga.get(instrutor.get('cod_instrutor'), 0)])
+        writer.writerow([nome_completo(instrutor.get('nome'), instrutor.get('sobrenome')), carga.get(int(instrutor['cod_instrutor']) if str(instrutor.get('cod_instrutor') or '').strip().isdigit() else instrutor.get('cod_instrutor'), 0)])
     writer.writerow([])
     writer.writerow(['Aluno', 'Email', 'Telefone', 'Status', 'Instrutor'])
     for aluno in alunos:
         writer.writerow([nome_completo(aluno.get('nome'), aluno.get('sobrenome')), aluno.get('email'), aluno.get('telefone'),
                          status_texto(aluno.get('status')),
-                         mapa.get(aluno.get('Cod_instrutor'), 'Não atribuído')])
+                         mapa.get(int(aluno['Cod_instrutor']) if str(aluno.get('Cod_instrutor') or '').strip().isdigit() else aluno.get('Cod_instrutor'), 'Não atribuído')])
     writer.writerow([])
     writer.writerow(['Pagamento', 'Aluno (código)', 'Valor', 'Status', 'Criado em'])
     for pag in pagamentos:

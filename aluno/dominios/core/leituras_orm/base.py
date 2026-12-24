@@ -59,16 +59,32 @@ def _normalizar_linha(linha, contexto=None):
     for chave, valor in dict(linha).items():
         # FK do model espelho volta com o nome da coluna que as
         # telas ja usavam (inclusive maiusculas).
-        chave = {
-            "aluno_id": "aluno",
-            "cod_instrutor_id": (
-                "Cod_instrutor" if contexto == "aluno" else "cod_instrutor"),
-            "cod_plano_id": "Cod_plano",
-            "id_auth_id": "ID_auth",
-            "id_auth": "ID_auth",
-            "cod_aluno_id": "cod_aluno",
-            "cod_treino_id": "cod_treino",
-        }.get(chave, chave)
+        # values() com o nome do campo FK devolve "cod_instrutor"
+        # e "cod_plano" (sem "_id"); a tabela aluno e as telas
+        # usam Cod_instrutor/Cod_plano. Sem esta traducao o
+        # vinculo sumia no admin/instrutor e so aparecia no aluno,
+        # que lia os dois formatos.
+        if contexto == "aluno" and chave in (
+                "cod_instrutor", "cod_instrutor_id"):
+            chave = "Cod_instrutor"
+        elif contexto == "aluno" and chave in (
+                "cod_plano", "cod_plano_id"):
+            chave = "Cod_plano"
+        else:
+            chave = {
+                "aluno_id": "aluno",
+                "cod_instrutor_id": "cod_instrutor",
+                "cod_plano_id": "Cod_plano",
+                "id_auth_id": "ID_auth",
+                "id_auth": "ID_auth",
+                "cod_aluno_id": "cod_aluno",
+                "cod_treino_id": "cod_treino",
+            }.get(chave, chave)
+        if chave in ("Cod_instrutor", "Cod_plano", "cod_instrutor",
+                     "cod_aluno", "cod_treino", "ID_auth") \
+                and isinstance(valor, str) \
+                and valor.strip().isdigit():
+            valor = int(valor.strip())
         if isinstance(valor, Decimal):
             valor = float(valor)
         elif isinstance(valor, (datetime, date, time)):
