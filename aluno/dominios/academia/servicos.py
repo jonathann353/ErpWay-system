@@ -452,8 +452,11 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
     try:
         escritas_orm.atualizar_aluno(
             cod_aluno, dados,
-            lambda dados_supabase: base.supabase.table("aluno")
-            .update(dados_supabase).eq("cod_aluno", cod_aluno).execute())
+            lambda dados_supabase: tenant.filtrar_query_supabase(
+                base.supabase.table("aluno")
+                .update(dados_supabase).eq("cod_aluno", cod_aluno),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
+            .execute())
     except Exception as e:
         logger.exception('Erro ao atualizar aluno %s', cod_aluno)
         raise ErroDominio('Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
@@ -551,8 +554,11 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
     try:
         escritas_orm.atualizar_instrutor(
             cod_instrutor, dados,
-            lambda dados_supabase: base.supabase.table("instrutor")
-            .update(dados_supabase).eq("cod_instrutor", cod_instrutor)
+            lambda dados_supabase: tenant.filtrar_query_supabase(
+                base.supabase.table("instrutor")
+                .update(dados_supabase)
+                .eq("cod_instrutor", cod_instrutor),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
             .execute())
     except Exception as e:
         logger.exception('Erro ao atualizar instrutor %s', cod_instrutor)
@@ -603,12 +609,25 @@ def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
     status_inativo = 'false' if tabela == 'aluno' else False
 
     def fallback_supabase():
+        # H02: delete/update do fallback so na academia da sessao;
+        # conferir linhas atingidas antes de dizer excluido.
+        existe = leituras_orm.coluna_tenant_existe()
         try:
-            base.supabase.table(tabela).delete().eq(coluna, codigo).execute()
+            resposta = tenant.filtrar_query_supabase(
+                base.supabase.table(tabela).delete()
+                .eq(coluna, codigo), coluna_existe=existe).execute()
+            if not (resposta.data or []):
+                raise ValueError('registro fora da academia')
             return 'excluido'
+        except ValueError:
+            raise
         except Exception:
-            base.supabase.table(tabela).update(
-                {"status": status_inativo}).eq(coluna, codigo).execute()
+            resposta = tenant.filtrar_query_supabase(
+                base.supabase.table(tabela).update(
+                    {"status": status_inativo}).eq(coluna, codigo),
+                coluna_existe=existe).execute()
+            if not (resposta.data or []):
+                raise ValueError('registro fora da academia')
             return 'inativado'
 
     try:
@@ -1035,8 +1054,11 @@ def gerenciar_plano(contexto, dados_post):
         if plano_id:
             escritas_orm.salvar_plano(
                 dados, plano_id,
-                lambda dados_supabase: base.supabase.table("planos")
-                .update(dados_supabase).eq("id", int(plano_id)).execute())
+                lambda dados_supabase: tenant.filtrar_query_supabase(
+                    base.supabase.table("planos")
+                    .update(dados_supabase).eq("id", int(plano_id)),
+                    coluna_existe=leituras_orm.coluna_tenant_existe())
+                .execute())
             mensagem = 'Plano atualizado com sucesso!'
             try:
                 codigos = leituras_orm.codigos_alunos_do_plano(

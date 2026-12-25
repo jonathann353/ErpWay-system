@@ -384,13 +384,20 @@ def enviar_convite_primeiro_acesso(contexto, papel, codigo,
             if papel == 'aluno':
                 escritas_orm.atualizar_aluno(
                     codigo, {'email': email},
-                    lambda dados: base.supabase.table('aluno')
-                    .update(dados).eq('cod_aluno', codigo).execute())
+                    lambda dados: tenant.filtrar_query_supabase(
+                        base.supabase.table('aluno')
+                        .update(dados).eq('cod_aluno', codigo),
+                        coluna_existe=(
+                            leituras_orm.coluna_tenant_existe()))
+                    .execute())
             else:
                 escritas_orm.atualizar_instrutor(
                     codigo, {'email': email},
-                    lambda dados: base.supabase.table('instrutor')
-                    .update(dados).eq('cod_instrutor', codigo)
+                    lambda dados: tenant.filtrar_query_supabase(
+                        base.supabase.table('instrutor')
+                        .update(dados).eq('cod_instrutor', codigo),
+                        coluna_existe=(
+                            leituras_orm.coluna_tenant_existe()))
                     .execute())
         except Exception:
             logger.exception('Erro ao corrigir e-mail de %s %s',

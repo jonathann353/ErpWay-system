@@ -218,10 +218,13 @@ def dados_perfil(cod_aluno):
                                     escritas_orm.sincronizar_conclusao_treino(
                                         treino['cod_treino'], cod_aluno,
                                         conclusao_real,
-                                        lambda: base.supabase.table('treino')
-                                        .update({'conclusao': conclusao_real})
-                                        .eq('cod_treino', treino['cod_treino'])
-                                        .eq('cod_aluno', cod_aluno).execute())
+                                        lambda: tenant.filtrar_query_supabase(
+                                            base.supabase.table('treino')
+                                            .update({'conclusao': conclusao_real})
+                                            .eq('cod_treino', treino['cod_treino'])
+                                            .eq('cod_aluno', cod_aluno),
+                                            coluna_existe=leituras_orm.coluna_tenant_existe())
+                                        .execute())
                                 except Exception:
                                     logger.exception('Erro ao sincronizar conclusao do treino %s', treino['cod_treino'])
                         treinos.append(treino)

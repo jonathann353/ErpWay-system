@@ -421,7 +421,15 @@ def _revalidar_registro(request, academia):
     # Pre-0006 a coluna academia_id nao existe: pedir so o status
     # e nao comparar academia, senao a consulta falha, o registro
     # vira None e a sessao e derrubada sem motivo.
-    coluna_existe = leituras_orm.coluna_tenant_existe()
+    try:
+        coluna_existe = leituras_orm.coluna_tenant_existe()
+    except Exception as erro:
+        # H01: introspecção transitória fecha a porta com 503
+        # honesto (ou snapshot recente), nunca segue sem tenant.
+        from django.db import DatabaseError
+        if isinstance(erro, DatabaseError):
+            return _tolerar_transitorio(request, erro)
+        raise
     campos = ('status', 'academia_id') if coluna_existe else ('status',)
     def consultar():
         return (modelo.objects.using('erp')

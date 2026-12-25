@@ -5,7 +5,8 @@ import logging
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, connections
+from django.db import (
+    IntegrityError, InterfaceError, OperationalError, connections)
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -65,7 +66,11 @@ def _escrever(descricao, escrita_orm, fallback_supabase,
         return fallback_supabase()
     try:
         return escrita_orm()
-    except Exception as erro:
+    except (OperationalError, InterfaceError) as erro:
+        # Fallback so em falha transitória de conexão (H02).
+        # Erro de tenant/permissao, integridade ou schema propaga:
+        # repetir no Supabase com chave secreta contornaria a
+        # recusa do ORM e poderia atingir outra academia.
         if idempotente:
             logger.warning(
                 "Escrita ORM idempotente de %s falhou (%s); "
@@ -76,6 +81,8 @@ def _escrever(descricao, escrita_orm, fallback_supabase,
             return fallback_supabase()
         # Insercao com resultado ambiguo: repetir no Supabase pode
         # duplicar. Registra so a classe do erro e propaga.
+        # (Erros nao transitórios nem chegam aqui: propagam
+        # direto do except acima sem chamar o fallback.)
         logger.warning(
             "Escrita ORM de %s falhou (%s); sem fallback para nao "
             "duplicar",

@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import requests
 from django.db import IntegrityError
 
-from ..core import base, escritas_orm, leituras_orm
+from ..core import base, escritas_orm, leituras_orm, tenant
 from ..core.base import (
     FUSO_SP, _fallback_treinos_aluno, _hoje_sp,
     _log_erro_consulta, _parse_data, nome_completo, status_bool,
@@ -232,9 +232,12 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         conclusao = bool(estados) and all(estados)
         escritas_orm.sincronizar_conclusao_treino(
             cod_treino, cod_aluno, conclusao,
-            lambda: base.supabase.table('treino')
-            .update({'conclusao': conclusao})
-            .eq('cod_treino', cod_treino).eq('cod_aluno', cod_aluno)
+            lambda: tenant.filtrar_query_supabase(
+                base.supabase.table('treino')
+                .update({'conclusao': conclusao})
+                .eq('cod_treino', cod_treino)
+                .eq('cod_aluno', cod_aluno),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
             .execute())
         return conclusao
     except Exception:
@@ -324,10 +327,12 @@ def marcar_exercicio(contexto, cod_exercicio, cod_aluno, status):
 
         def fallback_supabase():
             # So liga concluido (definitivo); nunca desmarca.
-            resposta = (base.supabase.table('exercicio')
-                        .update({'concluido': True})
-                        .eq('cod_exercicio', cod_exercicio)
-                        .execute())
+            resposta = (tenant.filtrar_query_supabase(
+                base.supabase.table('exercicio')
+                .update({'concluido': True})
+                .eq('cod_exercicio', cod_exercicio),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
+                .execute())
             return len(resposta.data or [])
 
         try:
@@ -599,9 +604,12 @@ def editar_exercicio(contexto, cod_exercicio, dados,
     try:
         alterados = escritas_orm.atualizar_exercicio(
             cod_exercicio, preparado,
-            lambda dados_supabase: base.supabase.table('exercicio')
-            .update(dados_supabase)
-            .eq('cod_exercicio', cod_exercicio).execute())
+            lambda dados_supabase: tenant.filtrar_query_supabase(
+                base.supabase.table('exercicio')
+                .update(dados_supabase)
+                .eq('cod_exercicio', cod_exercicio),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
+            .execute())
     except Exception:
         logger.exception('Erro ao editar exercicio %s', cod_exercicio)
         raise ErroDominio(

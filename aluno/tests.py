@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.core.cache import cache
+from django.db import OperationalError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
@@ -50,6 +51,9 @@ class FakeQuery:
         return self
 
     def eq(self, *args, **kwargs):
+        return self
+
+    def is_(self, *args, **kwargs):
         return self
 
     def in_(self, *args, **kwargs):
@@ -564,6 +568,21 @@ class ConexaoOrmEModelsEspelhoTests(SimpleTestCase):
 class LeiturasOrmTests(SimpleTestCase):
     """Fase 1: leituras ERP-only pelo ORM, com fallback Supabase."""
 
+    def setUp(self):
+        # Colunas pos-migration confirmadas (H01: sem confirmação
+        # a leitura fecha; aqui o ORM é mockado).
+        for cache in (leituras_base._coluna_tenant_cache,
+                      leituras_base._coluna_sobrenome_cache,
+                      leituras_base._coluna_validade_cache,
+                      leituras_base._coluna_conversao_aula_cache):
+            cache["existe"] = True
+        self.addCleanup(
+            lambda: [c.clear() for c in (
+                leituras_base._coluna_tenant_cache,
+                leituras_base._coluna_sobrenome_cache,
+                leituras_base._coluna_validade_cache,
+                leituras_base._coluna_conversao_aula_cache)])
+
     def test_sem_orm_configurado_usa_fallback_supabase(self):
         self.assertFalse(leituras_orm.orm_configurado())
         esperado = [{"id": 1, "nome": "Premium", "valor_mensal": 350}]
@@ -652,6 +671,19 @@ class LeiturasOrmTests(SimpleTestCase):
 
 
 class LeiturasCompartilhadasOrmTests(SimpleTestCase):
+    def setUp(self):
+        for cache in (leituras_base._coluna_tenant_cache,
+                      leituras_base._coluna_sobrenome_cache,
+                      leituras_base._coluna_validade_cache,
+                      leituras_base._coluna_conversao_aula_cache):
+            cache["existe"] = True
+        self.addCleanup(
+            lambda: [c.clear() for c in (
+                leituras_base._coluna_tenant_cache,
+                leituras_base._coluna_sobrenome_cache,
+                leituras_base._coluna_validade_cache,
+                leituras_base._coluna_conversao_aula_cache)])
+
     """Fase 1: aluno/instrutor/treino/exercicio/avaliacao pelo ORM."""
 
     def _manager(self, linhas):
@@ -779,6 +811,7 @@ class EscritasOrmTests(SimpleTestCase):
             escritas_base,
             orm_configurado=lambda: True,
             _conexao_disponivel=lambda: True,
+            coluna_tenant_existe=lambda: True,
         )
 
     def test_sem_orm_plano_cria_pelo_supabase_com_slug_e_duracao(self):
@@ -808,7 +841,7 @@ class EscritasOrmTests(SimpleTestCase):
 
     def test_insercao_orm_que_falha_nao_repete_no_supabase(self):
         manager = MagicMock()
-        manager.using.return_value.create.side_effect = RuntimeError(
+        manager.using.return_value.create.side_effect = OperationalError(
             "falha ambigua")
         fallback = MagicMock()
         with self._orm_ligado(), \
@@ -816,7 +849,7 @@ class EscritasOrmTests(SimpleTestCase):
                              "objects", manager), \
                 self.assertLogs("aluno.dominios.core.escritas_orm.base",
                                 level="WARNING") as logs:
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(OperationalError):
                 escritas_orm.agendar_aula_experimental(
                     {"nome": "Visitante"}, fallback)
         fallback.assert_not_called()
@@ -825,7 +858,7 @@ class EscritasOrmTests(SimpleTestCase):
     def test_atualizacao_idempotente_que_falha_cai_para_supabase(self):
         manager = MagicMock()
         manager.using.return_value.filter.return_value.update.side_effect = (
-            RuntimeError("banco fora"))
+            OperationalError("banco fora"))
         recebidos = []
         with self._orm_ligado(), \
                 patch.object(escritas_orm.PagamentoEspelho,
@@ -992,6 +1025,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
             escritas_base,
             orm_configurado=lambda: True,
             _conexao_disponivel=lambda: True,
+            coluna_tenant_existe=lambda: True,
         )
 
     def test_criar_aluno_orm_status_texto_e_nasce_sem_login(self):
@@ -1102,7 +1136,7 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
     def test_edicao_idempotente_que_falha_cai_para_caminho_anterior(self):
         manager = MagicMock()
         manager.using.return_value.filter.return_value.update.side_effect = (
-            RuntimeError("banco fora"))
+            OperationalError("banco fora"))
         recebidos = []
         with self._orm_ligado(), \
                 patch.object(escritas_orm.AlunoEspelho, "objects", manager), \
@@ -1144,13 +1178,13 @@ class EscritasCompartilhadasOrmTests(SimpleTestCase):
         self.assertFalse(campos["conclusao"])
         self.assertIsNotNone(campos["criado_em"].tzinfo)
 
-        manager.using.return_value.create.side_effect = RuntimeError(
+        manager.using.return_value.create.side_effect = OperationalError(
             "falha ambigua")
         fallback = MagicMock()
         with self._orm_ligado(), \
                 patch.object(escritas_orm.TreinoEspelho, "objects", manager), \
                 self.assertLogs("aluno.dominios.core.escritas_orm.base", level="WARNING"):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(OperationalError):
                 escritas_orm.criar_treino(dados, fallback)
         fallback.assert_not_called()
 

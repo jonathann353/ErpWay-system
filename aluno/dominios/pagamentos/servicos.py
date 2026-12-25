@@ -87,8 +87,10 @@ def _atualizar_status_supabase(mp_payment_id, dados):
     """Fallback Supabase com a mesma condicao de estado do ORM."""
     dados = dict(dados)
     atuais = dados.pop('_status_atuais', [])
-    query = base.supabase.table('pagamentos').update(dados).eq(
-        'mp_payment_id', str(mp_payment_id))
+    query = tenant.filtrar_query_supabase(
+        base.supabase.table('pagamentos').update(dados).eq(
+            'mp_payment_id', str(mp_payment_id)),
+        coluna_existe=leituras_orm.coluna_tenant_existe())
     if atuais:
         query = query.in_('status', atuais)
     return query.execute()
@@ -468,7 +470,8 @@ def gerar_pix(contexto, cod_aluno, dados):
         }
 
         def _concluir_supabase(registro_final):
-            return (base.supabase.table('pagamentos')
+            return (tenant.filtrar_query_supabase(
+                base.supabase.table('pagamentos')
                     .update({
                         'mp_payment_id': registro_final['mp_payment_id'],
                         'status': registro_final['status'],
@@ -478,7 +481,8 @@ def gerar_pix(contexto, cod_aluno, dados):
                     })
                     .eq('mp_payment_id',
                         pix_mod.mp_id_intencao(referencia))
-                    .eq('status', pix_mod.STATUS_INTENCAO)
+                    .eq('status', pix_mod.STATUS_INTENCAO),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
                     .execute())
 
         concluiu = False
@@ -509,9 +513,12 @@ def gerar_pix(contexto, cod_aluno, dados):
     try:
         escritas_orm.liberar_intencao_pix(
             referencia,
-            lambda mp_intencao: base.supabase.table('pagamentos').delete()
-            .eq('mp_payment_id', mp_intencao)
-            .eq('status', pix_mod.STATUS_INTENCAO).execute())
+            lambda mp_intencao: tenant.filtrar_query_supabase(
+                base.supabase.table('pagamentos').delete()
+                .eq('mp_payment_id', mp_intencao)
+                .eq('status', pix_mod.STATUS_INTENCAO),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
+            .execute())
     except Exception:
         logger.exception(
             'Falha ao liberar intencao Pix do aluno %s', cod_aluno)
@@ -617,6 +624,7 @@ def processar_webhook(contexto, corpo, headers):
                     concluiu = escritas_orm.concluir_intencao_pix(
                         resposta.get('external_reference'), registro,
                         lambda registro_final: (
+                            tenant.filtrar_query_supabase(
                             base.supabase.table('pagamentos').update({
                                 'mp_payment_id': payment_id,
                                 'status': 'pending',
@@ -626,7 +634,9 @@ def processar_webhook(contexto, corpo, headers):
                             })
                             .eq('mp_payment_id', pix_mod.mp_id_intencao(
                                 resposta.get('external_reference')))
-                            .eq('status', pix_mod.STATUS_INTENCAO)
+                            .eq('status', pix_mod.STATUS_INTENCAO),
+                            coluna_existe=(
+                                leituras_orm.coluna_tenant_existe()))
                             .execute()))
                 except Exception:
                     logger.exception(

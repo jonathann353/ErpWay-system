@@ -99,3 +99,19 @@ def filtrar_linhas(linhas):
     if not ativo() or not isinstance(linhas, (list, tuple)):
         return linhas
     return [linha for linha in linhas if linha_do_tenant(linha)]
+
+
+def filtrar_query_supabase(query, coluna_existe=True):
+    """Predicado de academia numa escrita/leitura do fallback.
+
+    O cliente Supabase usa chave secreta: RLS nao protege esse
+    caminho, entao o academia_id precisa ir no predicado (H02).
+    Escopo legado (academia_id nulo) so atinge linhas legadas.
+    Pre-0006 a coluna nao existe: nao filtra (isolamento ativa
+    ao aplicar a migration, como no caminho ORM).
+    """
+    if not ativo() or not coluna_existe:
+        return query
+    if academia_id() is None:
+        return query.is_("academia_id", "null")
+    return query.eq("academia_id", academia_id())

@@ -1,7 +1,8 @@
-"""Roteamento das tabelas novas da plataforma para o alias ``erp``.
+"""Roteamento das tabelas da plataforma e das sessões para ``erp``.
 
-As telas atuais continuam como estao: sessao e os models antigos
-seguem no alias ``default`` e os models espelho ja usam
+Sessões (C01) vivem no PostgreSQL ``erp``, compartilhadas entre
+workers e sobrevivendo a restart; os models antigos seguem no
+alias ``default`` e os models espelho ja usam
 ``.using("erp")`` explicitamente nas camadas de leitura/escrita.
 Este router cuida somente dos models novos da plataforma
 (academia, configuracao, modulos/flags, convite e auditoria):
@@ -34,7 +35,12 @@ MODELS_PLATAFORMA = frozenset({
     "conferenciacadastro",
     "consentimentotitular",
     "solicitacaotitular",
+    "imagemarmazenada",
 })
+
+
+def _eh_sessao(model):
+    return model._meta.app_label == "sessions"
 
 
 def _eh_model_plataforma(model):
@@ -48,12 +54,14 @@ class PlataformaRouter:
     """Mantem as tabelas da plataforma no PostgreSQL (alias erp)."""
 
     def db_for_read(self, model, **hints):
-        if _eh_model_plataforma(model) and "erp" in settings.DATABASES:
+        if (_eh_model_plataforma(model) or _eh_sessao(model)) \
+                and "erp" in settings.DATABASES:
             return "erp"
         return None
 
     def db_for_write(self, model, **hints):
-        if _eh_model_plataforma(model) and "erp" in settings.DATABASES:
+        if (_eh_model_plataforma(model) or _eh_sessao(model)) \
+                and "erp" in settings.DATABASES:
             return "erp"
         return None
 
@@ -67,5 +75,9 @@ class PlataformaRouter:
 
     def allow_migrate(self, db, app_label, model_name=None, **hints):
         if app_label == "aluno" and model_name in MODELS_PLATAFORMA:
+            return db == "erp"
+        if app_label == "sessions" and "erp" in settings.DATABASES:
+            # Sessão só nasce no PostgreSQL; migrate distraído no
+            # default não recria a tabela no SQLite efêmero (C01).
             return db == "erp"
         return None

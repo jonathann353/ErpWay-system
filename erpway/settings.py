@@ -82,6 +82,10 @@ SESSION_SAVE_EVERY_REQUEST = _env_bool(
     "DJANGO_SESSION_SAVE_EVERY_REQUEST", True)
 SESSION_EXPIRE_AT_BROWSER_CLOSE = _env_bool(
     "DJANGO_SESSION_EXPIRE_AT_BROWSER_CLOSE", False)
+# C01: sessões no PostgreSQL erp (router + migration aluno.0014),
+# nunca no SQLite efêmero. Pré-migration o backend degrada para
+# cookie assinado com aviso em log, sem quebrar o login.
+SESSION_ENGINE = "erpway.session_backend"
 
 # Cache compartilhado (B07): com REDIS_URL no ambiente, trava de
 # forca bruta e rate limits valem para todos os workers. Sem

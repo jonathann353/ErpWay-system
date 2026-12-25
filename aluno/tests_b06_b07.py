@@ -67,6 +67,11 @@ class FakeQueryComEstado:
             lambda linha: str(linha.get(coluna)) == str(valor))
         return self
 
+    def is_(self, coluna, valor):
+        self._filtros.append(
+            lambda linha: linha.get(coluna) is None)
+        return self
+
     def in_(self, coluna, valores):
         valores = {str(v) for v in valores}
         self._filtros.append(

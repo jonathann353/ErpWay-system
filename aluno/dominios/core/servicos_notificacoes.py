@@ -338,6 +338,10 @@ def _query(supabase, papel, codigo, operacao='select'):
             {'lida': True, 'lida_em': datetime.now(FUSO_SP).isoformat()})
     else:
         query = tabela.select('*')
+    # H02: fallback com chave secreta carrega academia_id no
+    # predicado; admin da academia A nao marca lidas da B.
+    query = tenant.filtrar_query_supabase(
+        query, coluna_existe=leituras_orm.coluna_tenant_existe())
     query = query.eq('destinatario_papel', papel)
     if papel == 'admin':
         query = query.is_('destinatario_codigo', 'null')

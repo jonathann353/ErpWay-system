@@ -353,3 +353,17 @@ enviar/remover foto ou logo é recusado com aviso — nada é
 gravado. Rollback depois de já haver foto/logo enviado apaga
 as imagens junto com a tabela; com dados reais, o caminho
 seguro é backup/restauração, não `migrate` para trás.
+
+## Migration 0014 — sessões no PostgreSQL (pendente)
+
+Cria `django_session` no alias `erp` (se ainda não existir) para
+a sessão sobreviver a restart e ser compartilhada entre workers,
+sem SQLite efêmero (C01 da auditoria de homologação). Depois da
+`0013` aplicada, a pré-checagem classifica `pronto_0014`; mesmo
+ritual: backup novo conferido, plano e `sqlmigrate aluno 0014`
+conferidos, autorização separada e
+`python manage.py migrate aluno --database=erp`. Sem aplicar, o
+login não quebra: a sessão degrada para cookie assinado com
+aviso em log, e o banco assume sozinho assim que a tabela
+existir. Ao aplicar, sessões antigas do SQLite não migram:
+todo mundo faz login de novo uma vez.

@@ -14,7 +14,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import InterfaceError, OperationalError, connections
 
-from .. import tenant
+from .. import schema, tenant
 from ....models_espelho import (
     AlunoEspelho, AulaExperimentalEspelho,
     AvaliacaoFisicaEspelho, ExercicioEspelho,
@@ -115,103 +115,73 @@ def _normalizar(linhas, contexto=None):
     return [_normalizar_linha(linha, contexto) for linha in linhas]
 
 
-def coluna_tenant_existe():
-    """True se a migration 0006 ja criou academia_id no dominio.
+def _estado_coluna(cache, tabela, coluna):
+    """True/False confirmado, ou None em falha transitória.
 
-    Antes dela, o ORM nao pode filtrar/carimbar a coluna (o banco
-    recusaria a consulta) e o isolamento ainda nao esta ativo no
-    banco: a tela segue como antes ate aplicar a 0006. Cache por
-    processo; reiniciar o servidor apos aplicar a migration.
+    Só resultado confirmado entra no cache do processo; falha
+    transitória de introspecção não vira "coluna ausente"
+    permanente (H01) e a próxima chamada tenta de novo.
     """
     if not orm_configurado():
         return True
-    if "existe" not in _coluna_tenant_cache:
-        try:
-            conexao = connections[ALIAS_ERP]
-            with conexao.cursor() as cursor:
-                colunas = {
-                    campo.name for campo in
-                    conexao.introspection.get_table_description(
-                        cursor, "aluno")}
-            _coluna_tenant_cache["existe"] = "academia_id" in colunas
-        except Exception:
-            _coluna_tenant_cache["existe"] = False
-    return _coluna_tenant_cache["existe"]
+    if "existe" not in cache:
+        estado = schema.estado_colunas(ALIAS_ERP, tabela, (coluna,))
+        if estado == schema.TRANSITORIO:
+            return None
+        cache["existe"] = estado == schema.DISPONIVEL
+    return cache["existe"]
+
+
+def coluna_tenant_existe():
+    """True se a migration 0006 ja criou academia_id no dominio.
+
+    Antes dela (ausência confirmada), o ORM nao pode
+    filtrar/carimbar a coluna e o isolamento ainda nao esta
+    ativo no banco. Falha transitória de introspecção fecha a
+    porta (fail-closed, H01): levanta OperationalError para o
+    chamador responder erro controlado/fallback pos-filtrado,
+    nunca segue sem filtro de academia nem cacheia a falha.
+    """
+    estado = _estado_coluna(_coluna_tenant_cache, "aluno",
+                            "academia_id")
+    if estado is None:
+        raise OperationalError(
+            "Não foi possível confirmar o isolamento entre "
+            "academias agora; tente de novo em instantes.")
+    return estado
 
 
 def coluna_sobrenome_instrutor_existe():
     """True se a migration 0010 ja criou instrutor.sobrenome.
 
     Antes dela, leitura nao seleciona a coluna e escrita de
-    sobrenome e recusada com aviso, nunca perdida em silencio.
-    Cache por processo; reiniciar apos aplicar a migration.
-    Sem ORM configurado nao da para conferir: assume que existe
-    (mesmo contrato de coluna_tenant_existe).
+    sobrenome e recusada com aviso. Falha transitória degrada
+    só esta chamada (sem cache permanente): sobrenome some da
+    leitura e a escrita é recusada, nunca perdida em silencio.
     """
-    if not orm_configurado():
-        return True
-    if "existe" not in _coluna_sobrenome_cache:
-        try:
-            conexao = connections[ALIAS_ERP]
-            with conexao.cursor() as cursor:
-                colunas = {
-                    campo.name for campo in
-                    conexao.introspection.get_table_description(
-                        cursor, "instrutor")}
-            _coluna_sobrenome_cache["existe"] = \
-                "sobrenome" in colunas
-        except Exception:
-            _coluna_sobrenome_cache["existe"] = False
-    return _coluna_sobrenome_cache["existe"]
+    return bool(_estado_coluna(
+        _coluna_sobrenome_cache, "instrutor", "sobrenome"))
 
 
 def coluna_validade_avaliacao_existe():
-    """True se a migration 0011 ja criou avaliacao_fisica.validade_ate.
+    """True se a migration 0011 criou avaliacao_fisica.validade_ate.
 
-    Antes dela, leitura nao seleciona a coluna e salvar avaliacao
-    com validade e recusado com aviso. Mesmo contrato das outras
-    colunas pos-migration.
+    Mesmo contrato das outras colunas pos-migration; falha
+    transitória degrada só esta chamada, sem cachear ausência.
     """
-    if not orm_configurado():
-        return True
-    if "existe" not in _coluna_validade_cache:
-        try:
-            conexao = connections[ALIAS_ERP]
-            with conexao.cursor() as cursor:
-                colunas = {
-                    campo.name for campo in
-                    conexao.introspection.get_table_description(
-                        cursor, "avaliacao_fisica")}
-            _coluna_validade_cache["existe"] = \
-                "validade_ate" in colunas
-        except Exception:
-            _coluna_validade_cache["existe"] = False
-    return _coluna_validade_cache["existe"]
+    return bool(_estado_coluna(
+        _coluna_validade_cache, "avaliacao_fisica", "validade_ate"))
 
 
 def coluna_conversao_aula_existe():
-    """True se a migration 0012 ja criou o vinculo aula->aluno.
+    """True se a migration 0012 criou o vinculo aula->aluno.
 
-    Antes dela, leitura nao seleciona as colunas do funil,
-    presenca/falta funciona pela coluna status e a conversao
-    e recusada com aviso. Mesmo contrato das outras colunas
-    pos-migration.
+    Mesmo contrato das outras colunas pos-migration; falha
+    transitória degrada só esta chamada, sem cachear ausência.
     """
-    if not orm_configurado():
-        return True
-    if "existe" not in _coluna_conversao_aula_cache:
-        try:
-            conexao = connections[ALIAS_ERP]
-            with conexao.cursor() as cursor:
-                colunas = {
-                    campo.name for campo in
-                    conexao.introspection.get_table_description(
-                        cursor, "aulas_experimentais")}
-            _coluna_conversao_aula_cache["existe"] = \
-                "cod_aluno_convertido" in colunas
-        except Exception:
-            _coluna_conversao_aula_cache["existe"] = False
-    return _coluna_conversao_aula_cache["existe"]
+    return bool(_estado_coluna(
+        _coluna_conversao_aula_cache, "aulas_experimentais",
+        "cod_aluno_convertido"))
 
 
 def marcar_sobrenome_instrutor_ausente(registro):

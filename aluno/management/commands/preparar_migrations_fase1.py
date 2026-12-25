@@ -41,6 +41,8 @@ Cenarios liberados por esta pre-checagem:
   (conversao da aula experimental) pendente.
 - ``pronto_0013``: 0001-0012 aplicadas e so a ``0013``
   (foto de perfil e logo da academia) pendente.
+- ``pronto_0014``: 0001-0013 aplicadas e so a ``0014``
+  (sessoes no PostgreSQL, C01) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -69,6 +71,7 @@ MIGRATIONS_ALUNO = (
     "0011_validade_avaliacao",
     "0012_conversao_aula_experimental",
     "0013_foto_logo_imagens",
+    "0014_sessoes_postgresql",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -80,6 +83,7 @@ MIGRATIONS_ATE_0009 = MIGRATIONS_ALUNO[:9]
 MIGRATIONS_ATE_0010 = MIGRATIONS_ALUNO[:10]
 MIGRATIONS_ATE_0011 = MIGRATIONS_ALUNO[:11]
 MIGRATIONS_ATE_0012 = MIGRATIONS_ALUNO[:12]
+MIGRATIONS_ATE_0013 = MIGRATIONS_ALUNO[:13]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -198,7 +202,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0012),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0013),
+            set(MIGRATIONS_ATE_0012),
             set(MIGRATIONS_ATE_0011),
             set(MIGRATIONS_ATE_0010), set(MIGRATIONS_ATE_0009),
             set(MIGRATIONS_ATE_0008), set(MIGRATIONS_ATE_0007),
@@ -211,8 +216,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
     if motivos:
         return "parar", motivos
 
-    if TABELA_IMAGEM in tabelas and \
-            aluno_registradas != set(MIGRATIONS_ALUNO):
+    if TABELA_IMAGEM in tabelas and aluno_registradas not in (
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0013)):
         return "parar", [
             "plataforma_imagem ja existe sem a 0013 registrada; "
             "revisao manual antes de aplicar"]
@@ -259,7 +264,22 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0013 registrada, mas plataforma_imagem sem "
                 "a coluna dados"]
+        if "django_session" not in tabelas:
+            return "parar", [
+                "0014 registrada, mas django_session ausente "
+                "no alias erp"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0013):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0013 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0014"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0013 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0014", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0012):
         if {t for t in TABELAS_ATE_0012 if t in tabelas} != \
@@ -526,7 +546,7 @@ class Command(BaseCommand):
                          "pronto_0006", "pronto_0007",
                          "pronto_0008", "pronto_0009",
                          "pronto_0010", "pronto_0011", "pronto_0012",
-                         "pronto_0013"):
+                         "pronto_0013", "pronto_0014"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "
