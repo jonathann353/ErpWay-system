@@ -24,5 +24,8 @@ def dashboard_instrutor(request, cod_instrutor=None):
     contexto = servicos_telas.dados_dashboard_instrutor(
         cod_instrutor,
         nome_reserva=(request.session.get('nome_exibicao')
-                      or request.session.get('username') or ''))
+                      or request.session.get('username') or ''),
+        academia_id=(getattr(
+            getattr(request, 'academia_obj', None), 'pk', None)
+            or request.session.get('academia_id')))
     return render(request, 'instrutor/dashboard.html', contexto)

@@ -383,6 +383,43 @@ def resolver_ou_devolver(academia, conferencia_id, acao, ator):
     return conferencia
 
 
+def contar_estados_conferencia(estados):
+    """Pendencias acionaveis pelo instrutor na fila.
+
+    Pendente aguarda o aluno completar (instrutor pode avisar),
+    completado aguarda o OK dele e sinalizado tem divergencia.
+    OK do instrutor ja aguarda o admin, fora desta conta.
+    """
+    contagem = {"pendente": 0, "aguardando_ok": 0,
+                "divergencia": 0}
+    for estado in estados or []:
+        if estado == ConferenciaCadastro.Estado.PENDENTE:
+            contagem["pendente"] += 1
+        elif estado == ConferenciaCadastro.Estado.COMPLETADO:
+            contagem["aguardando_ok"] += 1
+        elif estado == ConferenciaCadastro.Estado.SINALIZADO:
+            contagem["divergencia"] += 1
+    contagem["total"] = sum(contagem.values())
+    return contagem
+
+
+def resumo_conferencia_instrutor(academia_id, cod_alunos):
+    """KPI da fila so dos alunos atuais deste instrutor."""
+    vazio = {**contar_estados_conferencia([]),
+             "disponivel": False}
+    if not academia_id or not disponivel():
+        return vazio
+    try:
+        estados = ConferenciaCadastro.objects.using(alias()).filter(
+            academia_id=academia_id, papel="aluno",
+            cod_registro__in=list(cod_alunos or []),
+        ).values_list("estado", flat=True)
+        return {**contar_estados_conferencia(list(estados)),
+                "disponivel": True}
+    except DatabaseError:
+        return vazio
+
+
 def fila(academia, cod_instrutor=None):
     """Conferencias da academia com nome do registro."""
     if not disponivel():

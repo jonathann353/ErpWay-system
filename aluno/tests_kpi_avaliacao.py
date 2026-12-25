@@ -58,7 +58,11 @@ class KpiDescricaoTests(SimpleTestCase):
         self.assertIn('vigente(s) fora desta conta', admin)
         self.assertIn('de cada 100 visitantes que compareceram',
                       admin)
-        self.assertIn('Alunos sem treino vigente', instrutor)
+        self.assertNotIn('Alunos sem treino vigente', instrutor)
+        self.assertIn('sem treino vigente:', instrutor)
+        self.assertIn('Cadastros aguardando sua conferência',
+                      instrutor)
+        self.assertIn("url 'conferencia_instrutor'", instrutor)
         self.assertIn('vigente(s) fora desta conta', instrutor)
         for termo in ('pagamento', 'mensalidade', 'faturamento',
                       'sem pagamento aprovado'):
@@ -66,3 +70,44 @@ class KpiDescricaoTests(SimpleTestCase):
         # Inativos continuam so no grafico de status.
         self.assertIn('Meus alunos por status', instrutor)
         self.assertIn('alunos_inativos', instrutor)
+
+
+class KpiConferenciaEPendenciasTests(SimpleTestCase):
+    def test_conferencia_conta_so_acionavel_pelo_instrutor(self):
+        from aluno.dominios.academia.onboarding import (
+            contar_estados_conferencia)
+        resumo = contar_estados_conferencia([
+            'pendente', 'completado', 'completado',
+            'sinalizado', 'ok_instrutor', 'validado'])
+        self.assertEqual(resumo, {
+            'pendente': 1, 'aguardando_ok': 2,
+            'divergencia': 1, 'total': 4})
+
+    def test_pendencias_treino_no_card_existente(self):
+        from datetime import date
+        from aluno.dominios.academia.servicos_telas import (
+            _resumo_pendencias_treino)
+        alunos = [
+            {'cod_aluno': 1, 'status': 'Ativo'},
+            {'cod_aluno': 2, 'status': 'Ativo'},
+            {'cod_aluno': 3, 'status': 'Ativo'},
+            {'cod_aluno': 4, 'status': 'Ativo'},
+            {'cod_aluno': 5, 'status': 'Inativo'},
+        ]
+        treinos = [
+            {'cod_aluno': 2, 'cod_treino': 1,
+             'data_inicio': '2026-11-01',
+             'data_final': '2026-12-01'},
+            {'cod_aluno': 3, 'cod_treino': 2,
+             'data_inicio': '2026-12-01', 'data_final': None},
+            {'cod_aluno': 4, 'cod_treino': 3,
+             'data_inicio': '2026-12-01',
+             'data_final': '2027-02-01'},
+        ]
+        resumo = _resumo_pendencias_treino(
+            alunos, treinos, date(2026, 12, 24))
+        self.assertEqual(resumo['sem_treino'], 1)
+        self.assertEqual(resumo['vencido'], 1)
+        self.assertEqual(resumo['sem_validade'], 1)
+        self.assertEqual(resumo['vigente'], 1)
+        self.assertEqual(resumo['pendentes'], 3)

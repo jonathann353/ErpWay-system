@@ -25,6 +25,7 @@ from ..core.validade import parse_data, resumo_validade, status_validade
 from ..treinos.servicos import (
     _catalogo_gifs, _dia_criacao_treino, gif_do_exercicio,
 )
+from . import onboarding
 from .servicos import (
     _preparar_aulas_experimentais, resumo_aulas_experimentais)
 
@@ -384,7 +385,42 @@ def dados_perfil(cod_aluno):
     return erros, contexto
 
 
-def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
+def _resumo_pendencias_treino(alunos, treinos, hoje):
+    """Treino atual dos alunos ativos, sem duplicar KPI.
+
+    A descricao mora no card Treinos cadastrados: sem treino,
+    vencido e sem validade sao pendencia; vigente e vencendo
+    seguem cobertos pelo treino atual.
+    """
+    ultimo = {}
+    for treino in treinos or []:
+        if treino.get('cod_aluno') is None:
+            continue
+        cod = str(treino.get('cod_aluno'))
+        chave = (_parse_data(treino.get('data_inicio')) or date.min,
+                 treino.get('cod_treino') or 0)
+        if cod not in ultimo or chave > ultimo[cod][0]:
+            ultimo[cod] = (chave, treino)
+    resumo = {'sem_treino': 0, 'vencido': 0,
+              'sem_validade': 0, 'vigente': 0, 'vencendo': 0}
+    for aluno in alunos or []:
+        if aluno.get('status') != 'Ativo':
+            continue
+        atual = ultimo.get(str(aluno.get('cod_aluno')))
+        if atual is None:
+            resumo['sem_treino'] += 1
+            continue
+        estado = status_validade(
+            atual[1].get('data_final'), hoje)['estado']
+        resumo[estado if estado in resumo else 'sem_validade'] += 1
+    resumo['pendentes'] = (
+        resumo['sem_treino'] + resumo['vencido']
+        + resumo['sem_validade'])
+    return resumo
+
+
+def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
+                              academia_id=None):
     dia = _hoje_sp().strftime('%d/%m/%Y')
     hoje = _hoje_sp()
 
@@ -459,7 +495,8 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
             'agenda_disponivel': False,
             'kpi_validade': resumo_validade([], []),
             'kpi_aulas': resumo_aulas_experimentais([]),
-            'alunos_sem_treino_vigente': 0,
+            'pendencias_treino': _resumo_pendencias_treino([], [], hoje),
+            'kpi_conferencia': onboarding.resumo_conferencia_instrutor(academia_id, []),
             'error': 'Erro ao carregar seus alunos agora.',
         }
 
@@ -558,28 +595,14 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         aulas_experimentais = []
     planos_agenda = _buscas['planos'] if not isinstance(_buscas.get('planos'), Exception) else []
     kpi_aulas = resumo_aulas_experimentais(aulas_experimentais)
-    # Pendencia do instrutor (sem financeiro): aluno ativo cujo
-    # treino atual nao esta vigente/vencendo - sem treino, vencido
-    # ou sem validade. Mensalidade/pagamento nao entra na tela
-    # nem nos dados do instrutor; inativos ficam so no grafico.
-    _ultimo_treino = {}
-    for _treino in treinos_todos or []:
-        _cod = str(_treino.get('cod_aluno'))
-        if _treino.get('cod_aluno') is None:
-            continue
-        _chave = (_parse_data(_treino.get('data_inicio')) or date.min,
-                  _treino.get('cod_treino') or 0)
-        if _cod not in _ultimo_treino or _chave > _ultimo_treino[_cod][0]:
-            _ultimo_treino[_cod] = (_chave, _treino)
-    alunos_sem_treino_vigente = 0
-    for _aluno in alunos:
-        if _aluno.get('status') != 'Ativo':
-            continue
-        _atual = _ultimo_treino.get(str(_aluno.get('cod_aluno')))
-        if _atual is None or status_validade(
-                _atual[1].get('data_final'), hoje)['estado'] in (
-                'vencido', 'sem_validade'):
-            alunos_sem_treino_vigente += 1
+    # Pendencia de treino (sem financeiro) descrita no card
+    # Treinos cadastrados, sem KPI duplicado. Mensalidade/
+    # pagamento nao entra na tela nem nos dados do instrutor;
+    # inativos ficam so no grafico de status.
+    pendencias_treino = _resumo_pendencias_treino(
+        alunos, treinos_todos, hoje)
+    kpi_conferencia = onboarding.resumo_conferencia_instrutor(
+        academia_id, ids_alunos)
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
         aulas_experimentais, {cod_instrutor: instrutor_nome},
         planos_agenda, papel='instrutor')
@@ -608,6 +631,7 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         'agenda_disponivel': agenda_disponivel,
         'kpi_validade': resumo_validade(treinos_todos, avaliacoes_todas),
         'kpi_aulas': kpi_aulas,
-        'alunos_sem_treino_vigente': alunos_sem_treino_vigente,
+        'pendencias_treino': pendencias_treino,
+        'kpi_conferencia': kpi_conferencia,
     }
     return context

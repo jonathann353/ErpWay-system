@@ -663,3 +663,6 @@ input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-
 .erp-popup-fechar{flex:none;border:0;background:transparent;color:#a7a49b;font-size:17px;cursor:pointer;min-width:36px;min-height:36px;border-radius:10px}
 .erp-popup-fechar:hover{color:#fff;background:rgba(255,255,255,.08)}
 @media(max-width:680px){.erp-popups{top:12px;right:12px;left:12px;width:auto}}
+
+a.erp-kpi-card{display:block;color:inherit;text-decoration:none}
+a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:none}
