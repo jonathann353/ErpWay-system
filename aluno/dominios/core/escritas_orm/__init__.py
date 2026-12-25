@@ -8,7 +8,7 @@ idempotente pode cair para o caminho anterior.
 """
 
 from .base import _conexao_disponivel, _escrever, _carimbar, _exigir_tenant, _decimal, _texto, _opcional, _inteiro  # noqa: F401
-from .academia import salvar_plano, agendar_aula_experimental, _status_aluno_texto, _preparar_aluno, criar_aluno, _preparar_edicao, atualizar_aluno, _preparar_instrutor, criar_instrutor, atualizar_instrutor, excluir_ou_inativar  # noqa: F401
+from .academia import salvar_plano, agendar_aula_experimental, atualizar_aula_experimental, _status_aluno_texto, _preparar_aluno, criar_aluno, _preparar_edicao, atualizar_aluno, _preparar_instrutor, criar_instrutor, atualizar_instrutor, excluir_ou_inativar  # noqa: F401
 from .notificacoes import gravar_notificacoes, marcar_notificacoes_lidas  # noqa: F401
 from .pagamentos import registrar_pagamento, atualizar_status_pagamento, _linha_pagamento_dict, registrar_intencao_pix, concluir_intencao_pix, liberar_intencao_pix  # noqa: F401
 from .contas import atualizar_senha_usuario, criar_usuario  # noqa: F401
@@ -20,4 +20,4 @@ from .base import (  # noqa: F401
     orm_configurado,
 )
 
-__all__ = ['_conexao_disponivel', '_escrever', '_carimbar', '_exigir_tenant', '_decimal', '_texto', '_opcional', '_inteiro', 'salvar_plano', 'agendar_aula_experimental', '_status_aluno_texto', '_preparar_aluno', 'criar_aluno', '_preparar_edicao', 'atualizar_aluno', '_preparar_instrutor', 'criar_instrutor', 'atualizar_instrutor', 'excluir_ou_inativar', 'gravar_notificacoes', 'marcar_notificacoes_lidas', 'registrar_pagamento', 'atualizar_status_pagamento', '_linha_pagamento_dict', 'registrar_intencao_pix', 'concluir_intencao_pix', 'liberar_intencao_pix', 'atualizar_senha_usuario', 'criar_usuario', 'criar_treino', 'criar_exercicios', 'salvar_avaliacao', 'marcar_exercicio_concluido', 'sincronizar_conclusao_treino', 'atualizar_exercicio']
+__all__ = ['_conexao_disponivel', '_escrever', '_carimbar', '_exigir_tenant', '_decimal', '_texto', '_opcional', '_inteiro', 'salvar_plano', 'agendar_aula_experimental', 'atualizar_aula_experimental', '_status_aluno_texto', '_preparar_aluno', 'criar_aluno', '_preparar_edicao', 'atualizar_aluno', '_preparar_instrutor', 'criar_instrutor', 'atualizar_instrutor', 'excluir_ou_inativar', 'gravar_notificacoes', 'marcar_notificacoes_lidas', 'registrar_pagamento', 'atualizar_status_pagamento', '_linha_pagamento_dict', 'registrar_intencao_pix', 'concluir_intencao_pix', 'liberar_intencao_pix', 'atualizar_senha_usuario', 'criar_usuario', 'criar_treino', 'criar_exercicios', 'salvar_avaliacao', 'marcar_exercicio_concluido', 'sincronizar_conclusao_treino', 'atualizar_exercicio']

@@ -145,8 +145,20 @@ class AulaExperimentalEspelho(TenantMixin):
     hora_aula = models.TimeField()
     objetivo = models.TextField(blank=True, null=True)
     observacoes = models.TextField(blank=True, null=True)
+    # Funil da aula: agendada -> compareceu/faltou/cancelada
+    # -> convertida. Correcao de presenca/falta e auditada.
     status = models.TextField(default="agendada")
     criado_em = models.DateTimeField()
+    # Colunas da migration 0012; antes dela o codigo nao
+    # seleciona nem grava estes campos (presenca funciona pelo
+    # status, conversao aguarda a migration com aviso honesto).
+    cod_aluno_convertido = models.BigIntegerField(
+        blank=True, null=True)
+    presenca_registrada_em = models.DateTimeField(
+        blank=True, null=True)
+    presenca_registrada_por = models.TextField(
+        blank=True, null=True)
+    convertida_em = models.DateTimeField(blank=True, null=True)
 
     class Meta:
         managed = False

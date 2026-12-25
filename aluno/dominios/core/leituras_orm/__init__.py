@@ -23,13 +23,14 @@ from .base import (  # noqa: F401
     _valores,
     coluna_sobrenome_instrutor_existe,
     coluna_validade_avaliacao_existe,
+    coluna_conversao_aula_existe,
     marcar_sobrenome_instrutor_ausente,
     coluna_tenant_existe,
     logger,
     orm_configurado,
 )
 from .academia import (  # noqa: F401
-    planos, plano_por_id, aulas_experimentais, alunos, instrutores, aluno_por_id, alunos_do_instrutor, linha_compartilhada, linhas_compartilhadas_por_ids, codigos_alunos_do_plano,
+    planos, plano_por_id, aulas_experimentais, aula_experimental_por_id, alunos, instrutores, aluno_por_id, alunos_do_instrutor, linha_compartilhada, linhas_compartilhadas_por_ids, codigos_alunos_do_plano,
 )
 from .pagamentos import (  # noqa: F401
     pagamentos_dashboard, pagamentos_do_aluno, pagamentos_recentes, pagamento_por_mp_payment_id,

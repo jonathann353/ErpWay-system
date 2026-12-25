@@ -16,7 +16,8 @@ from django.db import InterfaceError, OperationalError, connections
 
 from .. import tenant
 from ....models_espelho import (
-    AlunoEspelho, AvaliacaoFisicaEspelho, ExercicioEspelho,
+    AlunoEspelho, AulaExperimentalEspelho,
+    AvaliacaoFisicaEspelho, ExercicioEspelho,
     InstrutorEspelho, PlanoEspelho, TreinoEspelho,
 )
 
@@ -26,6 +27,12 @@ ALIAS_ERP = "erp"
 _coluna_tenant_cache = {}
 _coluna_sobrenome_cache = {}
 _coluna_validade_cache = {}
+_coluna_conversao_aula_cache = {}
+
+# Colunas da migration 0012 (funil da aula experimental).
+CAMPOS_CONVERSAO_AULA = (
+    "cod_aluno_convertido", "presenca_registrada_em",
+    "presenca_registrada_por", "convertida_em")
 
 _MODELOS_COMPARTILHADOS = {
     "aluno": (AlunoEspelho, "cod_aluno"),
@@ -182,6 +189,31 @@ def coluna_validade_avaliacao_existe():
     return _coluna_validade_cache["existe"]
 
 
+def coluna_conversao_aula_existe():
+    """True se a migration 0012 ja criou o vinculo aula->aluno.
+
+    Antes dela, leitura nao seleciona as colunas do funil,
+    presenca/falta funciona pela coluna status e a conversao
+    e recusada com aviso. Mesmo contrato das outras colunas
+    pos-migration.
+    """
+    if not orm_configurado():
+        return True
+    if "existe" not in _coluna_conversao_aula_cache:
+        try:
+            conexao = connections[ALIAS_ERP]
+            with conexao.cursor() as cursor:
+                colunas = {
+                    campo.name for campo in
+                    conexao.introspection.get_table_description(
+                        cursor, "aulas_experimentais")}
+            _coluna_conversao_aula_cache["existe"] = \
+                "cod_aluno_convertido" in colunas
+        except Exception:
+            _coluna_conversao_aula_cache["existe"] = False
+    return _coluna_conversao_aula_cache["existe"]
+
+
 def marcar_sobrenome_instrutor_ausente(registro):
     """Pre-0010: sobrenome=None sem disparar o lazy load do defer.
 
@@ -221,6 +253,10 @@ def _valores(query, modelo, campos=None):
     if modelo is AvaliacaoFisicaEspelho and \
             not coluna_validade_avaliacao_existe():
         campos = [c for c in campos if c != "validade_ate"]
+    if modelo is AulaExperimentalEspelho and \
+            not coluna_conversao_aula_existe():
+        campos = [c for c in campos
+                  if c not in CAMPOS_CONVERSAO_AULA]
     return query.values(*campos)
 
 

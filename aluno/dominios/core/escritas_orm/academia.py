@@ -60,6 +60,13 @@ def salvar_plano(dados, plano_id, fallback_supabase):
 def agendar_aula_experimental(dados, fallback_supabase):
     """Agenda aula experimental; retorna o id quando cria pelo ORM."""
     dados = _carimbar(dict(dados))
+    # Pre-0012 o payload nao cita as colunas do funil.
+    from ..leituras_orm import coluna_conversao_aula_existe
+    if not coluna_conversao_aula_existe():
+        for campo in ("cod_aluno_convertido",
+                      "presenca_registrada_em",
+                      "presenca_registrada_por", "convertida_em"):
+            dados.pop(campo, None)
 
     def escrita():
         aula = AulaExperimentalEspelho.objects.using(ALIAS_ERP).create(
@@ -69,6 +76,33 @@ def agendar_aula_experimental(dados, fallback_supabase):
     return _escrever(
         "aula experimental", escrita,
         lambda: fallback_supabase(dados))
+
+
+def atualizar_aula_experimental(aula_id, dados, fallback_supabase):
+    """Atualiza status/vinculo da aula (idempotente, no tenant).
+
+    Pre-0012 so o status e gravado: as colunas do funil nao
+    existem e a conversao ja foi recusada no servico.
+    """
+    dados = dict(dados)
+    dados.pop("academia_id", None)
+    from ..leituras_orm import coluna_conversao_aula_existe
+    if not coluna_conversao_aula_existe():
+        for campo in ("cod_aluno_convertido",
+                      "presenca_registrada_em",
+                      "presenca_registrada_por", "convertida_em"):
+            dados.pop(campo, None)
+    if not dados:
+        return 0
+
+    def escrita():
+        return _filtrar_tenant(
+            AulaExperimentalEspelho.objects.using(ALIAS_ERP)).filter(
+            id=int(aula_id)).update(**dados)
+
+    return _escrever(
+        "aula experimental (atualizacao)", escrita,
+        lambda: fallback_supabase(dados), idempotente=True)
 
 def _status_aluno_texto(valor):
     """Status do aluno no formato unico da coluna varchar."""

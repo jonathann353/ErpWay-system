@@ -65,6 +65,14 @@ ORIGENS = {
     'plano_editado': ('Planos', 'Confira o valor atual do seu plano.'),
     'aula_experimental': ('Agenda',
         'Confira a aula experimental na sua agenda.'),
+    'aula_presenca': ('Agenda',
+        'Confira a aula na agenda; o visitante compareceu.'),
+    'aula_falta': ('Agenda',
+        'Confira a aula na agenda; o visitante faltou.'),
+    'aula_cancelada': ('Agenda',
+        'Confira a agenda; a aula foi cancelada.'),
+    'aula_convertida': ('Agenda',
+        'Confira o novo aluno na sua lista.'),
     'treino_novo': ('Treinos', 'Abra seu perfil para ver o treino.'),
     'treino_concluido': ('Treinos', 'Confira a evolução do aluno.'),
     'exercicio_concluido': ('Treinos', 'Confira a evolução do aluno.'),
@@ -165,9 +173,15 @@ def _destino(tipo, entidade, entidade_codigo, papel, codigo):
         return f'/perfil/{codigo}/'
     if tipo in ('treino_vencendo', 'treino_vencido',
                 'avaliacao_vencendo', 'avaliacao_vencida',
-                'aula_experimental') \
+                'aula_experimental', 'aula_presenca',
+                'aula_falta', 'aula_cancelada',
+                'aula_convertida') \
             and papel == 'instrutor' and codigo:
         return f'/dashboard_instrutor/{codigo}/'
+    if tipo in ('aula_presenca', 'aula_falta',
+                'aula_cancelada', 'aula_convertida') \
+            and papel == 'admin':
+        return '/dashboard/'
     if tipo in ('instrutor_novo', 'instrutor_editado') \
             and papel == 'instrutor' and codigo:
         return f'/dashboard_instrutor/{codigo}/?cadastro=aberto'

@@ -1,6 +1,7 @@
 {% comment %}Modal de detalhes da aula experimental, compartilhado admin/instrutor.
-Dados vêm de aulas_experimentais_detalhes (json_script), montados na view
-só com campos que existem na tabela aulas_experimentais.{% endcomment %}
+Dados vêm de aulas_experimentais_detalhes (json_script). Presença/falta:
+admin e instrutor responsável marcam aqui; converter em aluno é só do
+admin (modal próprio na dashboard dele, abrirConversaoAula).{% endcomment %}
 {{ aulas_experimentais_detalhes|default:"[]"|json_script:"aulas-experimentais-dados" }}
 <div id="modalDetalheAula" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="detalheAulaNome">
     <div class="erp-modal-card">
@@ -9,9 +10,17 @@ só com campos que existem na tabela aulas_experimentais.{% endcomment %}
         <h2 class="erp-title" id="detalheAulaNome">—</h2>
         <p class="erp-muted" id="detalheAulaResumo"></p>
         <div class="pv-detalhe-grid" id="detalheAulaCampos"></div>
-        <div class="flex justify-end gap-4 mt-4">
-            <button type="button" onclick="closeModal('modalDetalheAula')" class="erp-btn-ghost">Fechar</button>
-        </div>
+        <form id="formPresencaAula" method="post" style="margin-top:16px">
+            {% csrf_token %}
+            <p class="erp-muted" id="detalheAulaAcaoTexto" style="margin-bottom:8px"></p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
+                <button type="submit" name="resultado" value="compareceu" id="btnAulaPresenca" class="erp-btn">Confirmar presença</button>
+                <button type="submit" name="resultado" value="faltou" id="btnAulaFalta" class="erp-btn-ghost">Falta</button>
+                <button type="submit" name="resultado" value="cancelada" id="btnAulaCancelar" class="erp-btn-ghost">Cancelar aula</button>
+                <button type="button" id="btnAulaConverter" class="erp-btn" style="display:none">Converter em aluno</button>
+                <button type="button" onclick="closeModal('modalDetalheAula')" class="erp-btn-ghost">Fechar</button>
+            </div>
+        </form>
     </div>
 </div>
 <script>
@@ -28,7 +37,7 @@ só com campos que existem na tabela aulas_experimentais.{% endcomment %}
   window.abrirDetalheAula=function(idx){
     var aula=dados[idx]; if(!aula) return;
     document.getElementById('detalheAulaNome').textContent=aula.nome||'Aula experimental';
-    var resumo=[aula.data_br, aula.hora_curta ? 'às '+aula.hora_curta : '', aula.status].filter(Boolean).join(' · ');
+    var resumo=[aula.data_br, aula.hora_curta ? 'às '+aula.hora_curta : '', aula.status_label||aula.status].filter(Boolean).join(' · ');
     document.getElementById('detalheAulaResumo').textContent=resumo;
     var box=document.getElementById('detalheAulaCampos'); box.innerHTML='';
     [
@@ -41,10 +50,30 @@ só com campos que existem na tabela aulas_experimentais.{% endcomment %}
       ['Objetivo', aula.objetivo],
       ['Instrutor responsável', aula.nome_instrutor],
       ['Plano de interesse', aula.plano_nome],
-      ['Status', aula.status],
+      ['Status', aula.status_label||aula.status],
       ['Observações', aula.observacoes],
       ['Agendado em', aula.criado_em_br]
     ].forEach(function(par){ box.appendChild(campo(par[0], par[1])); });
+    var estado=aula.status_key||'agendada';
+    var form=document.getElementById('formPresencaAula');
+    form.action='/aula-experimental/'+aula.id+'/presenca/';
+    var presenca=document.getElementById('btnAulaPresenca');
+    var falta=document.getElementById('btnAulaFalta');
+    var cancelar=document.getElementById('btnAulaCancelar');
+    var converter=document.getElementById('btnAulaConverter');
+    var texto=document.getElementById('detalheAulaAcaoTexto');
+    presenca.style.display = estado==='compareceu'||estado==='convertida' ? 'none' : '';
+    presenca.textContent = estado==='faltou'||estado==='cancelada' ? 'Corrigir: compareceu' : 'Confirmar presença';
+    falta.style.display = estado==='faltou'||estado==='convertida' ? 'none' : '';
+    falta.textContent = estado==='compareceu'||estado==='cancelada' ? 'Corrigir: faltou' : 'Falta';
+    cancelar.style.display = estado==='agendada' ? '' : 'none';
+    converter.style.display = aula.pode_converter && window.abrirConversaoAula ? '' : 'none';
+    converter.onclick=function(){ closeModal('modalDetalheAula'); window.abrirConversaoAula(aula); };
+    texto.textContent = estado==='convertida'
+      ? 'Visitante já convertido em aluno.'
+      : estado==='agendada'
+        ? 'O visitante compareceu? Confirme a presença ou a falta.'
+        : 'Marcação registrada. Corrigir avisa o outro lado e fica na auditoria.';
     if(window.closeModal) closeModal('modalAgendaCompleta');
     if(window.closeModal) closeModal('modalAgendaInstrutorCompleta');
     openModal('modalDetalheAula');

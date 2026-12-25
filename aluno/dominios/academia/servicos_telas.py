@@ -25,7 +25,8 @@ from ..core.validade import parse_data, resumo_validade, status_validade
 from ..treinos.servicos import (
     _catalogo_gifs, _dia_criacao_treino, gif_do_exercicio,
 )
-from .servicos import _preparar_aulas_experimentais
+from .servicos import (
+    _preparar_aulas_experimentais, resumo_aulas_experimentais)
 
 logger = logging.getLogger(__name__)
 
@@ -432,8 +433,8 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
             lambda: base.supabase.table('aulas_experimentais').select('*')
             .eq('cod_instrutor', cod_instrutor)
             .order('data_aula', desc=False).order('hora_aula', desc=False)
-            .limit(20).execute().data or [],
-            cod_instrutor=cod_instrutor),
+            .limit(1000).execute().data or [],
+            cod_instrutor=cod_instrutor, limite=1000),
         planos=consultar_planos_supabase,
     )
 
@@ -457,6 +458,7 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
             'aulas_experimentais': [], 'aulas_experimentais_detalhes': [],
             'agenda_disponivel': False,
             'kpi_validade': resumo_validade([], []),
+            'kpi_aulas': resumo_aulas_experimentais([]),
             'error': 'Erro ao carregar seus alunos agora.',
         }
 
@@ -554,8 +556,10 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         agenda_disponivel = False
         aulas_experimentais = []
     planos_agenda = _buscas['planos'] if not isinstance(_buscas.get('planos'), Exception) else []
+    kpi_aulas = resumo_aulas_experimentais(aulas_experimentais)
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
-        aulas_experimentais, {cod_instrutor: instrutor_nome}, planos_agenda)
+        aulas_experimentais, {cod_instrutor: instrutor_nome},
+        planos_agenda, papel='instrutor')
 
     context = {
         'cod_instrutor': cod_instrutor,
@@ -580,5 +584,6 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
         'kpi_validade': resumo_validade(treinos_todos, avaliacoes_todas),
+        'kpi_aulas': kpi_aulas,
     }
     return context

@@ -66,6 +66,7 @@
       <article class="erp-kpi-card"><p class="rotulo">Meus alunos ativos</p><p class="valor">{{ alunos_ativos|default:0 }}</p><p>{{ alunos|length }} aluno(s) vinculados a você</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treino_count }}</p><p>treinos criados por você</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Avaliações no mês</p><p class="valor">{{ avaliacoes_mes }}</p><p>{{ avaliacao_count }} avaliação(ões) no total</p></article>
+      {% if kpi_aulas %}<article class="erp-kpi-card"><p class="rotulo">Minhas aulas experimentais</p><p class="valor">{% if kpi_aulas.taxa_presenca is not None %}{{ kpi_aulas.taxa_presenca }}%{% else %}—{% endif %}</p><p>presença · {{ kpi_aulas.compareceram }} compareceu(ram) · {{ kpi_aulas.faltou }} falta(s) · {{ kpi_aulas.convertida }} convertida(s) · {{ kpi_aulas.agendada }} agendada(s)</p></article>{% endif %}
       {% if kpi_validade %}<article class="erp-kpi-card"><p class="rotulo">Treinos vencendo/vencidos</p><p class="valor">{{ kpi_validade.treinos.vencendo|add:kpi_validade.treinos.vencido }}</p><p>{{ kpi_validade.treinos.sem_validade }} sem validade definida</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Avaliações vencendo/vencidas</p><p class="valor">{{ kpi_validade.avaliacoes.vencendo|add:kpi_validade.avaliacoes.vencido }}</p><p>{{ kpi_validade.avaliacoes.sem_validade }} sem validade · {{ kpi_validade.evolucao.alunos_com_historico }} com histórico</p></article>{% endif %}
       <article class="erp-kpi-card"><p class="rotulo">Alunos inativos</p><p class="valor">{{ alunos_inativos|default:0 }}</p><p>sem pagamento aprovado recente</p></article>
@@ -110,7 +111,7 @@
       <div>{% for aula in aulas_experimentais|slice:":3" %}
         <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
         <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %}</small></div>
-        <span class="pv-pill warn">{{ aula.status }}</span></div>
+        <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
       {% endfor %}</div>
       {% else %}
       <div class="pv-empty">Nenhuma aula experimental agendada para você.<br>Quando a recepção direcionar um aluno novo, o agendamento aparece aqui.</div>
@@ -1322,7 +1323,7 @@
         {% for aula in aulas_experimentais %}
             <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
             <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %}</small></div>
-            <span class="pv-pill warn">{{ aula.status }}</span></div>
+            <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
         {% empty %}<div class="pv-empty">Nenhuma aula experimental agendada para você.</div>{% endfor %}
         </div>
         <div class="flex justify-end gap-4 mt-4">

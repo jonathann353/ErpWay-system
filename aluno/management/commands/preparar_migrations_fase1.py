@@ -35,8 +35,10 @@ Cenarios liberados por esta pre-checagem:
   (consentimento/solicitacao LGPD, Fase 6) pendente.
 - ``pronto_0010``: 0001-0009 aplicadas e so a ``0010``
   (sobrenome do instrutor) pendente.
-- ``pronto_0011``: 0001-0010 aplicadas e so a ``0011``
-  (validade da avaliacao) pendente.
+- ``pronto_0011``: 0001-0010 aplicadas e ``0011``/``0012``
+  pendentes (validade da avaliacao e funil da aula).
+- ``pronto_0012``: 0001-0011 aplicadas e so a ``0012``
+  (conversao da aula experimental) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -63,6 +65,7 @@ MIGRATIONS_ALUNO = (
     "0009_lgpd_consentimento_solicitacao",
     "0010_sobrenome_instrutor",
     "0011_validade_avaliacao",
+    "0012_conversao_aula_experimental",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -72,6 +75,7 @@ MIGRATIONS_ATE_0007 = MIGRATIONS_ALUNO[:7]
 MIGRATIONS_ATE_0008 = MIGRATIONS_ALUNO[:8]
 MIGRATIONS_ATE_0009 = MIGRATIONS_ALUNO[:9]
 MIGRATIONS_ATE_0010 = MIGRATIONS_ALUNO[:10]
+MIGRATIONS_ATE_0011 = MIGRATIONS_ALUNO[:11]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -187,7 +191,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0010),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0011),
+            set(MIGRATIONS_ATE_0010), set(MIGRATIONS_ATE_0009),
             set(MIGRATIONS_ATE_0008), set(MIGRATIONS_ATE_0007),
             set(MIGRATIONS_ATE_0006), set(MIGRATIONS_ATE_0005),
             set(MIGRATIONS_ATE_0004), set(MIGRATIONS_ATE_0003)):
@@ -231,7 +236,29 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0011 registrada, mas avaliacao_fisica sem "
                 "validade_ate"]
+        if "cod_aluno_convertido" not in colunas.get(
+                "aulas_experimentais", {}):
+            return "parar", [
+                "0012 registrada, mas aulas_experimentais sem "
+                "cod_aluno_convertido"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0011):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0011 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0012"]
+        if "cod_aluno_convertido" in colunas.get(
+                "aulas_experimentais", {}):
+            return "parar", [
+                "aulas_experimentais ja tem cod_aluno_convertido "
+                "sem a 0012 registrada; revisao manual antes de "
+                "aplicar"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0011 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0012", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0010):
         if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
@@ -465,7 +492,7 @@ class Command(BaseCommand):
         elif cenario in ("pronto_aluno", "pronto_0004", "pronto_0005",
                          "pronto_0006", "pronto_0007",
                          "pronto_0008", "pronto_0009",
-                         "pronto_0010", "pronto_0011"):
+                         "pronto_0010", "pronto_0011", "pronto_0012"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

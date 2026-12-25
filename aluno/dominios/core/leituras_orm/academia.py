@@ -54,6 +54,19 @@ def aulas_experimentais(fallback_supabase, cod_instrutor=None, limite=20):
     return _ler("aulas experimentais", consulta, fallback_supabase)
 
 
+def aula_experimental_por_id(aula_id, fallback_supabase):
+    """Uma aula experimental pelo id, no tenant da sessao."""
+    def consulta():
+        linhas = _normalizar(_valores(
+            _filtrar_tenant(
+                AulaExperimentalEspelho.objects.using(ALIAS_ERP))
+            .filter(id=aula_id), AulaExperimentalEspelho)[:1])
+        return linhas[0] if linhas else {}
+
+    return _ler("aula experimental por id", consulta,
+                fallback_supabase)
+
+
 def alunos(fallback):
     """Todos os alunos (admin/graficos/relatorio), ordem de codigo."""
     return _ler("alunos", lambda: _consultar("aluno"), fallback)

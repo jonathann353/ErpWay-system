@@ -15,7 +15,7 @@ from ..contas.views import (
     _revogar_convite_primeiro_acesso, _revogar_convite_se_mudou,
 )
 from ..core import base
-from ..core.base import pode_agir_como_aluno, so_admin
+from ..core.base import pode_agir_como_aluno, so_admin, so_instrutor
 from ..core.decorators import login_required_custom
 from ..core.servicos import ErroDominio
 from . import servicos
@@ -196,6 +196,45 @@ def agendar_aula_experimental(request):
     try:
         resultado = servicos.agendar_aula_experimental(
             _contexto(request), request.POST)
+    except ErroDominio as erro:
+        return _erro(request, erro, 'dashboard')
+    return _traduzir(request, resultado, 'dashboard')
+
+
+def presenca_aula_experimental(request, aula_id):
+    """Admin ou instrutor responsavel marca presenca/falta.
+
+    Cada um a partir da propria area; o servico confere o
+    dono da aula e avisa o outro lado.
+    """
+    if so_admin(request):
+        destino, kwargs = 'dashboard', {}
+    elif so_instrutor(request):
+        destino = 'dashboard_instrutor'
+        kwargs = {'cod_instrutor': request.session.get(
+            'cod_instrutor')}
+    else:
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return redirect(destino, **kwargs)
+    try:
+        resultado = servicos.registrar_presenca_aula(
+            _contexto(request), aula_id,
+            request.POST.get('resultado'))
+    except ErroDominio as erro:
+        return _erro(request, erro, destino, kwargs)
+    return _traduzir(request, resultado, destino, kwargs)
+
+
+def converter_aula_experimental(request, aula_id):
+    """Admin converte o visitante em aluno pelo modal."""
+    if not so_admin(request):
+        return render(request, '403.html', status=403)
+    if request.method != 'POST':
+        return redirect('dashboard')
+    try:
+        resultado = servicos.converter_aula_em_aluno(
+            _contexto(request), aula_id, request.POST)
     except ErroDominio as erro:
         return _erro(request, erro, 'dashboard')
     return _traduzir(request, resultado, 'dashboard')

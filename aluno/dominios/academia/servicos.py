@@ -233,7 +233,61 @@ def _resultado_com_aviso_email(mensagem, aviso, dados=None):
         mensagem=f'{mensagem} {mensagem_email}', dados=dados)
 
 
-def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
+# Funil da aula experimental: um status so, o mesmo no card,
+# no modal, no KPI e na notificacao.
+STATUS_AULA = {
+    'agendada': 'Agendada',
+    'compareceu': 'Compareceu',
+    'faltou': 'Faltou',
+    'convertida': 'Convertida em aluno',
+    'cancelada': 'Cancelada',
+}
+_ALIASES_STATUS_AULA = {
+    'agendada': 'agendada', 'agendado': 'agendada',
+    'confirmada': 'agendada', 'pendente': 'agendada',
+    'compareceu': 'compareceu', 'presente': 'compareceu',
+    'presenca': 'compareceu', 'presença': 'compareceu',
+    'faltou': 'faltou', 'falta': 'faltou', 'ausente': 'faltou',
+    'convertida': 'convertida', 'convertido': 'convertida',
+    'cancelada': 'cancelada', 'cancelado': 'cancelada',
+}
+
+
+def status_aula(valor):
+    """Status canonico da aula; desconhecido vira agendada."""
+    return _ALIASES_STATUS_AULA.get(
+        limpar_none(valor).lower(), 'agendada')
+
+
+def resumo_aulas_experimentais(aulas):
+    """KPI do funil: presenca, falta e conversao.
+
+    Convertida conta como comparecimento para a taxa de
+    presenca (o visitante avancou no funil) e a conversao e
+    medida sobre quem compareceu. Sem denominador, taxa e
+    None: a tela mostra traco, nunca 0% inventado.
+    """
+    contagem = {chave: 0 for chave in STATUS_AULA}
+    for aula in aulas or []:
+        if isinstance(aula, dict):
+            contagem[status_aula(aula.get('status'))] += 1
+    compareceram = contagem['compareceu'] + contagem['convertida']
+    resolvidas = compareceram + contagem['faltou']
+    return {
+        **contagem,
+        'total': sum(contagem.values()),
+        'compareceram': compareceram,
+        'taxa_presenca': (
+            round(100 * compareceram / resolvidas)
+            if resolvidas else None),
+        'taxa_conversao': (
+            round(100 * contagem['convertida'] / compareceram)
+            if compareceram else None),
+    }
+
+
+def _preparar_aulas_experimentais(aulas, mapa_instrutores=None,
+                                  planos=None, papel='admin'):
     """Enriquece aulas experimentais para card e modal de detalhes.
 
     So usa campos que existem em public.aulas_experimentais (nome, email,
@@ -274,7 +328,21 @@ def _preparar_aulas_experimentais(aulas, mapa_instrutores=None, planos=None):
             except (ValueError, TypeError):
                 criado = limpar_none(aula.get('criado_em'))
         tipo = limpar_none(aula.get('tipo')).lower()
+        estado = status_aula(aula.get('status'))
+        aula['status_key'] = estado
+        aula['status_label'] = STATUS_AULA[estado]
         detalhes.append({
+            'id': aula.get('id'),
+            'status_key': estado,
+            'status_label': STATUS_AULA[estado],
+            'cod_instrutor': cod_instrutor,
+            'cod_plano_interesse': aula.get('cod_plano_interesse'),
+            'cod_aluno_convertido': aula.get(
+                'cod_aluno_convertido'),
+            # Converter e so do admin; presenca/falta, admin e
+            # instrutor responsavel (o servidor confere de novo).
+            'pode_converter': (
+                papel == 'admin' and estado != 'convertida'),
             'nome': limpar_none(aula.get('nome')),
             'email': limpar_none(aula.get('email')),
             'telefone': limpar_none(aula.get('telefone')),
@@ -615,7 +683,8 @@ def cadastrar_aluno(contexto, dados_post):
             'status': status_bool(dados_post.get('status')) is True,
             'data_nascimento': dados_post.get('data_nascimento'),
             'sexo': dados_post.get('sexo'),
-            'Cod_plano': dados_post.get('plano')
+            'Cod_plano': dados_post.get('plano'),
+            'observacoes': dados_post.get('observacoes'),
         }
         if not (limpar_none(aluno['nome']) and limpar_none(aluno['email'])
                 and str(aluno['Cod_instrutor'] or '').strip().isdigit()
@@ -699,7 +768,8 @@ def dados_dashboard():
             .limit(1000).execute().data or []),
         agenda=lambda: leituras_orm.aulas_experimentais(
             lambda: base.supabase.table("aulas_experimentais").select("*")
-            .order("data_aula", desc=False).limit(20).execute().data or []),
+            .order("data_aula", desc=False).limit(1000).execute().data or [],
+            limite=1000),
         planos=consultar_planos_supabase,
     )
 
@@ -855,8 +925,9 @@ def dados_dashboard():
         [] if isinstance(_treinos_val, Exception) else (_treinos_val or []),
         [] if isinstance(_aval_val, Exception) else (_aval_val or []))
     planos = _buscas['planos'] if not isinstance(_buscas['planos'], Exception) else []
+    kpi_aulas = resumo_aulas_experimentais(aulas_experimentais)
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
-        aulas_experimentais, mapa_instrutores, planos)
+        aulas_experimentais, mapa_instrutores, planos, papel='admin')
     try:
         from ..contas import convites as _convites
 
@@ -895,6 +966,7 @@ def dados_dashboard():
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
         'kpi_validade': kpi_validade,
+        'kpi_aulas': kpi_aulas,
     }
 
 
@@ -1030,3 +1102,285 @@ def agendar_aula_experimental(contexto, dados_post):
         logger.exception('Aula experimental agendada, mas falhou ao notificar instrutor %s', cod_instrutor)
     return Resultado(
         mensagem='Aula experimental agendada com sucesso!')
+
+
+MENSAGEM_CONVERSAO_0012 = (
+    'Converter visitante em aluno aguarda a migration 0012 '
+    'ser aplicada (passo separado com backup). Nada foi '
+    'gravado; a presença já pode ser marcada normalmente.')
+
+
+def _aula_do_tenant(aula_id):
+    """Aula da academia da sessao, ou {} (nunca de outra)."""
+    try:
+        return leituras_orm.aula_experimental_por_id(
+            aula_id,
+            lambda: (base.supabase.table('aulas_experimentais')
+                     .select('*').eq('id', aula_id).limit(1)
+                     .execute().data or [{}])[0] or {})
+    except Exception:
+        logger.exception('Falha ao ler aula experimental %s', aula_id)
+        return {}
+
+
+def _auditar_aula(contexto, acao, aula_id, detalhes):
+    """Trilha da correcao/conversao; falha nao desfaz a regra."""
+    if contexto.academia is None:
+        return
+    try:
+        from django.contrib.auth import get_user_model
+
+        from ...models_plataforma import AuditoriaPlataforma
+        from ..contas import convites as _convites
+
+        ator = None
+        if contexto.usuario_id:
+            ator = get_user_model().objects.filter(
+                pk=contexto.usuario_id).first()
+        AuditoriaPlataforma.objects.using(_convites.alias()).create(
+            academia=contexto.academia, ator=ator,
+            ator_rotulo=contexto.username or contexto.ator[2],
+            acao=acao, entidade='aula_experimental',
+            entidade_id=str(aula_id), detalhes=detalhes)
+    except Exception:
+        logger.exception(
+            'Falha ao auditar %s da aula %s', acao, aula_id)
+
+
+def _atualizar_aula(contexto, aula_id, dados):
+    def fallback(dados_supabase):
+        consulta = base.supabase.table('aulas_experimentais') \
+            .update(dados_supabase).eq('id', aula_id)
+        if contexto.academia_id is not None:
+            consulta = consulta.eq(
+                'academia_id', contexto.academia_id)
+        return consulta.execute()
+
+    return escritas_orm.atualizar_aula_experimental(
+        aula_id, dados, fallback)
+
+
+def _exigir_aula(contexto, aula_id):
+    contexto.exigir_escrita()
+    contexto.exigir_modulo(
+        'aulas_experimentais',
+        'Aulas experimentais estão desativadas nesta academia.')
+    aula = _aula_do_tenant(aula_id)
+    if not aula:
+        raise ErroDominio('', status=403)
+    papel, codigo, _nome = contexto.ator
+    if papel == 'instrutor':
+        try:
+            dono = int(aula.get('cod_instrutor'))
+        except (TypeError, ValueError):
+            dono = None
+        if dono is None or codigo is None or dono != int(codigo):
+            raise ErroDominio('', status=403)
+    elif papel != 'admin':
+        raise ErroDominio('', status=403)
+    return aula
+
+
+def registrar_presenca_aula(contexto, aula_id, resultado):
+    """Presenca/falta/cancelamento, com correcao auditada.
+
+    Admin e instrutor responsavel marcam; quem marca avisa o
+    outro lado. Repetir o mesmo estado nao duplica
+    notificacao nem auditoria. Convertida e terminal.
+    """
+    from django.utils import timezone
+
+    resultado = status_aula(resultado)
+    if resultado not in ('compareceu', 'faltou', 'cancelada'):
+        raise ErroDominio(
+            'Informe presença, falta ou cancelamento da aula.')
+    aula = _exigir_aula(contexto, aula_id)
+    antes = status_aula(aula.get('status'))
+    nome = limpar_none(aula.get('nome')) or 'Visitante'
+    if antes == 'convertida':
+        raise ErroDominio(
+            'Esta aula já foi convertida em aluno; a presença '
+            'não pode mais ser alterada.')
+    if antes == resultado:
+        return Resultado(
+            mensagem=f'A aula de {nome} já estava marcada como '
+                     f'{STATUS_AULA[resultado].lower()}.',
+            dados={'status': resultado, 'sem_mudanca': True})
+    papel = contexto.ator[0]
+    try:
+        _atualizar_aula(contexto, aula_id, {
+            'status': resultado,
+            'presenca_registrada_em': timezone.now(),
+            'presenca_registrada_por': papel,
+        })
+    except Exception:
+        logger.exception(
+            'Erro ao registrar presenca da aula %s', aula_id)
+        raise ErroDominio(
+            'Não foi possível registrar agora. Tente de novo '
+            'em alguns minutos.')
+    correcao = antes in ('compareceu', 'faltou', 'cancelada')
+    _auditar_aula(
+        contexto,
+        'aula_presenca_corrigida' if correcao
+        else 'aula_presenca_registrada',
+        aula_id,
+        {'de': antes, 'para': resultado, 'ator_papel': papel})
+    rotulo = STATUS_AULA[resultado].lower()
+    tipo = {'compareceu': 'aula_presenca',
+            'faltou': 'aula_falta',
+            'cancelada': 'aula_cancelada'}[resultado]
+    try:
+        if papel == 'instrutor':
+            _notificar(
+                contexto, [('admin', None)], tipo,
+                f'Aula experimental: {rotulo}',
+                f'O instrutor marcou {rotulo} na aula '
+                f'experimental de {nome}.',
+                'aula_experimental', aula_id)
+        else:
+            _notificar(
+                contexto,
+                [('instrutor', aula.get('cod_instrutor'))], tipo,
+                f'Aula experimental: {rotulo}',
+                f'A administração marcou {rotulo} na aula '
+                f'experimental de {nome} com você.',
+                'aula_experimental', aula_id)
+    except Exception:
+        logger.exception(
+            'Presenca da aula %s gravada, mas falhou ao notificar',
+            aula_id)
+    return Resultado(
+        mensagem=f'Presença registrada: {nome} {rotulo}.'
+        if resultado != 'cancelada' else
+        f'Aula experimental de {nome} cancelada.',
+        dados={'status': resultado})
+
+
+def _digitos(valor):
+    return ''.join(c for c in limpar_none(valor) if c.isdigit())
+
+
+def _aluno_existente(email, telefone, documento):
+    """Dedupe no tenant: e-mail, telefone ou documento iguais."""
+    try:
+        alunos = leituras_orm.alunos(
+            lambda: base._fallback_linhas('aluno'))
+    except Exception:
+        logger.exception('Falha ao conferir duplicidade de aluno')
+        return None
+    email = limpar_none(email).lower()
+    telefone = _digitos(telefone)
+    documento = _digitos(documento)
+    for aluno in alunos or []:
+        if email and limpar_none(aluno.get('email')).lower() == email:
+            return aluno
+        if telefone and len(telefone) >= 10 and \
+                _digitos(aluno.get('telefone')) == telefone:
+            return aluno
+        if documento and \
+                _digitos(aluno.get('documento')) == documento:
+            return aluno
+    return None
+
+
+def converter_aula_em_aluno(contexto, aula_id, dados_post):
+    """Visitante vira aluno: cadastro, convite e vinculo.
+
+    So admin converte. Plano e instrutor obrigatorios (mesma
+    regra do cadastro manual). Ja existindo aluno com o mesmo
+    e-mail/telefone/documento na academia, nada duplica: a
+    aula vincula ao cadastro existente.
+    """
+    from django.utils import timezone
+
+    if contexto.ator[0] != 'admin':
+        raise ErroDominio('', status=403)
+    aula = _exigir_aula(contexto, aula_id)
+    if status_aula(aula.get('status')) == 'convertida':
+        raise ErroDominio(
+            'Esta aula já foi convertida em aluno.')
+    if not leituras_orm.coluna_conversao_aula_existe():
+        raise ErroDominio(MENSAGEM_CONVERSAO_0012)
+    nome = (dados_post.get('nome')
+            or limpar_none(aula.get('nome'))).strip()
+    sobrenome = (dados_post.get('sobrenome') or '').strip()
+    if not sobrenome and ' ' in nome:
+        nome, sobrenome = nome.split(' ', 1)
+    email = (dados_post.get('email')
+             or limpar_none(aula.get('email'))).strip()
+    telefone = (dados_post.get('telefone')
+                or limpar_none(aula.get('telefone'))).strip()
+    documento = (dados_post.get('cpf')
+                 or dados_post.get('documento') or '').strip()
+    objetivo = (dados_post.get('objetivo')
+                or limpar_none(aula.get('objetivo'))).strip()
+    existente = _aluno_existente(email, telefone, documento)
+    if existente is not None:
+        cod_aluno = existente.get('cod_aluno')
+        mensagem = (
+            'Visitante já era aluno: a aula foi vinculada ao '
+            'cadastro existente, sem duplicar.')
+        dados_resultado = {'cod_aluno': cod_aluno,
+                           'ja_existia': True}
+    else:
+        resultado = cadastrar_aluno(contexto, {
+            'nome': nome, 'sobrenome': sobrenome,
+            'cpf': documento, 'email': email,
+            'telefone': telefone,
+            'Cod_instrutor': dados_post.get('Cod_instrutor')
+            or aula.get('cod_instrutor'),
+            'plano': dados_post.get('plano')
+            or aula.get('cod_plano_interesse'),
+            'status': dados_post.get('status') or 'true',
+            'data_nascimento': dados_post.get('data_nascimento'),
+            'sexo': dados_post.get('sexo'),
+            'observacoes': (
+                f'Objetivo na aula experimental: {objetivo}'
+                if objetivo else None),
+        })
+        cod_aluno = resultado.dados.get('cod_aluno')
+        mensagem = (
+            'Visitante convertido: cadastro criado e convite '
+            'de primeiro acesso enviado.')
+        # Popup honesto: se o convite ficou pendente, o texto
+        # do cadastro ja diz o motivo.
+        if resultado.dados.get('nivel') == 'warning':
+            mensagem = resultado.mensagem
+        dados_resultado = {'cod_aluno': cod_aluno,
+                           'nivel': resultado.dados.get(
+                               'nivel', 'success')}
+    try:
+        _atualizar_aula(contexto, aula_id, {
+            'status': 'convertida',
+            'cod_aluno_convertido': cod_aluno,
+            'convertida_em': timezone.now(),
+        })
+    except Exception:
+        logger.exception(
+            'Aluno %s criado, mas falhou vincular aula %s',
+            cod_aluno, aula_id)
+        dados_resultado['nivel'] = 'warning'
+        return Resultado(
+            mensagem='Aluno cadastrado, mas o vínculo com a '
+                     'aula não foi gravado. Converter de novo '
+                     'vincula sem duplicar o cadastro.',
+            dados=dados_resultado)
+    _auditar_aula(
+        contexto, 'aula_convertida_em_aluno', aula_id,
+        {'cod_aluno': cod_aluno,
+         'ja_existia': bool(existente),
+         'objetivo': objetivo})
+    try:
+        _notificar(
+            contexto,
+            [('instrutor', aula.get('cod_instrutor'))],
+            'aula_convertida', 'Visitante convertido em aluno',
+            f'{nome_completo(nome, sobrenome)} virou aluno '
+            'a partir da aula experimental com você.',
+            'aula_experimental', aula_id)
+    except Exception:
+        logger.exception(
+            'Conversao da aula %s gravada, mas falhou ao '
+            'notificar instrutor', aula_id)
+    return Resultado(mensagem=mensagem, dados=dados_resultado)

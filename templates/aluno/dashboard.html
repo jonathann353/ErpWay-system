@@ -39,6 +39,7 @@
             <article class="erp-kpi-card"><p class="rotulo">Instrutores</p><p class="valor">{{ total_instrutores }}</p><p>equipe atual</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Faturamento aprovado</p><p class="valor"><em>R$</em> {{ faturamento_aprovado|floatformat:2 }}</p><p>{{ qtd_aprovados }} pagamento(s) aprovado(s)</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Mensalidades pendentes</p><p class="valor">{{ qtd_pendentes }}</p><p>R$ {{ faturamento_pendente|floatformat:2 }} em aberto</p></article>
+            {% if kpi_aulas %}<article class="erp-kpi-card"><p class="rotulo">Aulas experimentais</p><p class="valor">{% if kpi_aulas.taxa_conversao is not None %}{{ kpi_aulas.taxa_conversao }}%{% else %}—{% endif %}</p><p>conversão de quem compareceu · {{ kpi_aulas.compareceram }} compareceu(ram) · {{ kpi_aulas.faltou }} falta(s) · {{ kpi_aulas.convertida }} convertida(s) · {{ kpi_aulas.agendada }} agendada(s){% if kpi_aulas.taxa_presenca is not None %} · presença {{ kpi_aulas.taxa_presenca }}%{% endif %}</p></article>{% endif %}
             {% if kpi_validade %}<article class="erp-kpi-card"><p class="rotulo">Treinos vencendo/vencidos</p><p class="valor">{{ kpi_validade.treinos.vencendo|add:kpi_validade.treinos.vencido }}</p><p>{{ kpi_validade.treinos.vencendo }} vencendo · {{ kpi_validade.treinos.vencido }} vencido(s) · {{ kpi_validade.treinos.sem_validade }} sem validade</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Avaliações vencendo/vencidas</p><p class="valor">{{ kpi_validade.avaliacoes.vencendo|add:kpi_validade.avaliacoes.vencido }}</p><p>{{ kpi_validade.avaliacoes.vencendo }} vencendo · {{ kpi_validade.avaliacoes.vencido }} vencida(s) · {{ kpi_validade.avaliacoes.sem_validade }} sem validade · {{ kpi_validade.evolucao.alunos_com_historico }} aluno(s) com histórico de evolução</p></article>{% endif %}
         </section>
@@ -126,7 +127,7 @@
                 <div>{% for aula in aulas_experimentais|slice:":3" %}
                     <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
                     <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %} · com {{ aula.nome_instrutor }}</small></div>
-                    <span class="pv-pill warn">{{ aula.status }}</span></div>
+                    <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
                 {% endfor %}</div>
                 {% else %}
                 <div class="pv-empty">Nenhuma aula experimental agendada.<br>Use Agendar Aula quando um aluno novo chegar.</div>
@@ -320,6 +321,60 @@
     </div>
 </div>
 
+
+<div id="modalConverterAula" class="erp-modal hidden">
+    <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalConverterAula')" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Aula experimental</p>
+        <h2 class="erp-title">Converter visitante em aluno</h2>
+        <p class="erp-muted">Dados da aula já preenchidos. Plano e instrutor são obrigatórios; ao salvar, o cadastro é criado, o convite de primeiro acesso sai automaticamente e a aula fica vinculada ao aluno. Se já existir aluno com o mesmo e-mail, telefone ou documento, nada duplica: a aula vincula ao cadastro existente.</p>
+        <form id="formConverterAula" method="post">
+            {% csrf_token %}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div><label class="erp-muted" for="conv-nome">Nome</label><input id="conv-nome" name="nome" required class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-sobrenome">Sobrenome</label><input id="conv-sobrenome" name="sobrenome" class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-email">E-mail</label><input id="conv-email" name="email" type="email" required class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-telefone">Telefone</label><input id="conv-telefone" name="telefone" class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-cpf">CPF</label><input id="conv-cpf" name="cpf" class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-objetivo">Objetivo</label><input id="conv-objetivo" name="objetivo" class="erp-input"></div>
+                <div><label class="erp-muted" for="conv-instrutor">Instrutor</label>
+                    <select id="conv-instrutor" name="Cod_instrutor" required class="erp-select">
+                        <option value="">Selecione um instrutor</option>
+                        {% for instrutor in instrutores %}<option value="{{ instrutor.cod_instrutor }}">{{ instrutor.nome_completo|default:instrutor.nome }}</option>{% endfor %}
+                    </select></div>
+                <div><label class="erp-muted" for="conv-plano">Plano</label>
+                    <select id="conv-plano" name="plano" required class="erp-select">
+                        <option value="">Selecione um plano</option>
+                        {% for plano in planos %}<option value="{{ plano.id }}">{{ plano.nome }} - R$ {{ plano.valor_mensal }}</option>{% endfor %}
+                    </select></div>
+                <div><label class="erp-muted" for="conv-status">Status</label>
+                    <select id="conv-status" name="status" class="erp-select">
+                        <option value="true">Ativo</option>
+                        <option value="false">Inativo</option>
+                    </select></div>
+            </div>
+            <div class="flex justify-end gap-4" style="margin-top:16px;flex-wrap:wrap">
+                <button type="button" onclick="closeModal('modalConverterAula')" class="erp-btn-ghost">Cancelar</button>
+                <button type="submit" class="erp-btn">Converter em aluno</button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+window.abrirConversaoAula=function(aula){
+  var partes=(aula.nome||'').trim().split(/\s+/);
+  document.getElementById('conv-nome').value=partes.shift()||'';
+  document.getElementById('conv-sobrenome').value=partes.join(' ');
+  document.getElementById('conv-email').value=aula.email||'';
+  document.getElementById('conv-telefone').value=aula.telefone||'';
+  document.getElementById('conv-objetivo').value=aula.objetivo||'';
+  if(aula.cod_instrutor) document.getElementById('conv-instrutor').value=String(aula.cod_instrutor);
+  if(aula.cod_plano_interesse) document.getElementById('conv-plano').value=String(aula.cod_plano_interesse);
+  document.getElementById('formConverterAula').action='/aula-experimental/'+aula.id+'/converter/';
+  openModal('modalConverterAula');
+};
+</script>
+
 <div id="modalAgendarAula" class="erp-modal hidden">
     <div class="erp-modal-card">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalAgendarAula')" aria-label="Fechar">✕</button>
@@ -397,7 +452,7 @@
         <div class="pv-stackbar"><i style="flex:{{ faturamento_aprovado }};background:var(--ok)"></i><i style="flex:{{ faturamento_pendente }};background:var(--warn)"></i></div>
         <div class="pv-legend"><span><i style="background:var(--ok)"></i>Aprovadas <span>R$ {{ faturamento_aprovado|floatformat:2 }}</span></span><span><i style="background:var(--warn)"></i>Pendentes <span>R$ {{ faturamento_pendente|floatformat:2 }}</span></span></div>
         <h3 class="erp-title" style="margin-top:20px">Avaliação e presença</h3>
-        <div class="pv-empty" style="margin-top:10px">Presença: ainda não há registro de presença no sistema.<br>As avaliações por instrutor estão na tabela acima.</div>
+        <div class="pv-empty" style="margin-top:10px">Aulas experimentais: {{ kpi_aulas.compareceram }} compareceu(ram), {{ kpi_aulas.faltou }} falta(s), {{ kpi_aulas.convertida }} convertida(s) em aluno{% if kpi_aulas.taxa_presenca is not None %} · presença {{ kpi_aulas.taxa_presenca }}%{% endif %}{% if kpi_aulas.taxa_conversao is not None %} · conversão {{ kpi_aulas.taxa_conversao }}% de quem compareceu{% endif %}.<br>As avaliações por instrutor estão na tabela acima.</div>
         <div class="flex justify-end gap-4 mt-4">
             <button type="button" onclick="closeModal('modalRelatorio')" class="erp-btn-ghost">Fechar</button>
             <a href="{% url 'relatorio_csv' %}" class="erp-btn">Exportar CSV</a>
@@ -438,7 +493,7 @@
         {% for aula in aulas_experimentais %}
             <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
             <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %} · com {{ aula.nome_instrutor }}</small></div>
-            <span class="pv-pill warn">{{ aula.status }}</span></div>
+            <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
         {% empty %}<div class="pv-empty">Nenhuma aula experimental agendada.</div>{% endfor %}
         </div>
     </div>

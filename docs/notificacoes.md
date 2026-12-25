@@ -22,6 +22,9 @@ só o admin, nunca o instrutor.
 | Aluno editou o próprio contato | Instrutor dele | Admin |
 | Plano editado | Alunos do plano | Instrutor |
 | Aula experimental agendada | Instrutor | — |
+| Presença/falta/cancelamento marcado pelo instrutor | Admin | — |
+| Presença/falta/cancelamento marcado pelo admin | Instrutor responsável | — |
+| Visitante convertido em aluno | Instrutor responsável | — |
 | Pix gerado/cancelado/aprovado/status | Admin | Instrutor, aluno |
 | Primeiro acesso aceito | Admin e, se aluno, instrutor | O próprio |
 | Exclusão LGPD solicitada | Admin | — |

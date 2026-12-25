@@ -316,3 +316,17 @@ autorização separada e
 servidor depois. Sem aplicar, o sistema abre normal, não
 seleciona a coluna e recusa salvar avaliação com validade
 preenchida com aviso — nada se perde em silêncio.
+
+## Migration 0012 — funil da aula experimental (pendente)
+
+`aulas_experimentais` ganha `cod_aluno_convertido`,
+`presenca_registrada_em`, `presenca_registrada_por` e
+`convertida_em` (nullable) na `0012`. Depois da `0011`
+aplicada, a pré-checagem classifica `pronto_0012`; quem ainda
+está na `0010` vê `pronto_0011` e o mesmo
+`migrate aluno --database=erp` aplica `0011` e `0012` em
+sequência. Mesmo ritual: backup novo conferido, plano
+conferido, autorização separada e reiniciar o servidor
+depois. Sem aplicar, presença/falta já funciona pela coluna
+`status` existente e converter visitante em aluno é recusado
+com aviso — nenhum aluno nasce sem vínculo com a aula.
