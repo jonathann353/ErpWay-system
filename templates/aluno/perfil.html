@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224m">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -46,6 +46,10 @@
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
         {% include "trial_somente_leitura.html" %}
+        <div class="pv-acoes-topo" aria-label="Ações principais">
+            <a class="erp-btn" href="#treinos">Abrir meu treino</a>
+            <a class="erp-btn erp-btn-ghost" href="#pagamentos">Mensalidade / Pix</a>
+        </div>
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
 
@@ -182,45 +186,6 @@
             </nav>
         </footer>
     </main>
-</div>
-
-<!-- ===== Menu mobile (drawer) ===== -->
-<div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] transform -translate-x-full transition-transform duration-300 z-[100] flex flex-col overflow-y-auto rounded-none">
-    <button id="closeMenuBtn" class="erp-btn erp-btn-ghost erp-btn-sm self-end" aria-label="Fechar menu"><i class="fas fa-times" aria-hidden="true"></i></button>
-
-    <div class="flex items-center gap-3 mt-2">
-        <span class="erp-avatar w-14 h-14 rounded-full overflow-hidden flex items-center justify-center text-xl font-black shrink-0">
-            {% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}" class="w-full h-full object-cover">{% else %}{{ aluno.nome|first|upper }}{% endif %}
-        </span>
-        <div class="min-w-0">
-            <h3 class="text-lg font-bold uppercase truncate">{{ aluno.nome }}</h3>
-            {% if aluno.data_cadastro %}<p class="erp-muted text-sm">Membro desde {{ aluno.data_cadastro }}</p>{% endif %}
-        </div>
-    </div>
-
-    <div class="space-y-3 text-sm mt-6">
-        <div class="flex justify-between gap-3"><span class="erp-muted">Email</span><span class="truncate">{{ aluno.email }}</span></div>
-        <div class="flex justify-between gap-3"><span class="erp-muted">Telefone</span><span>{{ aluno.telefone }}</span></div>
-        <div class="flex justify-between gap-3"><span class="erp-muted">Instrutor</span><span>{{ aluno.nome_instrutor }}</span></div>
-        <div class="flex justify-between gap-3">
-            <span class="erp-muted">Status</span>
-            <span class="{% if aluno.status == 'Ativo' %}text-green-500{% else %}text-red-500{% endif %} font-bold">{{ aluno.status }}</span>
-        </div>
-    </div>
-
-    <button onclick="openModal('editProfileModal')" class="erp-btn w-full mt-6">Editar Perfil</button>
-
-    <nav class="flex flex-col gap-1 mt-6" aria-label="Navegação móvel">
-        <a class="erp-nav-item" href="#treinos">Treinos</a>
-        <a class="erp-nav-item" href="#progresso">Progresso</a>
-        <a class="erp-nav-item" href="#avaliacoes">Avaliações</a>
-        <a class="erp-nav-item" href="#pagamentos">Pagamentos</a>
-    </nav>
-
-    <form method="post" action="{% url 'logout' %}" class="mt-auto pt-6">
-        {% csrf_token %}
-        <button type="submit" class="erp-btn erp-btn-ghost w-full"><i class="fas fa-sign-out-alt" aria-hidden="true"></i> Sair</button>
-    </form>
 </div>
 
 <!-- ===== Modal: todos os treinos ===== -->
@@ -474,28 +439,32 @@
 
 <!-- ===== Barra inferior (mobile) ===== -->
 <nav class="erp-bottombar" aria-label="Navegação principal">
-    <a href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
-    <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treinos</a>
-    <a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pagamentos</a>
-    <a class="ativo" href="#perfil-topo"><i class="fas fa-user" aria-hidden="true"></i>Perfil</a>
+    <a class="ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
+    <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino</a>
+    <a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pix</a>
+    <a href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Progresso</a>
+    <button type="button" data-abrir-mais aria-expanded="false" aria-controls="maisAluno"><i class="fas fa-ellipsis-h" aria-hidden="true"></i>Mais</button>
 </nav>
+<div class="pv-mais-fundo hidden" data-mais-fundo>
+  <section class="pv-mais-folha" id="maisAluno" role="dialog" aria-modal="true" aria-label="Mais opções">
+    <div class="pv-mais-topo"><h2>Mais opções</h2><button type="button" class="pv-x" data-fechar-mais aria-label="Fechar">✕</button></div>
+    <div class="pv-mais-grid">
+      <button type="button" class="pv-mais-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button>
+      <button type="button" class="pv-mais-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações</button>
+      <button type="button" class="pv-mais-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button>
+      <a class="pv-mais-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a>
+      <form method="post" action="{% url 'logout' %}" class="pv-mais-sair">{% csrf_token %}<button type="submit" class="pv-mais-item"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>Sair</button></form>
+    </div>
+  </section>
+</div>
+<script src="{% static 'js/mobile.js' %}?v=20261224m" defer></script>
 
 {{ grafico_labels|json_script:"grafico-labels" }}
 {{ grafico_pesos|json_script:"grafico-pesos" }}
 {{ grafico_imcs|json_script:"grafico-imcs" }}
 
 <script>
-    const menuBtn = document.getElementById('menuBtn');
-    const closeMenuBtn = document.getElementById('closeMenuBtn');
-    const mobileMenu = document.getElementById('mobileMenu');
 
-    if (menuBtn) menuBtn.addEventListener('click', () => {
-        mobileMenu.classList.remove('-translate-x-full');
-    });
-
-    if (closeMenuBtn) closeMenuBtn.addEventListener('click', () => {
-        mobileMenu.classList.add('-translate-x-full');
-    });
 
     function toggleDropdown() {
         const dropdown = document.getElementById('dropdownProfile');

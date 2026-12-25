@@ -1,7 +1,7 @@
 {% if completar_registro %}
 {% if completar_faltantes and not completar_aberto %}
 <button type="button" class="erp-btn" data-abrir-completar-cadastro
-  style="position:fixed;right:1rem;bottom:5.5rem;z-index:70;box-shadow:var(--shadow)">
+  style="position:fixed;right:1rem;bottom:6.9rem;z-index:70;box-shadow:var(--shadow)">
   Complete seu cadastro
 </button>
 {% endif %}
@@ -31,7 +31,7 @@
       <label class="erp-field">Telefone / WhatsApp<input class="erp-input" name="telefone" value="{{ completar_valores.telefone|default:'' }}" inputmode="tel"></label>
       <label class="erp-field">E-mail<input class="erp-input" type="email" name="email" value="{% if '@pendente.erpway.local' not in completar_valores.email %}{{ completar_valores.email|default:'' }}{% endif %}"></label>
       <div class="erp-form-acoes">
-        <label style="display:flex;gap:10px;align-items:flex-start;flex-basis:100%"><input type="checkbox" name="ciencia_privacidade" required aria-required="true"><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a> (obrigatório para salvar; pular não é consentimento).</span></label>
+        {% if completar_ciencia %}<label style="display:flex;gap:10px;align-items:flex-start;flex-basis:100%"><input type="checkbox" name="ciencia_privacidade" checked disabled aria-disabled="true"><span>Você já deu ciência da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a> em {{ completar_ciencia.criado_em|date:"d/m/Y" }} (versão {{ completar_ciencia.versao }}). Não precisa marcar de novo.</span></label>{% else %}<label style="display:flex;gap:10px;align-items:flex-start;flex-basis:100%"><input type="checkbox" name="ciencia_privacidade" required aria-required="true"><span>Li e estou ciente da <a href="{% url 'privacidade' %}" target="_blank" rel="noopener">Política de Privacidade</a> e dos <a href="{% url 'termos' %}" target="_blank" rel="noopener">Termos de Uso</a> (versão {{ completar_ciencia_versao }}; obrigatório para salvar; pular não é consentimento).</span></label>{% endif %}
         <button class="erp-btn" type="submit" {% if somente_leitura %}disabled{% endif %}>Salvar cadastro</button>
         <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="pular" formnovalidate>Pular por agora</button>
         <button class="erp-btn erp-btn-ghost" type="button" data-fechar-completar-cadastro>Cancelar</button>

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224m">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -33,6 +33,10 @@
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
         {% include "trial_somente_leitura.html" %}
+        <div class="pv-acoes-topo" aria-label="Ações principais">
+            <button type="button" class="erp-btn" onclick="openModal('modalAluno')">+ Cadastrar aluno</button>
+            <button type="button" class="erp-btn erp-btn-ghost" onclick="openModal('modalAgendarAula')">Agendar aula</button>
+        </div>
 
         <section class="erp-kpi-grid" aria-label="Indicadores">
             <article class="erp-kpi-card"><p class="rotulo">Alunos ativos</p><p class="valor">{{ total_ativos }}</p><p>{{ total_alunos }} cadastrados no total</p></article>
@@ -681,11 +685,27 @@ window.abrirConversaoAula=function(aula){
 </div>
 
 <nav class="erp-bottombar" aria-label="Navegação principal">
-    <a class="ativo" href="{% url 'dashboard' %}">Início</a>
-    <button type="button" onclick="openModal('modalAgendarAula')">Agendar aula</button>
-    <button type="button" onclick="openModal('modalRelatorio')">Relatório</button>
-    <a href="{% url 'importacao' %}">Importação</a>
+    <a class="ativo" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
+    <button type="button" onclick="document.getElementById('tabAlunos').click();document.getElementById('tabAlunos').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-users" aria-hidden="true"></i>Alunos</button>
+    <button type="button" onclick="openModal('modalAgendarAula')"><i class="fas fa-calendar-alt" aria-hidden="true"></i>Agenda</button>
+    <button type="button" onclick="openModal('modalFaturamento')"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento</button>
+    <button type="button" data-abrir-mais aria-expanded="false" aria-controls="maisAdmin"><i class="fas fa-ellipsis-h" aria-hidden="true"></i>Mais</button>
 </nav>
+<div class="pv-mais-fundo hidden" data-mais-fundo>
+  <section class="pv-mais-folha" id="maisAdmin" role="dialog" aria-modal="true" aria-label="Mais opções">
+    <div class="pv-mais-topo"><h2>Mais opções</h2><button type="button" class="pv-x" data-fechar-mais aria-label="Fechar">✕</button></div>
+    <div class="pv-mais-grid">
+      <button type="button" class="pv-mais-item" onclick="document.getElementById('tabInstrutores').click();document.getElementById('tabInstrutores').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>Instrutores</button>
+      <button type="button" class="pv-mais-item" onclick="openModal('modalPlanos')"><i class="fas fa-layer-group" aria-hidden="true"></i>Planos</button>
+      <button type="button" class="pv-mais-item" onclick="openModal('modalRelatorio')"><i class="fas fa-file-alt" aria-hidden="true"></i>Relatório</button>
+      <button type="button" class="pv-mais-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações</button>
+      <a class="pv-mais-item" href="{% url 'importacao' %}"><i class="fas fa-file-import" aria-hidden="true"></i>Importação</a>
+      <a class="pv-mais-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Privacidade</a>
+      <form method="post" action="{% url 'logout' %}" class="pv-mais-sair">{% csrf_token %}<button type="submit" class="pv-mais-item"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>Sair</button></form>
+    </div>
+  </section>
+</div>
+<script src="{% static 'js/mobile.js' %}?v=20261224m" defer></script>
 
 <script>
                     </script>

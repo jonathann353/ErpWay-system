@@ -666,3 +666,59 @@ input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-
 
 a.erp-kpi-card{display:block;color:inherit;text-decoration:none}
 a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:none}
+
+
+/* ===== Mobile-first admin/instrutor/aluno (2026-12-24) =====
+   KPI compacto, detalhe ao toque, barra 4 + Mais. Desktop intacto. */
+.pv-acoes-topo{display:none}
+.pv-mais-fundo{display:none}
+.pv-kpi-detalhe-btn{display:none}
+@media(max-width:1023px){
+  body.way-preview .pv-layout .erp-page{padding:16px 12px 104px}
+  body.way-preview .pv-head{margin-bottom:12px;gap:10px;align-items:flex-start}
+  body.way-preview .pv-head h1{font-size:27px;line-height:1.08;margin:3px 0 5px}
+  body.way-preview .pv-head p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.4;margin:0}
+  body.way-preview .pv-head .k{font-size:10.5px;letter-spacing:.1em}
+  body.way-preview .pv-who{gap:8px;padding:8px 10px;border-radius:15px}
+  body.way-preview .pv-who .pv-avatar{width:36px;height:36px;border-radius:11px}
+  body.way-preview .pv-who b{font-size:13px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.way-preview .pv-who span{font-size:11.5px}
+  .pv-acoes-topo{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0 0 12px}
+  .pv-acoes-topo .erp-btn{min-height:48px;justify-content:center;text-align:center;padding:10px 8px;font-size:14px}
+  body.way-preview .erp-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+  body.way-preview .erp-kpi-card{padding:12px 13px;border-radius:16px;min-height:104px;min-width:0}
+  body.way-preview .erp-kpi-card .rotulo{font-size:10.5px;line-height:1.3;letter-spacing:.07em}
+  body.way-preview .erp-kpi-card .valor,body.way-preview .erp-kpi-card .erp-kpi{font-size:25px;margin:5px 0 3px;overflow-wrap:anywhere}
+  body.way-preview .erp-kpi-card p:not(.rotulo):not(.valor){font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  body.way-preview .erp-kpi-card.expandido p:not(.rotulo):not(.valor){display:block;-webkit-line-clamp:unset;overflow:visible}
+  .pv-kpi-detalhe-btn{display:inline-flex;margin-top:7px;padding:0;border:0;background:none;color:var(--y);font:inherit;font-size:12px;font-weight:900;cursor:pointer;min-height:32px;align-items:center}
+  body.way-preview .erp-panel{padding:14px;border-radius:17px;margin-bottom:10px}
+  body.way-preview .erp-panel-head{margin-bottom:11px;gap:8px}
+  body.way-preview .erp-panel-head h2{font-size:18px}
+  body.way-preview .erp-panel-head .sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px}
+  .pv-actions{display:grid;grid-template-columns:1fr 1fr}
+  .pv-filters{grid-template-columns:1fr 1fr}
+  .pv-filters .pv-field:first-child{grid-column:1/-1}
+  .erp-bottombar{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));padding:5px;border-radius:20px;z-index:75}
+  .erp-bottombar a,.erp-bottombar button{font-size:11px;min-height:54px;padding:5px 2px;border-radius:15px;gap:2px;min-width:0}
+  .erp-bottombar i{font-size:16px}
+  .erp-bottombar a.ativo,.erp-bottombar button.ativo{background:var(--y);color:#111}
+  .pv-mais-fundo{display:block;position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}
+  .pv-mais-fundo.hidden{display:none!important}
+  .pv-mais-folha{position:absolute;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#1d1d22,#141418);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55);max-height:min(72dvh,560px);overflow-y:auto}
+  .pv-mais-topo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .pv-mais-topo h2{font-size:19px;margin:0}
+  .pv-mais-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .pv-mais-item{display:flex;align-items:center;gap:10px;min-height:52px;padding:11px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card2);color:var(--ink);font:inherit;font-weight:800;font-size:13.5px;text-decoration:none;text-align:left;cursor:pointer;width:100%}
+  .pv-mais-item i{color:var(--y);width:18px;text-align:center;flex:none}
+  .pv-mais-item:active{border-color:var(--y)}
+  .pv-mais-sair{grid-column:1/-1}
+  .pv-mais-sair button{justify-content:center;color:#fca5a5}
+  body.way-preview .erp-modal{padding:10px}
+  body.way-preview .erp-modal-card{padding:18px 15px;border-radius:20px}
+}
+@media(max-width:380px){
+  body.way-preview .erp-kpi-card{min-height:98px;padding:11px}
+  body.way-preview .erp-kpi-card .valor{font-size:23px}
+  .pv-mais-grid{grid-template-columns:1fr}
+}

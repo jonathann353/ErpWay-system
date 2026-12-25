@@ -78,7 +78,14 @@ def _modal_completar_cadastro(request, academia):
             valores.update(guardado.get("valores") or {})
             erro = guardado.get("erro")
             campos_invalidos = guardado.get("campos_invalidos") or []
+        from . import lgpd
+        ciencia = lgpd.ciencia_vigente(
+            usuario_id=sessao.get("user_id"),
+            academia_id=academia.pk, papel=papel,
+            cod_registro=codigo)
         return {
+            "completar_ciencia": ciencia,
+            "completar_ciencia_versao": lgpd.versao_textos(),
             "completar_papel": papel,
             "completar_registro": reg,
             "completar_valores": valores,

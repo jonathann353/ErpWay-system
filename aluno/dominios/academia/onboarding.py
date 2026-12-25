@@ -100,8 +100,14 @@ def completar(academia, papel, codigo, dados, ator):
     vazio/placeholder recebe o valor, marcado nao confirmado.
     """
     # Fase 6: ciencia obrigatoria ao salvar; pular nao e
-    # consentimento e segue livre pelo adiar_lembrete.
-    if not lgpd.ciencia_marcada(dados):
+    # consentimento e segue livre pelo adiar_lembrete. Ciencia
+    # ja registrada na versao atual nao e pedida de novo (o
+    # campo volta marcado e desabilitado, nem chega no POST).
+    vigente = lgpd.ciencia_vigente(
+        usuario_id=getattr(ator, "pk", None),
+        academia_id=academia.pk if academia else None,
+        papel=papel, cod_registro=codigo)
+    if vigente is None and not lgpd.ciencia_marcada(dados):
         raise ErroOnboarding(lgpd.MENSAGEM_CIENCIA)
     if not lgpd.tabelas_disponiveis():
         raise ErroOnboarding(lgpd.MENSAGEM_AGUARDA_0009)

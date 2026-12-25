@@ -102,10 +102,36 @@ def ciencia_marcada(dados_post):
         "on", "1", "true", "sim", "yes")
 
 
+def ciencia_vigente(usuario_id=None, academia_id=None, papel="",
+                    cod_registro=None, usando=None):
+    """Ciencia ja dada para a versao atual, ou None.
+
+    Ciencia nao se pede duas vezes: registrada para esta versao,
+    o campo volta marcado e desabilitado e salvar de novo nao
+    duplica. Versao nova dos textos nao encontra registro e a
+    ciencia e pedida outra vez.
+    """
+    if not usuario_id or not tabelas_disponiveis():
+        return None
+    consulta = ConsentimentoTitular.objects.using(
+        usando or alias()).filter(
+            usuario_id=usuario_id, academia_id=academia_id,
+            papel=papel or "", cod_registro=cod_registro,
+            tipo="privacidade_termos", versao=versao_textos(),
+            aceito=True)
+    return consulta.order_by("-criado_em", "-id").first()
+
+
 def registrar_consentimento(usuario, origem, academia_id=None,
                             papel="", cod_registro=None,
                             aceito=True, usando=None):
-    """Grava a ciencia na transacao de quem chama."""
+    """Grava a ciencia na transacao de quem chama, sem duplicar."""
+    existente = ciencia_vigente(
+        usuario_id=getattr(usuario, "pk", None),
+        academia_id=academia_id, papel=papel,
+        cod_registro=cod_registro, usando=usando)
+    if existente is not None and aceito:
+        return existente
     return ConsentimentoTitular.objects.using(
         usando or alias()).create(
             academia_id=academia_id,

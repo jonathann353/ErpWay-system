@@ -21,7 +21,7 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224m">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
@@ -33,20 +33,6 @@
       <div class="pv-side-user"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
-      <!-- ===== Menu mobile (drawer) ===== -->
-  <div id="mobileMenu" class="erp-panel fixed top-0 left-0 h-full w-72 max-w-[85vw] z-50 transform -translate-x-full transition-transform flex flex-col overflow-y-auto">
-    <button id="closeMenuBtn" class="erp-btn erp-btn-ghost erp-btn-sm self-end" aria-label="Fechar menu">&times;</button>
-    <p class="erp-eyebrow">Painel do Instrutor</p>
-    <h3 class="text-xl font-bold uppercase">{{ instrutor_nome }}</h3>
-    <p class="erp-muted text-sm">Bem-vindo ao painel do Instrutor</p>
-    <p class="text-sm"><span class="erp-muted">Função:</span> Instrutor</p>
-    <button onclick="openModal('editProfileModal')" class="erp-btn w-full">Editar Perfil</button>
-    <form method="post" action="{% url 'logout' %}">
-      {% csrf_token %}
-      <button type="submit" class="erp-btn erp-btn-ghost w-full">Sair</button>
-    </form>
-  </div>
-
   <!-- ===== Página ===== -->
   <div class="erp-page" id="inicio">
 
@@ -60,6 +46,10 @@
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </header>
         {% include "trial_somente_leitura.html" %}
+    <div class="pv-acoes-topo" aria-label="Ações principais">
+      <button type="button" class="erp-btn" onclick="openModal('treinoModal')">+ Novo treino</button>
+      <a class="erp-btn erp-btn-ghost" href="#agenda">Aulas de hoje</a>
+    </div>
 
     <!-- ===== KPIs ===== -->
     <section class="erp-kpi-grid" aria-label="Resumo">
@@ -208,11 +198,28 @@
 
   <!-- ===== Barra inferior (mobile) ===== -->
   <nav class="erp-bottombar" aria-label="Navegação principal">
-    <a class="ativo" href="{% url 'dashboard' %}">Início</a>
-    <a href="#alunos">Alunos</a>
-    <a href="#treinos">Treinos</a>
-    <a href="#progresso">Progresso</a>
+    <a class="ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
+    <a href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Alunos</a>
+    <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treinos</a>
+    <a href="#agenda"><i class="fas fa-calendar-check" aria-hidden="true"></i>Agenda</a>
+    <button type="button" data-abrir-mais aria-expanded="false" aria-controls="maisInstrutor"><i class="fas fa-ellipsis-h" aria-hidden="true"></i>Mais</button>
   </nav>
+  <div class="pv-mais-fundo hidden" data-mais-fundo>
+    <section class="pv-mais-folha" id="maisInstrutor" role="dialog" aria-modal="true" aria-label="Mais opções">
+      <div class="pv-mais-topo"><h2>Mais opções</h2><button type="button" class="pv-x" data-fechar-mais aria-label="Fechar">✕</button></div>
+      <div class="pv-mais-grid">
+        <a class="pv-mais-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a>
+        <button type="button" class="pv-mais-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button>
+        <button type="button" class="pv-mais-item" onclick="abrirCatalogoExercicio()"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button>
+        <a class="pv-mais-item" href="{% url 'conferencia_instrutor' %}"><i class="fas fa-clipboard-check" aria-hidden="true"></i>Conferência</a>
+        <button type="button" class="pv-mais-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações</button>
+        <button type="button" class="pv-mais-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button>
+        <a class="pv-mais-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a>
+        <form method="post" action="{% url 'logout' %}" class="pv-mais-sair">{% csrf_token %}<button type="submit" class="pv-mais-item"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>Sair</button></form>
+      </div>
+    </section>
+  </div>
+  <script src="{% static 'js/mobile.js' %}?v=20261224m" defer></script>
 </div><!-- /pv-wrap -->
 
 
@@ -573,16 +580,6 @@
       if (icon) icon.classList.toggle('rotate-180');
     }
 
-    const menuBtn = document.getElementById('menuBtn');
-    const closeMenuBtn = document.getElementById('closeMenuBtn');
-    const mobileMenu = document.getElementById('mobileMenu');
-
-    if (menuBtn) menuBtn.addEventListener('click', () => {
-      mobileMenu.classList.remove('-translate-x-full');
-    });
-    if (closeMenuBtn) closeMenuBtn.addEventListener('click', () => {
-      mobileMenu.classList.add('-translate-x-full');
-    });
   </script>
 <script>
             const openModalBtn = document.getElementById('openAlunosModal');
