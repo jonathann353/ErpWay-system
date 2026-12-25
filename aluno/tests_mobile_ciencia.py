@@ -37,6 +37,7 @@ class MobileTresTelasTests(SimpleTestCase):
             self.assertIn("pv-mais-folha", texto, tela)
             self.assertIn("data-fechar-mais", texto, tela)
             self.assertIn("pv-acoes-topo", texto, tela)
+            self.assertIn("data-kpi-carrossel", texto, tela)
             self.assertIn("js/mobile.js", texto, tela)
             self.assertNotIn('id="mobileMenu"', texto, tela)
             for rotulo in rotulos:
@@ -54,10 +55,20 @@ class MobileTresTelasTests(SimpleTestCase):
                        "env(safe-area-inset-bottom)",
                        "-webkit-line-clamp:2",
                        ".erp-kpi-card.expandido",
-                       "min-height:104px"):
+                       "min-height:104px",
+                       ".pv-kpi-pagina{display:contents}",
+                       "scroll-snap-type:x mandatory",
+                       "scroll-snap-align:start",
+                       "flex:0 0 100%",
+                       "grid-auto-rows:1fr",
+                       ".pv-kpi-ponto.ativo"):
             self.assertIn(trecho, css)
         for trecho in ("data-abrir-mais", "Escape",
-                       "pv-kpi-detalhe-btn", "aria-expanded"):
+                       "pv-kpi-detalhe-btn", "aria-expanded",
+                       "data-kpi-carrossel", "i += 4",
+                       "pv-kpi-pagina", "pv-kpi-pontos",
+                       "aria-current", "pointermove",
+                       "deslizou"):
             self.assertIn(trecho, js)
 
 

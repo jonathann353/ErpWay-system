@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224m">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224n">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -38,7 +38,7 @@
             <button type="button" class="erp-btn erp-btn-ghost" onclick="openModal('modalAgendarAula')">Agendar aula</button>
         </div>
 
-        <section class="erp-kpi-grid" aria-label="Indicadores">
+        <section class="erp-kpi-grid" aria-label="Indicadores" data-kpi-carrossel>
             <article class="erp-kpi-card"><p class="rotulo">Alunos ativos</p><p class="valor">{{ total_ativos }}</p><p>{{ total_alunos }} cadastrados no total</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Instrutores</p><p class="valor">{{ total_instrutores }}</p><p>equipe atual</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Faturamento aprovado</p><p class="valor"><em>R$</em> {{ faturamento_aprovado|floatformat:2 }}</p><p>{{ qtd_aprovados }} pagamento(s) aprovado(s)</p></article>
@@ -705,7 +705,7 @@ window.abrirConversaoAula=function(aula){
     </div>
   </section>
 </div>
-<script src="{% static 'js/mobile.js' %}?v=20261224m" defer></script>
+<script src="{% static 'js/mobile.js' %}?v=20261224n" defer></script>
 
 <script>
                     </script>

@@ -673,6 +673,8 @@ a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:
 .pv-acoes-topo{display:none}
 .pv-mais-fundo{display:none}
 .pv-kpi-detalhe-btn{display:none}
+.pv-kpi-pagina{display:contents}
+.pv-kpi-pontos{display:none}
 @media(max-width:1023px){
   body.way-preview .pv-layout .erp-page{padding:16px 12px 104px}
   body.way-preview .pv-head{margin-bottom:12px;gap:10px;align-items:flex-start}
@@ -686,6 +688,15 @@ a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:
   .pv-acoes-topo{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0 0 12px}
   .pv-acoes-topo .erp-btn{min-height:48px;justify-content:center;text-align:center;padding:10px 8px;font-size:14px}
   body.way-preview .erp-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+  body.way-preview .erp-kpi-grid.pv-kpi-carrossel{display:flex;gap:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;margin-bottom:7px}
+  body.way-preview .erp-kpi-grid.pv-kpi-carrossel::-webkit-scrollbar{display:none}
+  body.way-preview .pv-kpi-pagina{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:9px;flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always}
+  body.way-preview .pv-kpi-pagina .erp-kpi-card{height:100%}
+  .pv-kpi-pontos{display:flex;justify-content:center;align-items:center;gap:4px;margin:0 0 12px}
+  .pv-kpi-ponto{width:26px;height:26px;padding:0;border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+  .pv-kpi-ponto::before{content:"";width:7px;height:7px;border-radius:999px;background:#55565f;transition:width .18s,background .18s}
+  .pv-kpi-ponto.ativo::before{width:20px;background:var(--y)}
+  .pv-kpi-ponto:focus-visible{outline:2px solid var(--y);outline-offset:-2px;border-radius:999px}
   body.way-preview .erp-kpi-card{padding:12px 13px;border-radius:16px;min-height:104px;min-width:0}
   body.way-preview .erp-kpi-card .rotulo{font-size:10.5px;line-height:1.3;letter-spacing:.07em}
   body.way-preview .erp-kpi-card .valor,body.way-preview .erp-kpi-card .erp-kpi{font-size:25px;margin:5px 0 3px;overflow-wrap:anywhere}

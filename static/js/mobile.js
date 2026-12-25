@@ -1,4 +1,4 @@
-/* Mobile admin/instrutor/aluno: folha Mais + detalhe do KPI. */
+/* Mobile admin/instrutor/aluno: folha Mais + KPI em grupos de 4. */
 (function () {
   "use strict";
   function fecharMais() {
@@ -37,6 +37,93 @@
     }
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") fecharMais();
+    });
+    document.querySelectorAll("[data-kpi-carrossel]").forEach(function (grade) {
+      var cards = Array.prototype.slice.call(
+        grade.querySelectorAll(":scope > .erp-kpi-card"));
+      if (!cards.length) return;
+      var paginas = [];
+      for (var i = 0; i < cards.length; i += 4) {
+        var pagina = document.createElement("div");
+        pagina.className = "pv-kpi-pagina";
+        pagina.setAttribute("role", "group");
+        pagina.setAttribute(
+          "aria-label",
+          "Indicadores " + (i + 1) + " a " +
+            Math.min(i + 4, cards.length) + " de " + cards.length);
+        cards.slice(i, i + 4).forEach(function (card) {
+          pagina.appendChild(card);
+        });
+        grade.appendChild(pagina);
+        paginas.push(pagina);
+      }
+      grade.classList.add("pv-kpi-carrossel");
+      if (paginas.length < 2) return;
+
+      var pontos = document.createElement("div");
+      pontos.className = "pv-kpi-pontos";
+      pontos.setAttribute("aria-label", "Grupos de indicadores");
+      var botoes = paginas.map(function (pagina, indice) {
+        var ponto = document.createElement("button");
+        ponto.type = "button";
+        ponto.className = "pv-kpi-ponto";
+        ponto.setAttribute(
+          "aria-label", "Ver grupo " + (indice + 1) +
+            " de " + paginas.length + " de indicadores");
+        ponto.addEventListener("click", function () {
+          grade.scrollTo({
+            left: pagina.offsetLeft - grade.offsetLeft,
+            behavior: "smooth"
+          });
+        });
+        pontos.appendChild(ponto);
+        return ponto;
+      });
+      grade.insertAdjacentElement("afterend", pontos);
+
+      function marcarAtual() {
+        var largura = grade.clientWidth || 1;
+        var atual = Math.max(0, Math.min(
+          paginas.length - 1, Math.round(grade.scrollLeft / largura)));
+        botoes.forEach(function (ponto, indice) {
+          ponto.classList.toggle("ativo", indice === atual);
+          if (indice === atual) {
+            ponto.setAttribute("aria-current", "true");
+          } else {
+            ponto.removeAttribute("aria-current");
+          }
+        });
+      }
+      var rolagemPendente = false;
+      grade.addEventListener("scroll", function () {
+        if (rolagemPendente) return;
+        rolagemPendente = true;
+        window.requestAnimationFrame(function () {
+          rolagemPendente = false;
+          marcarAtual();
+        });
+      }, { passive: true });
+      window.addEventListener("resize", marcarAtual);
+      marcarAtual();
+
+      /* Deslizar nao pode virar toque em Detalhes ou no card-link. */
+      var inicioX = null;
+      var deslizou = false;
+      grade.addEventListener("pointerdown", function (e) {
+        inicioX = e.clientX;
+        deslizou = false;
+      }, { passive: true });
+      grade.addEventListener("pointermove", function (e) {
+        if (inicioX !== null && Math.abs(e.clientX - inicioX) > 8) {
+          deslizou = true;
+        }
+      }, { passive: true });
+      grade.addEventListener("click", function (e) {
+        if (!deslizou) return;
+        e.preventDefault();
+        e.stopPropagation();
+        deslizou = false;
+      }, true);
     });
     document.querySelectorAll(".erp-kpi-card").forEach(function (card) {
       var texto = card.querySelector("p:not(.rotulo):not(.valor)");

@@ -21,7 +21,7 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224m">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224n">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
@@ -52,7 +52,7 @@
     </div>
 
     <!-- ===== KPIs ===== -->
-    <section class="erp-kpi-grid" aria-label="Resumo">
+    <section class="erp-kpi-grid" aria-label="Resumo" data-kpi-carrossel>
       <article class="erp-kpi-card"><p class="rotulo">Meus alunos ativos</p><p class="valor">{{ alunos_ativos|default:0 }}</p><p>{{ alunos|length }} aluno(s) vinculados a você</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treino_count }}</p><p>treinos criados por você · {{ pendencias_treino.pendentes|default:0 }} aluno(s) ativo(s) sem treino vigente: {{ pendencias_treino.sem_treino|default:0 }} sem treino · {{ pendencias_treino.vencido|default:0 }} vencido(s) · {{ pendencias_treino.sem_validade|default:0 }} sem validade · {{ pendencias_treino.vigente|default:0 }} vigente(s) e {{ pendencias_treino.vencendo|default:0 }} vencendo</p></article>
       <article class="erp-kpi-card"><p class="rotulo">Avaliações no mês</p><p class="valor">{{ avaliacoes_mes }}</p><p>{{ avaliacao_count }} avaliação(ões) no total</p></article>
@@ -219,7 +219,7 @@
       </div>
     </section>
   </div>
-  <script src="{% static 'js/mobile.js' %}?v=20261224m" defer></script>
+  <script src="{% static 'js/mobile.js' %}?v=20261224n" defer></script>
 </div><!-- /pv-wrap -->
 
 
