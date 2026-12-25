@@ -127,7 +127,8 @@ ErpWay-system/
 ├── static/       # CSS, JavaScript e imagens
 ├── docs/         # Documentos e SQLs do projeto
 ├── manage.py
-├── requirements.txt
+├── requirements.in   # dependências diretas
+├── requirements.txt  # lockfile (diretas + transitivas)
 └── Procfile      # Comando de execução (Gunicorn)
 ```
 

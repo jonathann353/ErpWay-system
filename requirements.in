@@ -1,0 +1,18 @@
+# Dependências diretas do ERP Way Systems.
+# Atualize este arquivo e regenere requirements.txt com:
+#   pip-compile --upgrade --strip-extras requirements.in
+Django==5.2.20
+gunicorn==23.0.0
+matplotlib==3.11.2
+mercadopago==2.4.0
+python-dateutil==2.9.0.post0
+psycopg[binary]==3.3.11
+python-dotenv==1.2.4
+reportlab==4.5.1
+requests==2.34.2
+supabase==2.34.3
+redis==5.3.1
+segno==1.6.6
+openpyxl==3.1.5
+Pillow==13.0.0
+whitenoise==6.12.0
