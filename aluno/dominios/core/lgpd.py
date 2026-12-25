@@ -39,7 +39,7 @@ from ...models_espelho import (
     PlanoEspelho,
     TreinoEspelho,
 )
-from . import imagens, leituras_orm
+from . import imagens, leituras_orm, schema
 from ...models_plataforma import (
     AuditoriaPlataforma,
     ConferenciaCadastro,
@@ -72,15 +72,8 @@ def alias():
 
 
 def tabelas_disponiveis():
-    """True somente com as tabelas da migration 0009 aplicadas."""
-    try:
-        conexao = connections[alias()]
-        with conexao.cursor() as cursor:
-            tabelas = set(
-                conexao.introspection.table_names(cursor))
-    except DatabaseError:
-        return False
-    return all(t in tabelas for t in TABELAS_LGPD)
+    """True somente com as tabelas da migration 0009 confirmadas."""
+    return schema.tabelas_disponiveis(alias(), TABELAS_LGPD)
 
 
 def versao_textos():

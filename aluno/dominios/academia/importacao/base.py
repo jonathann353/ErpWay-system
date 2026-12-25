@@ -24,6 +24,7 @@ from ....models_espelho import (
     PlanoEspelho,
     TreinoEspelho,
 )
+from ...core import schema
 from ....models_plataforma import (
     AuditoriaPlataforma,
     ConferenciaCadastro,
@@ -83,15 +84,8 @@ def alias():
     return "erp" if "erp" in settings.DATABASES else "default"
 
 def tabelas_disponiveis():
-    """True somente com as tabelas da migration 0008 aplicadas."""
-    try:
-        conexao = connections[alias()]
-        with conexao.cursor() as cursor:
-            tabelas = set(
-                conexao.introspection.table_names(cursor))
-    except DatabaseError:
-        return False
-    return all(t in tabelas for t in TABELAS_IMPORTACAO)
+    """True somente com as tabelas da migration 0008 confirmadas."""
+    return schema.tabelas_disponiveis(alias(), TABELAS_IMPORTACAO)
 
 def _sem_acento(texto):
     return "".join(

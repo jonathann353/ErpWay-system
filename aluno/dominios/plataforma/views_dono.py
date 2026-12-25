@@ -73,7 +73,9 @@ def dono_dashboard(request):
         request.session.get("dono_formulario_erro"))
     if consumir_erro:
         request.session.pop("dono_formulario_erro", None)
-    return render(request, "plataforma/dono.html", contexto)
+    return render(
+        request, "plataforma/dono.html", contexto,
+        status=503 if contexto.get("plataforma_transitoria") else 200)
 
 
 @never_cache

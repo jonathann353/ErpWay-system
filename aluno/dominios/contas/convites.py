@@ -19,7 +19,7 @@ from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.utils import timezone
 
-from ..core import tenant
+from ..core import schema, tenant
 from ...models_plataforma import ConviteAcademia, ConvitePrimeiroAcesso
 
 logger = logging.getLogger(__name__)
@@ -53,13 +53,7 @@ def alias():
 
 
 def _tabela_disponivel(nome):
-    try:
-        with connections[alias()].cursor() as cursor:
-            tabelas = set(connections[alias()].introspection
-                          .table_names(cursor))
-    except DatabaseError:
-        return False
-    return nome in tabelas
+    return schema.tabelas_disponiveis(alias(), (nome,))
 
 
 def vinculo_disponivel():

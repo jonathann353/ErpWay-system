@@ -9,9 +9,11 @@ import logging
 import math
 from datetime import timedelta
 
+from django.db import DatabaseError
 from django.utils import timezone
 
 from ..contas import autenticacao
+from ..core import schema
 from ..core.servicos import Resultado
 from ..plataforma import dois_fatores
 from ..plataforma.forms_plataforma import MODULOS_PAGAMENTO, PLANOS_SAAS
@@ -168,7 +170,8 @@ def autenticar_dono(dados_post, pendente, ip):
 
 def contexto_dashboard(usuario, parametros,
                        formulario_erro):
-    disponivel = base_dono._plataforma_disponivel()
+    estado_plataforma = base_dono._estado_plataforma()
+    disponivel = estado_plataforma == schema.DISPONIVEL
     registro_2fa, tabela_2fa = _dois_fatores_do_usuario(
         getattr(usuario, "pk", None))
     contexto = {
@@ -177,6 +180,9 @@ def contexto_dashboard(usuario, parametros,
             registro_2fa is not None and registro_2fa.ativo),
         "dois_fatores_disponivel": tabela_2fa,
         "disponivel": disponivel,
+        "estado_plataforma": estado_plataforma,
+        "plataforma_transitoria": (
+            estado_plataforma == schema.TRANSITORIO),
         "planos": PLANOS_SAAS,
         "modulos_opcoes": MODULOS_PAGAMENTO,
         "status_opcoes": Academia.Status.choices,
@@ -201,7 +207,26 @@ def contexto_dashboard(usuario, parametros,
         return contexto, False
 
     agora = timezone.now()
-    resumos, filtrados, filtros = _academias_filtradas(None, parametros)
+    try:
+        resumos, filtrados, filtros = _academias_filtradas(
+            None, parametros)
+    except DatabaseError:
+        # Tabelas confirmadas, leitura falhou: transitório (503),
+        # nunca "migration não aplicada" nem zero inventado.
+        contexto.update({
+            "disponivel": False,
+            "estado_plataforma": schema.TRANSITORIO,
+            "plataforma_transitoria": True,
+            "kpis": {"trial": 0, "trial_vencido": 0, "ativas": 0,
+                     "suspensas": 0, "canceladas": 0, "convites": 0},
+            "alertas": [], "resumos": [], "filtrados": [],
+            "visiveis": [], "convites_pendentes": [], "auditoria": [],
+            "filtros": {"q": "", "status": "", "plano": "",
+                        "modulo": ""},
+            "aud_filtros": {"academia": "", "categoria": ""},
+            "categorias_auditoria": CATEGORIAS_AUDITORIA,
+        })
+        return contexto, False
     formulario_erro = formulario_erro or {}
     consumir_erro = False
     academia_erro = formulario_erro.get("academia_id")

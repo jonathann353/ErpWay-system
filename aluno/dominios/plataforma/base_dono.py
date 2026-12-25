@@ -22,6 +22,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from ..contas import autenticacao
+from ..core import schema
 
 from ..contas import convites
 
@@ -99,15 +100,14 @@ def _alias():
     return "erp" if "erp" in settings.DATABASES else "default"
 
 
+def _estado_plataforma():
+    """disponivel/ausente/transitorio das tabelas da plataforma."""
+    return schema.estado_tabelas(_alias(), TABELAS_PLATAFORMA)
+
+
 def _plataforma_disponivel():
-    """True somente com as 5 tabelas da plataforma no alias certo."""
-    try:
-        with connections[_alias()].cursor() as cursor:
-            tabelas = set(connections[_alias()].introspection
-                          .table_names(cursor))
-    except DatabaseError:
-        return False
-    return TABELAS_PLATAFORMA.issubset(tabelas)
+    """True somente com as 5 tabelas confirmadas no alias certo."""
+    return _estado_plataforma() == schema.DISPONIVEL
 
 
 def _usuario_dono(request):
@@ -188,11 +188,17 @@ def _gate(request):
     return usuario, None
 
 
-def _indisponivel(request):
-    messages.error(
-        request,
-        "As tabelas da plataforma ainda não foram aplicadas no banco. "
-        "Nada foi gravado.")
+def _indisponivel(request, estado=None):
+    if estado == schema.TRANSITORIO:
+        messages.error(
+            request,
+            "Não foi possível confirmar o banco da plataforma agora. "
+            "Nada foi gravado; tente de novo em alguns instantes.")
+    else:
+        messages.error(
+            request,
+            "As tabelas da plataforma ainda não foram aplicadas no banco. "
+            "Nada foi gravado.")
     return redirect("dono_dashboard")
 
 
@@ -378,12 +384,20 @@ def _academias_filtradas(request, fonte):
 
 
 def _dois_fatores_do_usuario(usuario_id):
-    """(registro_ou_None, tabela_existe)."""
+    """(registro_ou_None, tabela_existe).
+
+    Tabela ausente e falha transitória são estados diferentes:
+    na falha, a tela não afirma que a migration falta.
+    """
+    estado = schema.estado_tabelas(
+        _alias(), ("plataforma_dois_fatores_dono",))
+    if estado == schema.AUSENTE:
+        return None, False
     try:
         return DoisFatoresDono.do_usuario(
-            usuario_id, using=_alias()), True
+            usuario_id, using=_alias()), estado == schema.DISPONIVEL
     except DatabaseError:
-        return None, False
+        return None, estado == schema.DISPONIVEL
 
 
 def _dois_fatores_ativo(usuario_id):

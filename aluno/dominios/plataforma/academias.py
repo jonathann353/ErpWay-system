@@ -45,8 +45,9 @@ def _gate_disponivel(request):
     usuario, recusa = _gate(request)
     if recusa is not None:
         return None, recusa
-    if not base_dono._plataforma_disponivel():
-        return None, _indisponivel(request)
+    estado = base_dono._estado_plataforma()
+    if estado != base_dono.schema.DISPONIVEL:
+        return None, _indisponivel(request, estado)
     return usuario, None
 
 

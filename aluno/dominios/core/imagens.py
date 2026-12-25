@@ -20,6 +20,7 @@ import hashlib
 import html
 import io
 import logging
+import time
 from email.mime.image import MIMEImage
 
 from django.conf import settings
@@ -28,6 +29,7 @@ from django.db import DatabaseError, connections
 from django.urls import reverse
 
 from ...models_plataforma import ImagemArmazenada
+from . import schema
 
 logger = logging.getLogger(__name__)
 
@@ -62,25 +64,28 @@ def alias():
 
 
 def disponivel():
-    """True somente com a tabela da migration 0013 aplicada.
+    """True somente com a tabela da migration 0013 confirmada.
 
-    Cache por processo, como as colunas pos-migration das
-    leituras ORM: reiniciar o servidor apos aplicar a 0013.
-    Erro de leitura (inclusive banco proibido em teste unitario)
-    conta como indisponivel, nunca como disponivel.
+    Presença confirmada fica em cache por processo. Ausência e
+    falha transitória valem só por poucos segundos: aplicar a
+    0013 com o servidor no ar libera foto/logo sem reiniciar, e
+    uma falha de conexão nunca vira "migration ausente" definitiva.
     """
     chave = alias()
-    if chave not in _disponivel_cache:
-        try:
-            with connections[chave].cursor() as cursor:
-                tabelas = set(connections[chave].introspection
-                              .table_names(cursor))
-            _disponivel_cache[chave] = TABELA in tabelas
-        except Exception:
-            # Sem cache no erro: banco proibido num teste unitario
-            # nao pode envenenar o processo para os demais.
-            return False
-    return _disponivel_cache[chave]
+    guardado = _disponivel_cache.get(chave)
+    if guardado is not None:
+        valor, expira_em = guardado
+        if valor or time.monotonic() < expira_em:
+            return valor
+    try:
+        estado = schema.estado_tabelas(chave, (TABELA,))
+    except Exception:
+        # Banco proibido num teste unitario nao envenena o processo.
+        return False
+    valor = estado == schema.DISPONIVEL
+    _disponivel_cache[chave] = (
+        valor, time.monotonic() + (0 if valor else 5))
+    return valor
 
 
 def _exigir_disponivel():

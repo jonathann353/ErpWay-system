@@ -56,7 +56,14 @@
     </div>
     {% endif %}
 
-    {% if not disponivel %}
+    {% if plataforma_transitoria %}
+    <div class="aviso" role="alert">
+      <b>Não foi possível confirmar o banco da plataforma agora.</b>
+      Isso é uma falha temporária de leitura, não falta de migration:
+      nenhuma academia foi apagada e nada foi gravado.
+      <a href="{% url 'dono_dashboard' %}">Tentar de novo</a>
+    </div>
+    {% elif not disponivel %}
     <div class="aviso" role="alert">
       <b>As tabelas da plataforma ainda não foram aplicadas no banco.</b>
       A área do dono já está pronta no código, mas cadastro, edição, módulos,
@@ -191,7 +198,7 @@
         </span>
       </div>
       {% else %}
-      <p class="vazio">{% if disponivel %}Nenhuma academia encontrada para essa busca e esses filtros.{% else %}As academias aparecem aqui depois que as tabelas da plataforma forem aplicadas.{% endif %}</p>
+      <p class="vazio">{% if disponivel %}Nenhuma academia encontrada para essa busca e esses filtros.{% elif plataforma_transitoria %}Não foi possível carregar as academias agora. Tente de novo em alguns instantes.{% else %}As academias aparecem aqui depois que as tabelas da plataforma forem aplicadas.{% endif %}</p>
       {% endif %}
     </section>
 
