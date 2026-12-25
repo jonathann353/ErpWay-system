@@ -108,7 +108,12 @@ def resumo_validade(treinos, avaliacoes, hoje=None):
         'treinos': contar(treinos_atuais, 'data_final'),
         'avaliacoes': contar(avaliacoes_atuais, 'validade_ate'),
         'evolucao': {
+            # Historico = 2+ avaliacoes do mesmo aluno; uma so
+            # avaliacao e o ponto de partida, ainda sem evolucao.
             'alunos_com_historico': com_historico,
+            'alunos_com_avaliacao': len(por_aluno),
+            'total_avaliacoes': sum(
+                len(lista) for lista in por_aluno.values()),
             'variacao_peso_media': (
                 round(sum(variacoes) / len(variacoes), 2)
                 if variacoes else None),

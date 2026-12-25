@@ -14,7 +14,8 @@ só o admin, nunca o instrutor.
 | Admin validou cadastro | Titular e, se aluno, instrutor | — |
 | Instrutor completou cadastro | Admin | — |
 | Instrutor/admin avisou pendência | Aluno/instrutor pendente | Admin/instrutor |
-| Treino, exercício, avaliação | Aluno | Admin |
+| Treino, exercício | Aluno | Admin |
+| Avaliação física registrada | Aluno e admin | Instrutor (ator) |
 | Exercício/treino concluído | Instrutor | Admin |
 | Aluno novo vinculado | Instrutor | — |
 | Admin editou aluno | Aluno e instrutor(es) | — |

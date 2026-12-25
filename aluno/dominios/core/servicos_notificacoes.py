@@ -139,6 +139,8 @@ ACOES_POR_PAPEL = {
         'Agende a próxima avaliação do seu aluno.',
     ('avaliacao_vencida', 'instrutor'):
         'Agende uma nova avaliação para o seu aluno.',
+    ('avaliacao_nova', 'admin'):
+        'Acompanhe pelo KPI de avaliações da academia.',
 }
 
 
@@ -179,7 +181,8 @@ def _destino(tipo, entidade, entidade_codigo, papel, codigo):
             and papel == 'instrutor' and codigo:
         return f'/dashboard_instrutor/{codigo}/'
     if tipo in ('aula_presenca', 'aula_falta',
-                'aula_cancelada', 'aula_convertida') \
+                'aula_cancelada', 'aula_convertida',
+                'avaliacao_nova') \
             and papel == 'admin':
         return '/dashboard/'
     if tipo in ('instrutor_novo', 'instrutor_editado') \

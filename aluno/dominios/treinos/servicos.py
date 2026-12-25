@@ -381,10 +381,27 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                 return linhas[0].get('id') if linhas else None
 
             escritas_orm.salvar_avaliacao(avaliacao, fallback_supabase)
-            _notificar(contexto, [('aluno', int(cod_aluno))],
-                       'avaliacao_nova', 'Nova avaliação física registrada',
-                       f"Você recebeu uma nova avaliação física do seu instrutor, válida até {validade.strftime('%d/%m/%Y')}. Confira sua evolução no seu perfil.",
-                       'aluno', int(cod_aluno))
+            # Aluno e administracao sao avisados; o instrutor ator
+            # nao recebe a propria notificacao (gravar() exclui o
+            # ator) e ninguem recebe duplicado.
+            linha_aluno = base._linha('aluno', 'cod_aluno', int(cod_aluno))
+            nome_aluno = nome_completo(
+                linha_aluno.get('nome'),
+                linha_aluno.get('sobrenome')) or 'um aluno'
+            _notificar(
+                contexto,
+                [('aluno', int(cod_aluno)), ('admin', None)],
+                'avaliacao_nova',
+                {'aluno': 'Nova avaliação física registrada',
+                 'admin': 'Avaliação física registrada'},
+                {'aluno': f"Você recebeu uma nova avaliação física "
+                          f"do seu instrutor, válida até "
+                          f"{validade.strftime('%d/%m/%Y')}. Confira "
+                          f"sua evolução no seu perfil.",
+                 'admin': f"O instrutor registrou uma nova "
+                          f"avaliação física de {nome_aluno}, válida "
+                          f"até {validade.strftime('%d/%m/%Y')}."},
+                'aluno', int(cod_aluno))
         except ErroDominio:
             raise
         except Exception:

@@ -459,6 +459,7 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
             'agenda_disponivel': False,
             'kpi_validade': resumo_validade([], []),
             'kpi_aulas': resumo_aulas_experimentais([]),
+            'alunos_sem_treino_vigente': 0,
             'error': 'Erro ao carregar seus alunos agora.',
         }
 
@@ -557,6 +558,28 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         aulas_experimentais = []
     planos_agenda = _buscas['planos'] if not isinstance(_buscas.get('planos'), Exception) else []
     kpi_aulas = resumo_aulas_experimentais(aulas_experimentais)
+    # Pendencia do instrutor (sem financeiro): aluno ativo cujo
+    # treino atual nao esta vigente/vencendo - sem treino, vencido
+    # ou sem validade. Mensalidade/pagamento nao entra na tela
+    # nem nos dados do instrutor; inativos ficam so no grafico.
+    _ultimo_treino = {}
+    for _treino in treinos_todos or []:
+        _cod = str(_treino.get('cod_aluno'))
+        if _treino.get('cod_aluno') is None:
+            continue
+        _chave = (_parse_data(_treino.get('data_inicio')) or date.min,
+                  _treino.get('cod_treino') or 0)
+        if _cod not in _ultimo_treino or _chave > _ultimo_treino[_cod][0]:
+            _ultimo_treino[_cod] = (_chave, _treino)
+    alunos_sem_treino_vigente = 0
+    for _aluno in alunos:
+        if _aluno.get('status') != 'Ativo':
+            continue
+        _atual = _ultimo_treino.get(str(_aluno.get('cod_aluno')))
+        if _atual is None or status_validade(
+                _atual[1].get('data_final'), hoje)['estado'] in (
+                'vencido', 'sem_validade'):
+            alunos_sem_treino_vigente += 1
     aulas_experimentais, aulas_detalhes = _preparar_aulas_experimentais(
         aulas_experimentais, {cod_instrutor: instrutor_nome},
         planos_agenda, papel='instrutor')
@@ -585,5 +608,6 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva=""):
         'agenda_disponivel': agenda_disponivel,
         'kpi_validade': resumo_validade(treinos_todos, avaliacoes_todas),
         'kpi_aulas': kpi_aulas,
+        'alunos_sem_treino_vigente': alunos_sem_treino_vigente,
     }
     return context
