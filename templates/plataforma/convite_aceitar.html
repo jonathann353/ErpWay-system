@@ -5,12 +5,12 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Primeiro acesso | ERP Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
 </head>
 <body>
 <main class="erp-auth-split">
   <section class="erp-auth-hero">
-    <a class="erp-logo" href="{% url 'login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Primeiro acesso</small></span></a>
+    <a class="erp-logo" href="{% url 'login' %}">{% if academia_logo_presente %}<span class="erp-logo-mark erp-logo-mark-img"><img src="{{ request.path }}logo/" alt="Logo da academia"></span>{% else %}<span class="erp-logo-mark">W</span>{% endif %}<span><strong>Way <em>Systems</em></strong><small>Primeiro acesso</small></span></a>
     {% if academia %}
     <h1>{{ academia.nome }}<br>já está <em>pronta.</em></h1>
     <p>Você foi convidado(a) para assumir a administração desta academia como {{ papel_rotulo }}. Crie seu usuário e sua senha para entrar.</p>

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -17,9 +17,9 @@
 <div x-data="{ sidebarOpen: false }" class="pv-wrap pv-layout">
 
     <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+      <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i>Início</a><button type="button" class="pv-side-item" onclick="document.getElementById('tabAlunos').click();document.getElementById('tabAlunos').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-users" aria-hidden="true"></i>Alunos</button><button type="button" class="pv-side-item" onclick="document.getElementById('tabInstrutores').click();document.getElementById('tabInstrutores').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>Instrutores</button><button type="button" class="pv-side-item" onclick="openModal('modalPlanos')"><i class="fas fa-layer-group" aria-hidden="true"></i>Planos</button><button type="button" class="pv-side-item" onclick="openModal('modalFaturamento')"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento</button><button type="button" class="pv-side-item" onclick="openModal('modalAgendarAula')"><i class="fas fa-calendar-alt" aria-hidden="true"></i>Agenda</button><button type="button" class="pv-side-item" onclick="openModal('modalRelatorio')"><i class="fas fa-file-alt" aria-hidden="true"></i>Relatório</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Privacidade</a><a class="pv-side-item" href="{% url 'importacao' %}"><i class="fas fa-file-import" aria-hidden="true"></i>Importação</a></nav>
-      <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>Administrador</span></div>
+      <div class="pv-side-user"><div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</div><div class="grow"><b>{{ user.username }}</b><span>Administrador</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
     <main class="erp-page">
@@ -29,7 +29,7 @@
                 <h1>Gestão da academia</h1>
                 <p>Tudo se resolve aqui, em modal, sem entrar no perfil de aluno ou instrutor como se fosse a pessoa.</p>
             </div>
-            <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{{ user.username|first|upper }}</div><div><b>{{ user.username }}</b><span>Administrador</span></div>
+            <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</div><div><b>{{ user.username }}</b><span>Administrador</span></div>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
         {% include "trial_somente_leitura.html" %}
@@ -434,7 +434,7 @@ window.abrirConversaoAula=function(aula){
     <div class="erp-modal-card pv-wide">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalRelatorio')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Gestão</p>
-        <h2 class="erp-title">Emitir Relatório</h2>
+        {% if academia_logo_url %}<p class="pv-relatorio-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></p>{% endif %}<h2 class="erp-title">Emitir Relatório{% if academia_nome_sessao %} · {{ academia_nome_sessao }}{% endif %}</h2>
         <p class="erp-muted">Métricas reais da academia para acompanhar instrutores, mensalidades e avaliações.</p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 my-4">
             <article class="erp-kpi-card"><p class="valor">{{ total_alunos }}</p><p class="rotulo">Alunos ({{ total_ativos }} ativos)</p></article>
@@ -536,7 +536,7 @@ window.abrirConversaoAula=function(aula){
     <div class="erp-modal-card">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalVerAluno')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Aluno</p>
-        <h2 class="erp-title" id="verAlunoNome"></h2>
+        <div class="pv-ver-pessoa"><img id="verAlunoFoto" class="erp-avatar pv-ver-foto" src="" alt="" hidden><h2 class="erp-title" id="verAlunoNome"></h2></div>
         <dl class="grid grid-cols-2 gap-4 text-sm" style="margin-top:16px">
             <div><dt class="erp-muted">Email</dt><dd class="font-bold" id="verAlunoEmail"></dd></div>
             <div><dt class="erp-muted">Telefone</dt><dd class="font-bold" id="verAlunoTelefone"></dd></div>
@@ -610,7 +610,7 @@ window.abrirConversaoAula=function(aula){
     <div class="erp-modal-card">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalVerInstrutor')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Instrutor</p>
-        <h2 class="erp-title" id="verInstrutorNome"></h2>
+        <div class="pv-ver-pessoa"><img id="verInstrutorFoto" class="erp-avatar pv-ver-foto" src="" alt="" hidden><h2 class="erp-title" id="verInstrutorNome"></h2></div>
         <dl class="grid grid-cols-2 gap-4 text-sm" style="margin-top:16px">
             <div><dt class="erp-muted">Email</dt><dd class="font-bold" id="verInstrutorEmail"></dd></div>
             <div><dt class="erp-muted">Telefone</dt><dd class="font-bold" id="verInstrutorTelefone"></dd></div>
@@ -748,6 +748,7 @@ window.abrirConversaoAula=function(aula){
             nome_instrutor: "{{ aluno.nome_instrutor|default:''|escapejs }}",
             cod_instrutor: "{{ aluno.Cod_instrutor|default:''|escapejs }}",
             cod_plano: "{{ aluno.Cod_plano|default:''|escapejs }}",
+            foto_url: "{{ aluno.foto_url|default:''|escapejs }}",
             convite_status: "{{ aluno.convite_status|default:''|escapejs }}",
             convite_classe: "{{ aluno.convite_classe|default:''|escapejs }}"
         } {% if not forloop.last %}, {% endif %}
@@ -767,6 +768,7 @@ window.abrirConversaoAula=function(aula){
             status: "{% if instrutor.status is True %}Ativo{% elif instrutor.status is False %}Inativo{% else %}Sem status{% endif %}",
             total_alunos: "{{ instrutor.total_alunos|default:0 }}",
             total_avaliacoes: "{{ instrutor.total_avaliacoes|default:0 }}",
+            foto_url: "{{ instrutor.foto_url|default:''|escapejs }}",
             convite_status: "{{ instrutor.convite_status|default:''|escapejs }}",
             convite_classe: "{{ instrutor.convite_classe|default:''|escapejs }}"
         } {% if not forloop.last %}, {% endif %}
@@ -810,7 +812,7 @@ window.abrirConversaoAula=function(aula){
         const inicial = (aluno.nome || '').trim().charAt(0).toUpperCase();
         const detalhe = [aluno.email, aluno.nome_instrutor ? 'instrutor ' + aluno.nome_instrutor : ''].filter(Boolean).join(' · ');
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
-            + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
+            + (aluno.foto_url ? `<img class="erp-avatar" src="${esc(aluno.foto_url)}" alt="">` : `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`)
             + `<div class="grow"><b>${esc(nome)}</b><small>${esc(detalhe)}</small></div>`
             + `<span class="erp-chip ${aluno.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(aluno.status)}</span>${aluno.convite_status ? `<span class="erp-chip ${esc(aluno.convite_classe)}">${esc(aluno.convite_status)}</span>` : ''}</div>`
             + `<div class="pv-actions">${acoesAluno(aluno)}</div></div>`;
@@ -819,7 +821,7 @@ window.abrirConversaoAula=function(aula){
         const inicial = (instrutor.nome || '').trim().charAt(0).toUpperCase();
         const detalhe = [instrutor.email, instrutor.funcao, instrutor.total_alunos + ' aluno(s)'].filter(Boolean).join(' · ');
         return `<div class="pv-aluno"><div class="pv-aluno-top">`
-            + `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`
+            + (instrutor.foto_url ? `<img class="erp-avatar" src="${esc(instrutor.foto_url)}" alt="">` : `<span class="erp-avatar" aria-hidden="true">${esc(inicial)}</span>`)
             + `<div class="grow"><b>${esc(nomeCompletoDe(instrutor.nome, instrutor.sobrenome))}</b><small>${esc(detalhe)}</small></div>`
             + `<span class="erp-chip ${instrutor.status === 'Ativo' ? 'ativo' : 'inativo'}">${esc(instrutor.status)}</span>${instrutor.convite_status ? `<span class="erp-chip ${esc(instrutor.convite_classe)}">${esc(instrutor.convite_status)}</span>` : ''}</div>`
             + `<div class="pv-actions">${acoesInstrutor(instrutor)}</div></div>`;
@@ -851,6 +853,8 @@ window.abrirConversaoAula=function(aula){
             const nomeCompleto = nomeCompletoDe(aluno.nome, aluno.sobrenome);
             if (btnAluno.dataset.acaoAluno === 'ver') {
                 preencher('verAlunoNome', nomeCompleto);
+                const fotoAluno = document.getElementById('verAlunoFoto');
+                if (aluno.foto_url) { fotoAluno.src = aluno.foto_url; fotoAluno.hidden = false; } else { fotoAluno.removeAttribute('src'); fotoAluno.hidden = true; }
                 preencher('verAlunoEmail', aluno.email);
                 preencher('verAlunoTelefone', aluno.telefone);
                 preencher('verAlunoCpf', aluno.cpf);
@@ -883,6 +887,8 @@ window.abrirConversaoAula=function(aula){
             if (!instrutor) return;
             if (btnInst.dataset.acaoInstrutor === 'ver') {
                 preencher('verInstrutorNome', nomeCompletoDe(instrutor.nome, instrutor.sobrenome));
+                const fotoInstrutor = document.getElementById('verInstrutorFoto');
+                if (instrutor.foto_url) { fotoInstrutor.src = instrutor.foto_url; fotoInstrutor.hidden = false; } else { fotoInstrutor.removeAttribute('src'); fotoInstrutor.hidden = true; }
                 preencher('verInstrutorEmail', instrutor.email);
                 preencher('verInstrutorTelefone', instrutor.telefone);
                 preencher('verInstrutorConfef', instrutor.num_confef);

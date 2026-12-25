@@ -176,3 +176,71 @@ def academias_csv(request):
     for linha in linhas:
         escritor.writerow(linha)
     return resposta
+
+
+def academia_logo(request, academia_id):
+    """Logo da academia no modal do dono: ver, enviar, remover.
+
+    GET serve os bytes so para o dono autenticado (a sessao do
+    dono nao abre rota da academia); POST grava/remove com
+    auditoria. Antes da migration 0013, recusa honesta e nada
+    e gravado. O dono nao ve foto de aluno/instrutor/admin.
+    """
+    from django.http import HttpResponse, HttpResponseNotFound
+    from django.shortcuts import redirect
+    from django.urls import reverse
+
+    from ...models_plataforma import ImagemArmazenada
+    from ..core import imagens
+    from .base_dono import _auditar
+
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    academia = get_object_or_404(Academia, pk=academia_id)
+    if request.method == "GET":
+        achado = imagens.logo_bytes(academia.pk)
+        if not achado:
+            return HttpResponseNotFound("Imagem nao encontrada.")
+        dados, mime, hash_sha256 = achado
+        resposta = HttpResponse(dados, content_type=mime)
+        resposta["ETag"] = f'"{hash_sha256}"'
+        resposta["Cache-Control"] = "private, max-age=3600"
+        resposta["X-Content-Type-Options"] = "nosniff"
+        return resposta
+    if request.method != "POST":
+        return HttpResponseNotFound("Imagem nao encontrada.")
+    destino = (
+        f"{reverse('dono_dashboard')}?abrir={academia.pk}&aba=dados")
+    acao = request.POST.get("acao")
+    try:
+        if acao == "remover":
+            if imagens.remover(
+                    academia.pk, ImagemArmazenada.Tipo.LOGO, None):
+                _auditar(_ip(request), usuario, "logo_removido",
+                         academia, {})
+                messages.success(
+                    request,
+                    f"Logo da academia {academia.nome} removido.")
+            else:
+                messages.info(
+                    request, "Esta academia nao tinha logo.")
+        elif acao == "enviar":
+            processada = imagens.processar_logo(
+                request.FILES.get("logo"))
+            imagens.salvar(
+                academia.pk, ImagemArmazenada.Tipo.LOGO, None,
+                processada)
+            _auditar(_ip(request), usuario, "logo_atualizado",
+                     academia,
+                     {"tamanho_bytes": processada["tamanho_bytes"],
+                      "largura": processada["largura"],
+                      "altura": processada["altura"]})
+            messages.success(
+                request,
+                f"Logo da academia {academia.nome} atualizado.")
+        else:
+            messages.error(request, "Acao de logo nao reconhecida.")
+    except imagens.ErroImagem as erro:
+        messages.error(request, str(erro))
+    return redirect(destino)

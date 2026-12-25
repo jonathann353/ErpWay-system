@@ -964,3 +964,59 @@ class SolicitacaoTitular(models.Model):
     def __str__(self):
         return (f"Solicitacao {self.tipo} {self.papel} "
                 f"{self.cod_registro} ({self.status})")
+
+
+class ImagemArmazenada(models.Model):
+    """Foto de perfil e logo da academia (migration 0013).
+
+    Tabela separada de proposito: os bytes otimizados (foto
+    quadrada JPEG, logo PNG com transparencia) ficam fora das
+    tabelas de dominio, entao nenhuma leitura de lista carrega
+    bytea e nenhuma consulta existente quebra antes da 0013 --
+    sem a tabela, foto/logo apenas nao aparecem e o upload e
+    recusado com aviso honesto. Uma imagem por dono: logo da
+    academia, foto do aluno/instrutor (``cod_registro``) ou foto
+    do admin/responsavel (``cod_registro`` = id da conta, sempre
+    dentro da academia do vinculo). Servir e sempre por rota
+    autenticada com isolamento de tenant; exportacao LGPD leva
+    so metadados, nunca os bytes.
+    """
+
+    class Tipo(models.TextChoices):
+        LOGO = "logo_academia", "Logo da academia"
+        FOTO_ALUNO = "foto_aluno", "Foto do aluno"
+        FOTO_INSTRUTOR = "foto_instrutor", "Foto do instrutor"
+        FOTO_ADMIN = "foto_admin", "Foto do admin/responsavel"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE, related_name="imagens")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    cod_registro = models.PositiveIntegerField(null=True, blank=True)
+    dados = models.BinaryField()
+    mime = models.CharField(max_length=40)
+    largura = models.PositiveIntegerField()
+    altura = models.PositiveIntegerField()
+    tamanho_bytes = models.PositiveIntegerField()
+    hash_sha256 = models.CharField(max_length=64)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_imagem"
+        ordering = ["academia_id", "tipo", "cod_registro"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["academia", "tipo"],
+                condition=models.Q(tipo="logo_academia"),
+                name="imagem_logo_unica_por_academia"),
+            models.UniqueConstraint(
+                fields=["academia", "tipo", "cod_registro"],
+                condition=models.Q(cod_registro__isnull=False),
+                name="imagem_foto_unica_por_registro"),
+        ]
+
+    def __str__(self):
+        return (f"{self.tipo} da academia {self.academia_id} "
+                f"({self.tamanho_bytes} bytes)")

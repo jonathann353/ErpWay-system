@@ -21,16 +21,16 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
 
 <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+      <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#inicio"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#alunos"><i class="fas fa-users" aria-hidden="true"></i>Meus alunos</a><button type="button" class="pv-side-item" onclick="openModal('treinoModal')"><i class="fas fa-dumbbell" aria-hidden="true"></i>Montar treino</button><a class="pv-side-item" href="#agenda"><i class="fas fa-calendar-check" aria-hidden="true"></i>Aulas experimentais</a><a class="pv-side-item" href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</a><button type="button" class="pv-side-item" onclick="abrirCatalogoExercicio()"><i class="fas fa-book-open" aria-hidden="true"></i>Catálogo</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}"><i class="fas fa-clipboard-check" aria-hidden="true"></i>Conferência</a><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button></nav>
-      <div class="pv-side-user"><div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
+      <div class="pv-side-user"><div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ instrutor_nome|first|upper }}{% endif %}</div><div class="grow"><b>{{ instrutor_nome }}</b><span>Instrutor</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
   <!-- ===== Página ===== -->
@@ -42,7 +42,7 @@
         <h1>Dashboard do instrutor</h1>
         <p>Gráficos com os dados dele e modais de treino, exercício e avaliação, sem entrar no perfil do aluno.</p>
       </div>
-      <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{{ instrutor_nome|first|upper }}</div><div><b>{{ instrutor_nome }}</b><span>Instrutor{% if dia %} · {{ dia }}{% endif %}</span></div>
+      <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ instrutor_nome|first|upper }}{% endif %}</div><div><b>{{ instrutor_nome }}</b><span>Instrutor{% if dia %} · {{ dia }}{% endif %}</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </header>
         {% include "trial_somente_leitura.html" %}
@@ -878,6 +878,8 @@
                   const carga = ex.carga === null || ex.carga === undefined || ex.carga === '' ? '—' : esc(ex.carga) + ' kg';
                   li.innerHTML = `
           <div class="pv-card-topo"><h3>${esc(ex.exercicio || 'Exercício')}</h3><span class="pv-pill ${ex.concluido ? 'ok' : 'grey'}">${ex.concluido ? 'Concluído' : 'Pendente'}</span></div>
+          ${ex.gif_url ? `<img class="pv-exercicio-gif" src="${esc(ex.gif_url)}" alt="GIF do movimento: ${esc(ex.exercicio || 'Exercício')}" loading="lazy">` : `<span class="pv-gif-placeholder" aria-hidden="true"><i class="fas fa-dumbbell"></i><small>GIF em breve</small></span>`}
+          ${ex.gif_instrucao ? `<p class="pv-card-linha"><span>Como executar</span>${esc(ex.gif_instrucao)}</p>` : ''}
           <div class="pv-chips">
             <span class="pv-chip-info">Séries <b>${esc(ex.serie ?? '—')}</b></span>
             <span class="pv-chip-info">Repetições <b>${esc(ex.repeticao ?? '—')}</b></span>

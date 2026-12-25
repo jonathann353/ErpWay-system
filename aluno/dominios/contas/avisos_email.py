@@ -13,7 +13,7 @@ import logging
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
+from ..core.imagens import enviar_email as send_mail
 from django.core.validators import validate_email
 
 from ..core.base import limpar_none
@@ -102,10 +102,13 @@ def enviar_aviso_status(contexto, papel, nome, email, ativo,
             'entrar com o mesmo usuário e senha.\n\n'
             'ERP Way Systems\n')
     try:
+        academia_obj = getattr(contexto, 'academia', None)
         enviados = send_mail(
             subject=assunto, message=corpo,
             from_email=settings.DEFAULT_FROM_EMAIL or None,
-            recipient_list=[email], fail_silently=False)
+            recipient_list=[email], fail_silently=False,
+            academia_id=getattr(academia_obj, 'pk', None),
+            academia_nome=academia)
     except Exception as erro:
         logger.warning(
             'Aviso de status %s %s falhou (%s)',

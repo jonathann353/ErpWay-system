@@ -20,7 +20,7 @@ from ...models_plataforma import (
     SolicitacaoTitular,
     VinculoAcademia,
 )
-from . import base, lgpd
+from . import base, imagens, lgpd
 
 
 def _contexto_legal():
@@ -170,7 +170,31 @@ def meus_dados(request):
                 raise lgpd.ErroLgpd(
                     "Meus dados e da academia vinculada; sua "
                     "sessao atual nao tem academia.")
-            if acao == "solicitar_exclusao" and \
+            if acao in ("foto_enviar", "foto_remover"):
+                codigo_foto = (
+                    codigo if papel in ("aluno", "instrutor")
+                    else request.session.get("user_id"))
+                tipo_foto = imagens.TIPO_POR_PAPEL[papel]
+                try:
+                    if acao == "foto_enviar":
+                        processada = imagens.processar_foto(
+                            request.FILES.get("foto"))
+                        imagens.salvar(
+                            academia.pk, tipo_foto, codigo_foto,
+                            processada)
+                        messages.success(
+                            request, "Foto de perfil atualizada.")
+                    elif imagens.remover(
+                            academia.pk, tipo_foto, codigo_foto):
+                        messages.success(
+                            request, "Foto de perfil removida.")
+                    else:
+                        messages.info(
+                            request,
+                            "Voce nao tinha foto de perfil.")
+                except imagens.ErroImagem as erro:
+                    messages.error(request, str(erro))
+            elif acao == "solicitar_exclusao" and \
                     papel in ("aluno", "instrutor"):
                 solicitacao, criada = lgpd.solicitar_exclusao(
                     academia, titular_papel, codigo,

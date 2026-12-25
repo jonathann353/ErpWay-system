@@ -29,7 +29,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
-from ..core import lgpd
+from ..core import imagens, lgpd
 from ..core.leituras_orm import (
     coluna_sobrenome_instrutor_existe, coluna_tenant_existe,
     marcar_sobrenome_instrutor_ausente)
@@ -116,9 +116,22 @@ def _sugestao_username(email):
     return base[:30]
 
 
+def _logo_do_convite(convite, codigo):
+    """Logo so com convite valido: token invalido nao revela."""
+    if convite is None or codigo:
+        return False
+    academia_id = getattr(convite, "academia_id", None)
+    if not academia_id:
+        return False
+    return imagens.metadado(
+        academia_id, imagens.ImagemArmazenada.Tipo.LOGO,
+        None) is not None
+
+
 def _contexto(convite, codigo, mensagem, valores=None):
     academia = convite.academia if convite else None
     return {
+        "academia_logo_presente": _logo_do_convite(convite, codigo),
         "convite": convite,
         "academia": academia,
         "papel_rotulo": PAPEIS_ROTULOS.get(
@@ -407,6 +420,7 @@ def _estado_primeiro_acesso(convite, alias=None):
 def _contexto_primeiro_acesso(convite, codigo, mensagem,
                               valores=None):
     return {
+        "academia_logo_presente": _logo_do_convite(convite, codigo),
         "convite": convite,
         "academia": None,
         "nome_convidado": convite.nome if convite else "",

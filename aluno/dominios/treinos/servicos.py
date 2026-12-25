@@ -242,12 +242,50 @@ def _sincronizar_conclusao_treino(cod_aluno, cod_exercicio, status):
         return None
 
 
+def _enriquecer_gifs(data):
+    """GIF/instrucao do catalogo em cada exercicio, como no aluno.
+
+    Copia os dicts: a leitura pode vir de cache e o enriquecimento
+    nao pode vazar para a proxima chamada. Sem GIF no catalogo,
+    gif_url fica vazio e a tela mostra o fallback "GIF em breve".
+    """
+    resultado = []
+    for item in data or []:
+        if not isinstance(item, dict):
+            resultado.append(item)
+            continue
+        treino = dict(item.get('treino') or {})
+        exercicios = []
+        for ex in treino.get('exercicios') or []:
+            if not isinstance(ex, dict):
+                exercicios.append(ex)
+                continue
+            ex = dict(ex)
+            nome = (ex.get('exercicio') or ex.get('nome_exercicio')
+                    or ex.get('nome') or '')
+            if str(nome).strip().lower() in ('none', 'null'):
+                nome = ''
+            gif_url = (ex.get('gif_url') or ex.get('gif')
+                       or ex.get('url_gif') or ex.get('imagem') or '')
+            gif_instrucao = ex.get('gif_instrucao') or ''
+            if not gif_url and nome:
+                gif_url, gif_instrucao = gif_do_exercicio(nome)
+            ex['gif_url'] = gif_url or ''
+            ex['gif_instrucao'] = gif_instrucao or ''
+            exercicios.append(ex)
+        treino['exercicios'] = exercicios
+        novo = dict(item)
+        novo['treino'] = treino
+        resultado.append(novo)
+    return resultado
+
+
 def treinos_do_aluno(cod_aluno):
 
     try:
         data = leituras_orm.treinos_do_aluno_com_exercicios(
             cod_aluno, lambda: _fallback_treinos_aluno(cod_aluno))
-        return data
+        return _enriquecer_gifs(data)
     except Exception as erro:
         _log_erro_consulta(f'Erro ao consultar treinos do aluno {cod_aluno}', erro)
         raise ErroDominio("Erro ao consultar treinos.", dados={"erro": "Não foi possível consultar os treinos agora."})

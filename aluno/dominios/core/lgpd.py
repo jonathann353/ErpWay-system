@@ -39,7 +39,7 @@ from ...models_espelho import (
     PlanoEspelho,
     TreinoEspelho,
 )
-from . import leituras_orm
+from . import imagens, leituras_orm
 from ...models_plataforma import (
     AuditoriaPlataforma,
     ConferenciaCadastro,
@@ -281,6 +281,10 @@ def exportar_titular(papel, codigo, academia_id):
             for a in AvaliacaoFisicaEspelho.objects.using(
                 uso).filter(
                     cod_instrutor_id=codigo).order_by("id")]
+    # Foto: metadados apenas, nunca os bytes no export.
+    foto = imagens.metadado(
+        academia_id, imagens.TIPO_POR_PAPEL[papel], codigo)
+    dados["foto_perfil"] = foto or {"presente": False}
     dados["notificacoes"] = [
         _linha(n, ("id", "tipo", "titulo", "mensagem", "lida",
                    "criado_em"))
@@ -350,6 +354,8 @@ def exportar_academia(academia):
                 academia_id=academia.pk).order_by("id"),
             ("id", "aluno_id", "valor", "status", "criado_em",
              "data_pagamento")),
+        # Logo e fotos: metadados apenas, nunca os bytes.
+        "imagens": imagens.metadados_da_academia(academia.pk),
     }
 
 
@@ -452,6 +458,8 @@ def _anonimizar(solicitacao):
                 num_confef="",
                 telefone="", email=email_anonimo, status=False,
                 id_auth=None)
+    imagens.remover_sem_aviso(
+        academia_id, imagens.TIPO_POR_PAPEL[papel], codigo)
     NotificacaoEspelho.objects.using(uso).filter(
         academia_id=academia_id, entidade=papel,
         entidade_codigo=codigo).update(ator_nome="")

@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
@@ -26,9 +26,9 @@
 <div class="pv-wrap pv-layout">
 
 <aside class="pv-side" aria-label="Menu lateral">
-      <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+      <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a><a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a><button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button></nav>
-      <div class="pv-side-user"><div class="pv-avatar">{{ aluno.nome|first|upper }}</div><div class="grow"><b>{{ aluno.nome }}</b><span>Aluno</span></div>
+      <div class="pv-side-user"><div class="pv-avatar">{% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Minha foto">{% else %}{{ aluno.nome|first|upper }}{% endif %}</div><div class="grow"><b>{{ aluno.nome }}</b><span>Aluno</span></div>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
         <!-- ===== Página ===== -->
@@ -42,7 +42,7 @@
                 <p>Seu treino, sua evolução e sua mensalidade, tudo no seu perfil.</p>
             </div>
             <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}">{% else %}{{ aluno.nome|first|upper }}{% endif %}</div>
-            <div><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>{{ aluno.status }}{% if aluno.nome_instrutor %} · instrutor {{ aluno.nome_instrutor }}{% endif %}</span></div>
+            <div><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>{{ aluno.status }}{% if aluno.nome_instrutor %} · {% if aluno.foto_instrutor_url %}<img class="pv-instrutor-foto" src="{{ aluno.foto_instrutor_url }}" alt="Foto do instrutor {{ aluno.nome_instrutor }}"> {% endif %}instrutor {{ aluno.nome_instrutor }}{% endif %}</span></div>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
         {% include "trial_somente_leitura.html" %}

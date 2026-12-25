@@ -14,7 +14,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from ..core import base, leituras_orm
+from ..core import base, imagens, leituras_orm
 from ..core.base import nome_completo, status_bool, status_texto
 from ..core.servicos import ErroDominio
 
@@ -115,7 +115,28 @@ def _grafico_imc_png(avaliacoes):
         plt.close(fig)
 
 
-def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_nome=None):
+def _logo_pdf(logo):
+    """Flowable do logo (bytes, mime, hash) ou None, sem distorcer."""
+    if not logo:
+        return None
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image
+
+    dados = logo[0] if isinstance(logo, (tuple, list)) else logo
+    try:
+        from PIL import Image as PilImage
+        with PilImage.open(io.BytesIO(dados)) as imagem:
+            largura, altura = imagem.size
+    except Exception:
+        return None
+    if not largura or not altura:
+        return None
+    escala = min(4 * cm / largura, 2.5 * cm / altura)
+    return Image(io.BytesIO(dados), width=largura * escala,
+                 height=altura * escala, hAlign="LEFT")
+
+
+def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_nome=None, logo=None):
     """Monta o PDF do relatório em memória com ReportLab."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -163,7 +184,9 @@ def _pdf_relatorio_aluno(aluno_data, treinos, avaliacoes, grafico_png, academia_
 
     nome = txt(aluno_data.get("nome"))
     nome = nome_completo(nome, aluno_data.get("sobrenome"))
+    logo_flow = _logo_pdf(logo)
     story = [
+        *([logo_flow, Spacer(1, 8)] if logo_flow else []),
         Paragraph("Relatório Completo do Aluno", titulo),
         *([Paragraph(esc(academia_nome), corpo)] if academia_nome else []),
         Paragraph("Dados do Aluno", secao),
@@ -253,7 +276,10 @@ def pdf_relatorio_aluno(contexto, cod_aluno):
 
         return _pdf_relatorio_aluno(
             aluno_data, treinos, avaliacoes, _grafico_imc_png(avaliacoes),
-            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None))
+            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None),
+            logo=imagens.logo_bytes(
+                getattr(getattr(contexto, 'academia', None),
+                        'pk', None)))
     except ErroDominio:
         raise
     except Exception:
@@ -263,14 +289,14 @@ def pdf_relatorio_aluno(contexto, cod_aluno):
             status=500)
 
 
-def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avaliacoes, academia_nome=None):
+def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avaliacoes, academia_nome=None, logo=None):
     """PDF do instrutor: dados, carga e alunos vinculados."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import cm
-    from reportlab.platypus import (Paragraph, SimpleDocTemplate, Spacer,
-                                    Table, TableStyle)
+    from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate,
+                                    Spacer, Table, TableStyle)
 
     def txt(valor):
         return str(valor) if valor not in (None, "") else "-"
@@ -288,7 +314,9 @@ def _pdf_relatorio_instrutor(instrutor_data, alunos, total_treinos, total_avalia
                            spaceBefore=16, spaceAfter=8)
     corpo = estilos['BodyText']
     ativos = sum(1 for a in alunos if status_bool(a.get('status')) is True)
+    logo_flow = _logo_pdf(logo)
     story = [
+        *([logo_flow, Spacer(1, 8)] if logo_flow else []),
         Paragraph("Relatório do Instrutor", titulo),
         *([Paragraph(esc(academia_nome), corpo)] if academia_nome else []),
         Paragraph("Dados do Instrutor", secao),
@@ -355,7 +383,10 @@ def pdf_relatorio_instrutor(contexto, cod_instrutor):
                 "cod_instrutor", cod_instrutor).execute().data or []))
         return _pdf_relatorio_instrutor(
             instrutor_data, alunos, total_treinos, total_avaliacoes,
-            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None))
+            academia_nome=getattr(getattr(contexto, 'academia', None), 'nome', None),
+            logo=imagens.logo_bytes(
+                getattr(getattr(contexto, 'academia', None),
+                        'pk', None)))
     except ErroDominio:
         raise
     except Exception:

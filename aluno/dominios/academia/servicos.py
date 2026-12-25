@@ -15,7 +15,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError
 
-from ..core import base, escritas_orm, leituras_orm
+from ..core import base, escritas_orm, imagens, leituras_orm, tenant
 from ..core.base import (
     FUSO_SP, _completar, _foto_url, _log_erro_consulta,
     _nome_pessoa, _parse_data, limpar_none, nome_completo,
@@ -803,6 +803,10 @@ def dados_dashboard():
             instrutor['email'] = limpar_none(instrutor.get('email'))
             instrutor['foto_url'] = _foto_url(instrutor)
             instrutor['status'] = status_bool(instrutor.get('status'))
+        # Foto nova (0013) manda sobre a legada por URL.
+        imagens.aplicar_fotos(
+            instrutores, 'instrutor', tenant.academia_id(),
+            'cod_instrutor')
         mapa_instrutores = {
             int(instrutor['cod_instrutor']): instrutor['nome_completo']
             for instrutor in instrutores
@@ -845,6 +849,8 @@ def dados_dashboard():
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
 
         alunos.append(aluno)
+    imagens.aplicar_fotos(
+        alunos, 'aluno', tenant.academia_id(), 'cod_aluno')
 
     total_alunos = len(alunos)
     total_instrutores = len(instrutores)

@@ -6,12 +6,12 @@
 <title>Meus dados | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
 </head>
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
 <aside class="pv-side" aria-label="Menu lateral">
-  <div class="pv-side-logo"><span class="pv-side-mark">W</span><span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
+  <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
   <nav class="pv-side-nav">
     {% if papel == "admin" %}<a class="pv-side-item" href="{% url 'dashboard' %}">Início</a><a class="pv-side-item" href="{% url 'importacao' %}">Importação</a>
     {% elif papel == "instrutor" %}<a class="pv-side-item" href="{% url 'dashboard_instrutor_sem_codigo' %}">Início</a><a class="pv-side-item" href="{% url 'conferencia_instrutor' %}">Conferência</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro>Meu cadastro</button>
@@ -19,7 +19,7 @@
     <a class="pv-side-item ativo" href="{% url 'meus_dados' %}">Meus dados</a>
     <button type="button" class="pv-side-item" onclick="abrirNotificacoes()">Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button>
   </nav>
-  <div class="pv-side-user"><div class="pv-avatar">{{ user.username|first|upper }}</div><div class="grow"><b>{{ user.username }}</b><span>{{ papel|title }}</span></div>
+  <div class="pv-side-user"><div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</div><div class="grow"><b>{{ user.username }}</b><span>{{ papel|title }}</span></div>
   <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
 </aside>
 <main class="erp-page">
@@ -30,7 +30,33 @@
   </div></header>
   {% if not academia %}
   <section class="erp-panel"><p>Esta área é da academia vinculada. Sua sessão atual não tem academia, então não há dados para exportar por aqui.</p></section>
-  {% elif papel == "admin" %}
+  {% else %}
+  <section class="erp-panel">
+    <h2>Foto de perfil</h2>
+    <div class="pv-foto-perfil">
+      {% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto de perfil" class="pv-foto-perfil-img">{% else %}<span class="pv-foto-perfil-img pv-foto-perfil-inicial" aria-hidden="true">{{ user.username|first|upper }}</span>{% endif %}
+      <div>
+        {% if imagens_disponiveis %}
+        <p>JPEG, PNG ou WebP de até 5 MB. A foto é recortada em quadrado, sem dados de localização, e só aparece para a sua academia.</p>
+        <form method="post" enctype="multipart/form-data" class="pv-foto-form">
+          {% csrf_token %}
+          <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" required aria-label="Escolher foto de perfil">
+          <button class="erp-btn" type="submit" name="acao" value="foto_enviar">Enviar foto</button>
+        </form>
+        {% if minha_foto_url %}
+        <form method="post" class="pv-foto-form">
+          {% csrf_token %}
+          <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="foto_remover">Remover foto</button>
+        </form>
+        {% endif %}
+        {% else %}
+        <p>Foto de perfil aguardando a migration 0013 ser aplicada no passo de migrations. Nada é gravado até lá.</p>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+  {% if academia and papel == "admin" %}
   <section class="erp-panel">
     <h2>Dados da {{ academia.nome }}</h2>
     <p>Exportação completa da sua academia, somente dela.</p>
@@ -55,7 +81,7 @@
       {% endfor %}
     {% else %}<p>Nenhuma solicitação pendente.</p>{% endif %}
   </section>
-  {% else %}
+  {% elif academia %}
   <section class="erp-panel">
     <h2>Exportar meus dados</h2>
     <p>Cadastro, plano, pagamentos, treinos, avaliações e notificações seus, somente da sua academia.</p>

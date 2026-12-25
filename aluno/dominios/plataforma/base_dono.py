@@ -61,7 +61,8 @@ STATUS_ROTULOS = dict(Academia.Status.choices)
 CATEGORIAS_AUDITORIA = {
     "cadastro": ("academia_criada",),
     "edicao": ("academia_editada", "responsavel_trocado",
-               "admin_revogado"),
+               "admin_revogado", "logo_atualizado",
+               "logo_removido"),
     "convite": ("convite_criado", "convite_reemitido",
                 "convite_cancelado", "convite_enviado",
                 "convite_envio_falhou", "convite_aceito"),
@@ -74,6 +75,8 @@ CATEGORIAS_AUDITORIA = {
 ACOES_ROTULOS = {
     "academia_criada": "cadastrou a academia",
     "academia_editada": "editou os dados da academia",
+    "logo_atualizado": "atualizou o logo da academia",
+    "logo_removido": "removeu o logo da academia",
     "responsavel_trocado": "trocou o responsável e gerou novo convite",
     "admin_revogado": "revogou o acesso do admin da academia",
     "convite_criado": "criou o convite do responsável",
@@ -340,6 +343,12 @@ def _academias_filtradas(request, fonte):
     academias = list(
         Academia.objects.prefetch_related(
             "configuracao", "modulos", "convites").order_by("nome"))
+    from ..core import imagens
+    logos = imagens.mapa_urls_das_academias(
+        [academia.pk for academia in academias])
+    for academia in academias:
+        academia.logo_url = logos.get(academia.pk, "")
+        academia.logo_disponivel = imagens.disponivel()
     agora = timezone.now()
     motivo_codigo = convites.motivo_envio_pendente()
     resumos = [_resumo_academia(academia, agora, motivo_codigo)

@@ -14,7 +14,7 @@ antigo deixa de funcionar na hora.
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
+from ..core.imagens import enviar_email as send_mail
 from django.db import DatabaseError, connections
 from django.urls import reverse
 from django.utils import timezone
@@ -173,6 +173,7 @@ def tentar_enviar(base_ou_request, academia, convite, token):
             from_email=settings.DEFAULT_FROM_EMAIL or None,
             recipient_list=[convite.email],
             fail_silently=False,
+            academia_id=academia.pk, academia_nome=academia.nome,
         )
     except Exception as erro:
         logger.warning(
@@ -265,17 +266,17 @@ def _corpo_email_primeiro_acesso(convite, link):
     nome = convite.nome or "aluno(a)"
     papel = "aluno" if convite.papel == "aluno" else "instrutor"
     return (
-        f"Olá, {nome}.\\n\\n"
+        f"Olá, {nome}.\n\n"
         f"A administração da academia cadastrou você como {papel} "
         "no ERP Way Systems e convidou você para o primeiro "
-        "acesso.\\n\\n"
+        "acesso.\n\n"
         "Para criar seu usuário e sua senha, abra o link abaixo "
-        f"em até {CONVITE_DIAS} dias:\\n\\n"
-        f"{link}\\n\\n"
+        f"em até {CONVITE_DIAS} dias:\n\n"
+        f"{link}\n\n"
         "O link é pessoal e de uso único: depois de aceitar, ele "
         "deixa de funcionar. Se você não esperava este convite, "
-        "ignore este e-mail e avise a academia.\\n\\n"
-        "ERP Way Systems\\n"
+        "ignore este e-mail e avise a academia.\n\n"
+        "ERP Way Systems\n"
     )
 
 
@@ -292,6 +293,11 @@ def tentar_enviar_primeiro_acesso(base_ou_request, convite, token):
             from_email=settings.DEFAULT_FROM_EMAIL or None,
             recipient_list=[convite.email],
             fail_silently=False,
+            academia_id=convite.academia_id,
+            academia_nome=(
+                convite.academia.nome
+                if convite.academia_id and convite.academia
+                else ""),
         )
     except Exception as erro:
         logger.warning(

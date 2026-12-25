@@ -108,7 +108,7 @@ img{max-width:100%}
 .erp-app .bg-blue-600,.erp-app .bg-indigo-600,.erp-app .bg-blue-500,.erp-app .bg-indigo-500{background-color:var(--brand)!important;color:#111!important}
 .erp-app .text-blue-600,.erp-app .text-indigo-600,.erp-app .text-blue-500{color:var(--brand)!important}
 .erp-app button,.erp-app a{min-height:40px}
-.erp-app .modal-content,.erp-app [role="dialog"]>div{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line);border-radius:24px!important}
+.erp-app .modal-content,.erp-app [role="dialog"]:not(.pv-mais-folha)>div{background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--line);border-radius:24px!important}
 .erp-scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .erp-scroll-x table{min-width:620px}
 
@@ -772,4 +772,37 @@ a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:
   .pv-relatorio-mini{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pv-treino-card,.pv-exercicio-card{padding:14px}
   .pv-card-acao .erp-btn{width:100%;justify-content:center}
+}
+
+/* ===== Menu Mais igual nas tres telas + foto/logo (0013) =====
+   A folha Mais do aluno herdava fundo/borda/raio de
+   .erp-app [role="dialog"]>div (contorno oval no titulo e fundo
+   diferente do admin/instrutor). Regras explicitas com a mesma
+   aparencia nas tres telas, sem depender da classe do body. */
+body.way-preview .pv-mais-folha{background:linear-gradient(180deg,#1d1d22,#141418);border:1px solid var(--line);border-radius:22px;color:var(--ink)}
+body.way-preview .pv-mais-folha>.pv-mais-topo,body.way-preview .pv-mais-folha>.pv-mais-grid{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+body.way-preview .pv-mais-topo h2{font-size:19px!important;line-height:1.25;margin:0!important;padding:0;border:0;background:transparent;color:var(--ink);text-transform:none;letter-spacing:-.01em}
+body.way-preview .pv-mais-topo .pv-x{flex:none}
+.pv-side-mark-logo,.erp-logo-mark-img{background:var(--card2,#1d1d22);overflow:hidden;padding:0}
+.pv-side-mark-logo img,.erp-logo-mark-img img{width:100%;height:100%;object-fit:contain;display:block}
+.pv-side-user .pv-avatar{overflow:hidden}
+.pv-side-user .pv-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+img.erp-avatar{object-fit:cover}
+.pv-ver-pessoa{display:flex;align-items:center;gap:14px}
+.pv-ver-foto{width:64px;height:64px;border-radius:18px;flex:none}
+.pv-instrutor-foto{width:22px;height:22px;border-radius:7px;object-fit:cover;vertical-align:-6px}
+.pv-relatorio-logo{margin:0 0 10px}
+.pv-relatorio-logo img{max-height:56px;max-width:200px;object-fit:contain}
+.pv-foto-perfil{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.pv-foto-perfil-img{width:96px;height:96px;border-radius:24px;object-fit:cover;flex:none;background:var(--card2);border:1px solid var(--line)}
+.pv-foto-perfil-inicial{display:grid;place-items:center;font-family:Sora,sans-serif;font-weight:800;font-size:34px;color:var(--y)}
+.pv-foto-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.pv-foto-form input[type="file"]{max-width:100%;color:var(--mut);font-weight:650}
+.pv-exercicio-gif{display:block;width:min(100%,340px);aspect-ratio:1/1;object-fit:cover;border-radius:14px;border:1px solid var(--line);margin-top:12px;background:var(--bg2)}
+.pv-exercicio-card .pv-gif-placeholder{display:grid;place-items:center;gap:4px;width:min(100%,340px);aspect-ratio:1/1;border:1px dashed var(--line);border-radius:14px;margin-top:12px;color:var(--mut);background:var(--bg2)}
+.pv-exercicio-card .pv-gif-placeholder i{font-size:28px;color:var(--y)}
+.pv-exercicio-card .pv-gif-placeholder small{font-weight:800}
+@media(max-width:560px){
+  .pv-exercicio-gif,.pv-exercicio-card .pv-gif-placeholder{width:100%}
+  .pv-foto-perfil-img{width:80px;height:80px;border-radius:20px}
 }

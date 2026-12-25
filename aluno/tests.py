@@ -1628,6 +1628,7 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
             "avaliacao_fisica", {})["validade_ate"] = None
         colunas.setdefault(
             "aulas_experimentais", {})["cod_aluno_convertido"] = None
+        colunas.setdefault("plataforma_imagem", {})["dados"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

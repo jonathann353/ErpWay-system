@@ -4,7 +4,7 @@ from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import convites_views
 from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
-from .dominios.core import lgpd_views
+from .dominios.core import imagens_views, lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
 from .dominios.plataforma import academias as plataforma_academias
 from .dominios.plataforma import views_dono as plataforma_views
@@ -39,11 +39,23 @@ urlpatterns = [
     # unico enviado por e-mail ao responsavel pelo contrato.
     path('convite/<str:token>/', convites_views.convite_aceitar,
          name='convite_aceitar'),
+    # Logo da academia para quem tem convite valido dela; sem
+    # convite valido, 404. Nenhuma imagem e publica.
+    path('convite/<str:token>/logo/', imagens_views.convite_logo,
+         name='convite_logo'),
     # Primeiro acesso de aluno/instrutor (B02): convite emitido
     # pelo admin a partir do modal, aceite de uso unico.
     path('convite/primeiro-acesso/<str:token>/',
          convites_views.convite_primeiro_acesso_aceitar,
          name='convite_primeiro_acesso_aceitar'),
+    path('convite/primeiro-acesso/<str:token>/logo/',
+         imagens_views.convite_primeiro_acesso_logo,
+         name='convite_primeiro_acesso_logo'),
+    # Foto/logo autenticados e isolados por tenant/papel.
+    path('imagens/logo/<int:academia_id>/',
+         imagens_views.logo_academia, name='imagem_logo'),
+    path('imagens/foto/<str:papel>/<int:codigo>/',
+         imagens_views.foto_pessoa, name='imagem_foto'),
     path('convite-primeiro-acesso/<str:papel>/<int:codigo>/',
          contas_views.enviar_convite_primeiro_acesso,
          name='enviar_convite_primeiro_acesso'),
@@ -107,5 +119,6 @@ urlpatterns = [
     path('dono/academias/<int:academia_id>/convite/<str:acao>/', plataforma_academias.academia_convite, name='dono_academia_convite'),
     path('dono/academias/<int:academia_id>/implantacao/<str:item>/', plataforma_academias.academia_implantacao, name='dono_academia_implantacao'),
     path('dono/academias/<int:academia_id>/revogar-admin/', plataforma_academias.academia_revogar_admin, name='dono_academia_revogar_admin'),
+    path('dono/academias/<int:academia_id>/logo/', plataforma_academias.academia_logo, name='dono_academia_logo'),
 
 ]

@@ -340,3 +340,11 @@ input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-
 .pv-rodape a{color:inherit;text-decoration:none}
 .pv-rodape a:hover,.pv-rodape a:focus-visible{color:var(--yellow2,#ffd000)}
 @media(max-width:1023px){body:has(.erp-bottombar) .pv-rodape{padding-bottom:calc(92px + env(safe-area-inset-bottom))}}
+
+/* Logo da academia (0013) */
+.marca-logo{background:var(--card2,#1d1d22);overflow:hidden;padding:0}
+.marca-logo img{width:100%;height:100%;object-fit:contain;display:block}
+.logo-academia{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;border-top:1px solid var(--line,#2a2a31);padding-top:16px}
+.logo-academia-preview{width:72px;height:72px;flex-basis:72px;font-size:28px}
+.logo-academia-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.logo-academia-form input[type="file"]{max-width:100%}

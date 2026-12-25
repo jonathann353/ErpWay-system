@@ -330,3 +330,26 @@ conferido, autorização separada e reiniciar o servidor
 depois. Sem aplicar, presença/falta já funciona pela coluna
 `status` existente e converter visitante em aluno é recusado
 com aviso — nenhum aluno nasce sem vínculo com a aula.
+
+## Migration 0013 — foto de perfil e logo da academia (pendente)
+
+Cria a tabela `plataforma_imagem` (foto de aluno, instrutor e
+admin/responsável + logo da academia), com a imagem otimizada
+gravada no banco — sem depender de disco efêmero. Tabela
+separada de propósito: nenhuma consulta existente passa a
+selecionar os bytes, listas só leem metadados e os bytes só
+saem pela rota autenticada por papel/academia (o dono só vê o
+logo; convite válido só vê o logo da academia do convite).
+Depois da `0012` aplicada, a pré-checagem classifica
+`pronto_0013`; quem está numa versão anterior vê o cenário da
+primeira pendente e o mesmo
+`python manage.py migrate aluno --database=erp` aplica tudo em
+sequência. Mesmo ritual: backup novo conferido, plano e
+`sqlmigrate aluno 0013` conferidos, autorização separada e
+reiniciar o servidor depois (a disponibilidade da tabela é
+detectada por processo). Sem aplicar, o sistema abre normal:
+foto legada/iniciais e inicial da academia continuam, e
+enviar/remover foto ou logo é recusado com aviso — nada é
+gravado. Rollback depois de já haver foto/logo enviado apaga
+as imagens junto com a tabela; com dados reais, o caminho
+seguro é backup/restauração, não `migrate` para trás.

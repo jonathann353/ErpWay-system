@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from dateutil import parser
 
-from ..core import base, escritas_orm, leituras_orm
+from ..core import base, escritas_orm, imagens, leituras_orm, tenant
 from ..core.base import (
     _completar, _fallback_aluno, _fallback_treinos_aluno, _foto_url,
     _hoje_sp, _log_erro_consulta, _parse_data, formatar_brl,
@@ -122,6 +122,10 @@ def dados_perfil(cod_aluno):
         digitos_doc = re.sub(r'\D', '', aluno['documento'])
         aluno['identificationType'] = 'CNPJ' if len(digitos_doc) == 14 else 'CPF'
         aluno['foto_url'] = _foto_url(aluno)
+        _mapa_fotos = imagens.aplicar_fotos(
+            [aluno], 'aluno',
+            aluno.get('academia_id') or tenant.academia_id(),
+            'cod_aluno')
         cadastro = aluno.get('data_cadastro') or aluno.get('criado_em') or aluno.get('created_at')
         try:
             aluno['data_cadastro'] = parser.parse(str(cadastro)).strftime('%d/%m/%Y') if cadastro else ''
@@ -137,6 +141,8 @@ def dados_perfil(cod_aluno):
 
         # Usa mapa_instrutores com int nas chaves
         aluno['nome_instrutor'] = mapa_instrutores.get(cod_instrutor, 'Não atribuído')
+        aluno['foto_instrutor_url'] = _mapa_fotos.get(
+            ('instrutor', cod_instrutor), '') if cod_instrutor else ''
         aluno['nome_completo'] = nome_completo(
             aluno.get('nome'), aluno.get('sobrenome'))
 
@@ -550,6 +556,9 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
             aluno.get('cod_aluno'), 'Sem treino · montar treino')
         aluno['nome_completo'] = nome_completo(
             aluno.get('nome'), aluno.get('sobrenome'))
+    _mapa_fotos = imagens.aplicar_fotos(
+        alunos, 'aluno', academia_id or tenant.academia_id(),
+        'cod_aluno')
 
     mapa_alunos = {a['cod_aluno']: a.get('nome_completo') or a['nome'] for a in alunos if a.get('cod_aluno') is not None}
     linha_instrutor = {}
@@ -610,6 +619,8 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
     context = {
         'cod_instrutor': cod_instrutor,
         'instrutor_nome': instrutor_nome,
+        'instrutor_foto_url': _mapa_fotos.get(
+            ('instrutor', cod_instrutor), ''),
         'alunos': alunos,
         'dia': dia,
         'year': datetime.now().year,

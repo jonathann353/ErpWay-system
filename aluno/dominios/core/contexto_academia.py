@@ -30,8 +30,43 @@ def estado_academia(request):
         "pix_manual_ativo": bool(
             getattr(request, "pix_manual_ativo", True)),
     }
+    contexto.update(_imagens_da_sessao(request, academia))
     contexto.update(_modal_completar_cadastro(request, academia))
     return contexto
+
+
+def _imagens_da_sessao(request, academia):
+    """Logo da academia e foto da pessoa, so URLs versionadas.
+
+    Uma consulta de metadados (sem bytes) por pagina da
+    academia; dono/login/legado sem academia nao consultam
+    nada e o template mantem o fallback W/iniciais. Antes da
+    migration 0013, mapa vazio e nenhuma tela quebra.
+    """
+    sessao = getattr(request, "session", {}) or {}
+    papel = sessao.get("papel")
+    if papel not in ("admin", "instrutor", "aluno"):
+        return {}
+    academia_id = getattr(academia, "pk", None) or \
+        sessao.get("academia_id")
+    if not academia_id:
+        return {}
+    codigo = {
+        "aluno": sessao.get("cod_aluno"),
+        "instrutor": sessao.get("cod_instrutor"),
+        "admin": sessao.get("user_id"),
+    }.get(papel)
+    try:
+        from . import imagens
+        logo_url, minha_url = imagens.urls_da_sessao(
+            academia_id, papel, codigo)
+    except Exception:
+        return {}
+    return {
+        "academia_logo_url": logo_url,
+        "minha_foto_url": minha_url,
+        "imagens_disponiveis": imagens.disponivel(),
+    }
 
 
 _TELAS_MODAL_CADASTRO = {
