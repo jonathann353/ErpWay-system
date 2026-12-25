@@ -5,7 +5,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Conferência de cadastros | {{ academia_nome_sessao|default:"ERP Way" }}</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
 <style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:520px}</style>
 </head>
 <body class="way-preview">
@@ -41,7 +41,7 @@
       </td></tr>{% endfor %}</tbody></table></div>
     {% else %}<p class="erp-muted">Nenhum aluno seu aguardando conferência.</p>{% endif %}
   </section>
-  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados.</div></footer>
+  {% include "rodape.html" %}
 </main>
 </div>
 <div id="modalSinalizar" class="erp-modal hidden" role="dialog" aria-modal="true">

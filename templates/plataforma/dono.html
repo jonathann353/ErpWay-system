@@ -6,7 +6,7 @@
 <title>Área do dono | ERP Way Systems</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/dono.css' %}?v=20261222">
+<link rel="stylesheet" href="{% static 'css/dono.css' %}?v=20261225">
 </head>
 <body data-abrir="{{ abrir }}" data-aba="{{ aba }}" data-novo="{% if novo %}1{% else %}0{% endif %}" data-erro-acao="{{ erro_acao }}" data-erro-motivo="{{ erro_motivo }}">
 <div class="shell">
@@ -270,7 +270,7 @@
       </div>
     </section>
 
-    <footer class="rodape"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+    {% include "rodape.html" %}
   </main>
 </div>
 

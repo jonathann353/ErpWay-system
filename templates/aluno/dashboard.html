@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224n">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css">
     <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -130,7 +130,7 @@
                 {% elif aulas_experimentais %}
                 <div>{% for aula in aulas_experimentais|slice:":3" %}
                     <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
-                    <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %} · com {{ aula.nome_instrutor }}</small></div>
+                    <div class="grow pv-agenda-info"><b class="pv-agenda-nome">{{ aula.nome }}</b><small class="pv-agenda-meta"><span>Aula experimental</span>{% if aula.objetivo %}<span>Objetivo: {{ aula.objetivo }}</span>{% endif %}<span>com {{ aula.nome_instrutor }}</span></small></div>
                     <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
                 {% endfor %}</div>
                 {% else %}
@@ -149,7 +149,7 @@
                 {% if instrutor_menor_carga %}<div class="pv-reco"><b>Para onde direcionar o próximo aluno:</b> {{ instrutor_menor_carga.nome_completo|default:instrutor_menor_carga.nome }}, com {{ instrutor_menor_carga.total_alunos }} aluno(s), é quem tem mais espaço.</div>{% endif %}
             </section>
         </div>
-        <footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+        {% include "rodape.html" %}
     </main>
 </div>
 
@@ -456,7 +456,15 @@ window.abrirConversaoAula=function(aula){
         <div class="pv-stackbar"><i style="flex:{{ faturamento_aprovado }};background:var(--ok)"></i><i style="flex:{{ faturamento_pendente }};background:var(--warn)"></i></div>
         <div class="pv-legend"><span><i style="background:var(--ok)"></i>Aprovadas <span>R$ {{ faturamento_aprovado|floatformat:2 }}</span></span><span><i style="background:var(--warn)"></i>Pendentes <span>R$ {{ faturamento_pendente|floatformat:2 }}</span></span></div>
         <h3 class="erp-title" style="margin-top:20px">Avaliação e presença</h3>
-        <div class="pv-empty" style="margin-top:10px">Aulas experimentais: {{ kpi_aulas.compareceram }} compareceu(ram), {{ kpi_aulas.faltou }} falta(s), {{ kpi_aulas.convertida }} convertida(s) em aluno{% if kpi_aulas.taxa_presenca is not None %} · presença {{ kpi_aulas.taxa_presenca }}%{% endif %}{% if kpi_aulas.taxa_conversao is not None %} · conversão {{ kpi_aulas.taxa_conversao }}% de quem compareceu{% endif %}.<br>As avaliações por instrutor estão na tabela acima.</div>
+        <div class="pv-relatorio-mini" aria-label="Resumo de avaliação e presença">
+            <article><span>Compareceram</span><b>{{ kpi_aulas.compareceram }}</b><small>nas aulas experimentais</small></article>
+            <article><span>Faltas</span><b>{{ kpi_aulas.faltou }}</b><small>sem comparecimento</small></article>
+            <article><span>Convertidas</span><b>{{ kpi_aulas.convertida }}</b><small>viraram aluno</small></article>
+            <article><span>Presença</span><b>{% if kpi_aulas.taxa_presenca is not None %}{{ kpi_aulas.taxa_presenca }}%{% else %}—{% endif %}</b><small>das aulas resolvidas</small></article>
+            <article><span>Conversão</span><b>{% if kpi_aulas.taxa_conversao is not None %}{{ kpi_aulas.taxa_conversao }}%{% else %}—{% endif %}</b><small>de quem compareceu</small></article>
+            <article><span>Avaliações</span><b>{{ kpi_validade.evolucao.total_avaliacoes }}</b><small>registradas no total</small></article>
+        </div>
+        <p class="erp-muted pv-relatorio-nota">Avaliações por instrutor estão na tabela acima.</p>
         <div class="flex justify-end gap-4 mt-4">
             <button type="button" onclick="closeModal('modalRelatorio')" class="erp-btn-ghost">Fechar</button>
             <a href="{% url 'relatorio_csv' %}" class="erp-btn">Exportar CSV</a>
@@ -496,7 +504,7 @@ window.abrirConversaoAula=function(aula){
         <div class="pv-scroll">
         {% for aula in aulas_experimentais %}
             <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
-            <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %} · com {{ aula.nome_instrutor }}</small></div>
+            <div class="grow pv-agenda-info"><b class="pv-agenda-nome">{{ aula.nome }}</b><small class="pv-agenda-meta"><span>Aula experimental</span>{% if aula.objetivo %}<span>Objetivo: {{ aula.objetivo }}</span>{% endif %}<span>com {{ aula.nome_instrutor }}</span></small></div>
             <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
         {% empty %}<div class="pv-empty">Nenhuma aula experimental agendada.</div>{% endfor %}
         </div>

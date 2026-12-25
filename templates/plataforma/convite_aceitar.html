@@ -5,7 +5,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Primeiro acesso | ERP Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
 </head>
 <body>
 <main class="erp-auth-split">
@@ -61,7 +61,7 @@
     {% endif %}
   </section>
 </main>
-<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+{% include "rodape.html" %}
 {% include "feedback.html" %}
 </body>
 </html>

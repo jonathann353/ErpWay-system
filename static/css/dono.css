@@ -333,3 +333,10 @@ input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-
 .erp-popup-fechar{flex:none;border:0;background:transparent;color:#a7a49b;font-size:17px;cursor:pointer;min-width:36px;min-height:36px;border-radius:10px}
 .erp-popup-fechar:hover{color:#fff;background:rgba(255,255,255,.08)}
 @media(max-width:680px){.erp-popups{top:12px;right:12px;left:12px;width:auto}}
+
+/* Rodape padrao do sistema */
+.pv-rodape{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;margin-top:34px;padding:18px 12px 8px;border-top:1px solid var(--line,#2a2a30);color:var(--faint,#8a877e);font-size:13px;font-weight:650;text-align:center;line-height:1.45}
+.pv-rodape-links{display:inline-flex;align-items:center;gap:8px}
+.pv-rodape a{color:inherit;text-decoration:none}
+.pv-rodape a:hover,.pv-rodape a:focus-visible{color:var(--yellow2,#ffd000)}
+@media(max-width:1023px){body:has(.erp-bottombar) .pv-rodape{padding-bottom:calc(92px + env(safe-area-inset-bottom))}}

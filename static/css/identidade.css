@@ -714,7 +714,7 @@ a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:
   .erp-bottombar a,.erp-bottombar button{font-size:11px;min-height:54px;padding:5px 2px;border-radius:15px;gap:2px;min-width:0}
   .erp-bottombar i{font-size:16px}
   .erp-bottombar a.ativo,.erp-bottombar button.ativo{background:var(--y);color:#111}
-  .pv-mais-fundo{display:block;position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}
+  .pv-mais-fundo{display:block;position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.45);backdrop-filter:blur(2px)}
   .pv-mais-fundo.hidden{display:none!important}
   .pv-mais-folha{position:absolute;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#1d1d22,#141418);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55);max-height:min(72dvh,560px);overflow-y:auto}
   .pv-mais-topo{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -732,4 +732,44 @@ a.erp-kpi-card:hover,a.erp-kpi-card:focus-visible{border-color:var(--y);outline:
   body.way-preview .erp-kpi-card{min-height:98px;padding:11px}
   body.way-preview .erp-kpi-card .valor{font-size:23px}
   .pv-mais-grid{grid-template-columns:1fr}
+}
+
+/* ===== Padrao visual unico: agenda, cards, Mais, rodape, relatorio ===== */
+.pv-agenda-row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:13px;align-items:center}
+.pv-agenda-info{min-width:0}
+.pv-agenda-nome{display:block;line-height:1.25;overflow-wrap:anywhere}
+.pv-agenda-meta{display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:3px;line-height:1.35}
+.pv-agenda-meta span{white-space:normal}
+.pv-agenda-row>.pv-pill{justify-self:end;max-width:170px;text-align:center;white-space:normal;line-height:1.25}
+.pv-treino-card,.pv-exercicio-card{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--card2);list-style:none}
+.pv-card-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pv-card-topo h3{margin:0;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.pv-card-topo .pv-pill{flex:none}
+.pv-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.pv-chip-info{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--mut);font-size:12.5px;font-weight:700;background:rgba(255,255,255,.025)}
+.pv-chip-info b{color:var(--ink)}
+.pv-card-linha{margin:11px 0 0;color:var(--mut);line-height:1.45}
+.pv-card-linha span{display:block;color:var(--dim,#8a877e);font-size:11px;font-weight:900;letter-spacing:.07em;text-transform:uppercase}
+.pv-card-acao{display:flex;justify-content:flex-end;margin-top:14px}
+.pv-relatorio-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:10px}
+.pv-relatorio-mini article{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card2);min-width:0}
+.pv-relatorio-mini span{display:block;color:var(--mut);font-size:11px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+.pv-relatorio-mini b{display:block;font-family:Sora,sans-serif;font-size:24px;line-height:1.15;margin:4px 0 2px;color:var(--ink)}
+.pv-relatorio-mini small{color:var(--mut);font-weight:650;line-height:1.3}
+.pv-relatorio-nota{margin:10px 0 0;font-size:13px}
+.pv-rodape{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;margin-top:34px;padding:18px 12px 8px;border-top:1px solid var(--line);color:var(--dim,#8a877e);font-size:13px;font-weight:650;text-align:center;line-height:1.45}
+.pv-rodape-links{display:inline-flex;align-items:center;gap:8px}
+.pv-rodape a{color:var(--mut);text-decoration:none}
+.pv-rodape a:hover,.pv-rodape a:focus-visible{color:var(--y)}
+.erp-copy{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 10px;text-align:center}
+@media(max-width:1023px){
+  body:has(.erp-bottombar) .pv-rodape{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+}
+@media(max-width:560px){
+  .pv-agenda-row{grid-template-columns:68px minmax(0,1fr);gap:10px 12px;padding:13px 8px}
+  .pv-agenda-when{grid-row:1/3;width:68px;align-self:start}
+  .pv-agenda-row>.pv-pill{grid-column:2;justify-self:start}
+  .pv-relatorio-mini{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pv-treino-card,.pv-exercicio-card{padding:14px}
+  .pv-card-acao .erp-btn{width:100%;justify-content:center}
 }

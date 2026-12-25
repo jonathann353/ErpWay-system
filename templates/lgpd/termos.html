@@ -5,7 +5,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Termos de Uso | ERP Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
 </head>
 <body>
 <main class="erp-page" style="max-width:860px;margin:0 auto;width:100%">
@@ -30,7 +30,7 @@
     {% if contato_privacidade %}<p>Contato: <a href="mailto:{{ contato_privacidade }}">{{ contato_privacidade }}</a>.</p>{% endif %}
     <p><a href="{% url 'privacidade' %}">Política de Privacidade</a> · <a href="{% url 'login' %}">Entrar</a></p>
   </section>
-  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
+  {% include "rodape.html" %}
 </main>
 </body>
 </html>

@@ -6,7 +6,7 @@
 <title>Meus dados | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261220n">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
 </head>
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
@@ -78,7 +78,7 @@
     {% endif %}
   </section>
   {% endif %}
-  <footer class="erp-footer"><div class="erp-footer-inner">© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></div></footer>
+  {% include "rodape.html" %}
 </main>
 </div>
 <nav class="erp-bottombar" aria-label="Navegação principal">

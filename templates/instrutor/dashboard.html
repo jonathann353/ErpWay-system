@@ -21,7 +21,7 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261224n">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body class="way-preview">
@@ -100,7 +100,7 @@
       {% elif aulas_experimentais %}
       <div>{% for aula in aulas_experimentais|slice:":3" %}
         <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
-        <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %}</small></div>
+        <div class="grow pv-agenda-info"><b class="pv-agenda-nome">{{ aula.nome }}</b><small class="pv-agenda-meta"><span>Aula experimental</span>{% if aula.objetivo %}<span>Objetivo: {{ aula.objetivo }}</span>{% endif %}</small></div>
         <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
       {% endfor %}</div>
       {% else %}
@@ -191,9 +191,7 @@
         </div>
       </section>
 
-      <footer class="erp-muted text-sm flex flex-wrap justify-between gap-3">
-      <p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p>
-    </footer>
+      {% include "rodape.html" %}
   </div><!-- /erp-page -->
 
   <!-- ===== Barra inferior (mobile) ===== -->
@@ -833,24 +831,23 @@
 
                     exerciciosPorTreino[codTreino] = exercicios;
 
-                    const div = document.createElement('div');
-                    div.className = 'erp-panel';
-
+                    const div = document.createElement('article');
+                    div.className = 'pv-treino-card';
+                    const validade = treino.data_final ? new Date(treino.data_final) : null;
+                    const vencido = validade && !isNaN(validade) && validade < new Date(new Date().toDateString());
+                    const statusTreino = treino.treino_concluido ? 'Concluído' : (vencido ? 'Vencido' : 'Vigente');
+                    const classeTreino = treino.treino_concluido ? 'grey' : (vencido ? 'bad' : 'ok');
                     div.innerHTML = `
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <h3 class="font-semibold text-lg">Tipo: ${esc(treino.tipo_treino || '-')}</h3>
-              <p class="text-sm erp-muted">Data Início: ${formatarDataBR(treino.data_inicio)}</p>
-              <p class="text-sm erp-muted">Validade: ${formatarDataBR(treino.data_final)}</p>
-            </div>
-            <div>
-              <p class="text-sm erp-muted">Objetivo: ${esc(treino.objetivo || '-')}</p>
-              <p class="text-sm erp-muted">Observações: ${esc(treino.observacoes || '-')}</p>
-              <p class="text-sm erp-muted">Concluído: ${treino.treino_concluido ? 'Sim' : 'Não'}</p>
-            </div>
+          <div class="pv-card-topo"><h3>${esc(treino.tipo_treino || 'Treino')}</h3><span class="pv-pill ${classeTreino}">${statusTreino}</span></div>
+          <div class="pv-chips">
+            <span class="pv-chip-info">Início <b>${formatarDataBR(treino.data_inicio)}</b></span>
+            <span class="pv-chip-info">Validade <b>${formatarDataBR(treino.data_final)}</b></span>
+            <span class="pv-chip-info"><b>${exercicios.length}</b> exercício(s)</span>
           </div>
-          <div class="mt-3 text-right">
-            <button onclick="abrirModalExercicios(${codTreino})" class="erp-btn erp-btn-ghost erp-btn-sm">Ver exercícios</button>
+          ${treino.objetivo ? `<p class="pv-card-linha"><span>Objetivo</span>${esc(treino.objetivo)}</p>` : ''}
+          ${treino.observacoes ? `<p class="pv-card-linha"><span>Observações</span>${esc(treino.observacoes)}</p>` : ''}
+          <div class="pv-card-acao">
+            <button type="button" onclick="abrirModalExercicios(${codTreino})" class="erp-btn erp-btn-ghost erp-btn-sm">Ver exercícios</button>
           </div>
         `;
 
@@ -877,17 +874,19 @@
               } else {
                 exercicios.forEach(ex => {
                   const li = document.createElement('li');
+                  li.className = 'pv-exercicio-card';
+                  const carga = ex.carga === null || ex.carga === undefined || ex.carga === '' ? '—' : esc(ex.carga) + ' kg';
                   li.innerHTML = `
-        <div class="erp-panel">
-          <p><strong>ID:</strong> ${esc(ex.cod_exercicio)}</p>
-          <p><strong>Exercício:</strong> ${esc(ex.exercicio)}</p>
-          <p><strong>Séries:</strong> ${esc(ex.serie)}</p>
-          <p><strong>Repetições:</strong> ${esc(ex.repeticao)}</p>
-          <p><strong>Intervalo:</strong> ${esc(ex.intervalo)}</p>
-          <p><strong>Carga:</strong> ${ex.carga === null || ex.carga === undefined || ex.carga === '' ? '—' : esc(ex.carga) + ' kg'}</p>
-          <p><strong>Concluído:</strong> ${ex.concluido ? 'Sim' : 'Não'}</p>
-          <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirEditarExercicio(${esc(ex.cod_exercicio)})">Editar exercício</button>
-        </div>
+          <div class="pv-card-topo"><h3>${esc(ex.exercicio || 'Exercício')}</h3><span class="pv-pill ${ex.concluido ? 'ok' : 'grey'}">${ex.concluido ? 'Concluído' : 'Pendente'}</span></div>
+          <div class="pv-chips">
+            <span class="pv-chip-info">Séries <b>${esc(ex.serie ?? '—')}</b></span>
+            <span class="pv-chip-info">Repetições <b>${esc(ex.repeticao ?? '—')}</b></span>
+            <span class="pv-chip-info">Intervalo <b>${esc(ex.intervalo || '—')}</b></span>
+            <span class="pv-chip-info">Carga <b>${carga}</b></span>
+          </div>
+          <div class="pv-card-acao">
+            <button type="button" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirEditarExercicio(${esc(ex.cod_exercicio)})">Editar exercício</button>
+          </div>
       `;
                   lista.appendChild(li);
                 });
@@ -1319,7 +1318,7 @@
         <div class="pv-scroll">
         {% for aula in aulas_experimentais %}
             <div class="pv-agenda-row pv-agenda-clicavel" data-aula-idx="{{ forloop.counter0 }}" role="button" tabindex="0" title="Ver informações da aula" aria-label="Ver informações da aula experimental de {{ aula.nome }}"><div class="pv-agenda-when"><b>{{ aula.hora_curta }}</b><span>{{ aula.data_br }}</span></div>
-            <div class="grow"><b>{{ aula.nome }}</b><small>Aula experimental{% if aula.objetivo %} · {{ aula.objetivo }}{% endif %}</small></div>
+            <div class="grow pv-agenda-info"><b class="pv-agenda-nome">{{ aula.nome }}</b><small class="pv-agenda-meta"><span>Aula experimental</span>{% if aula.objetivo %}<span>Objetivo: {{ aula.objetivo }}</span>{% endif %}</small></div>
             <span class="pv-pill {% if aula.status_key == 'compareceu' or aula.status_key == 'convertida' %}ok{% elif aula.status_key == 'faltou' or aula.status_key == 'cancelada' %}bad{% else %}warn{% endif %}">{{ aula.status_label|default:aula.status }}</span></div>
         {% empty %}<div class="pv-empty">Nenhuma aula experimental agendada para você.</div>{% endfor %}
         </div>

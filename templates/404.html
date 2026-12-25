@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Página não encontrada | ERP Way Systems</title>
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225">
 </head>
 <body>
 <main class="erp-auth"><section class="erp-auth-card" style="text-align:center">
@@ -14,6 +14,6 @@
 <p class="sub">O endereço não existe ou foi movido.</p>
 <a class="erp-btn" href="{% url 'login' %}">Ir para o login</a>
 </section></main>
-<footer class="pv-footer"><p>© 2026 ERP Way. Todos os direitos reservados. · <a href="{% url 'privacidade' %}">Privacidade</a> · <a href="{% url 'termos' %}">Termos</a></p></footer>
+{% include "rodape.html" %}
 </body>
 </html>
