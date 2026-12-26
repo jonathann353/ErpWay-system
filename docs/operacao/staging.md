@@ -130,3 +130,20 @@ painel, sem commitar valores: `ERP_GMAIL_CLIENT_ID`,
 externo em teste emite refresh token de vida curta (`invalid_grant`
 depois): publicar o app (branding, home e privacidade públicas)
 antes de gerar o token. Local continua SMTP como fallback.
+
+Diagnóstico sem expor segredo nem endereço completo, numa sessão
+de terminal com as variáveis do ambiente alvo (valores só no
+terminal/painel, nunca no chat):
+
+```text
+python manage.py diagnostico_email --para <endereco-de-teste>
+python manage.py diagnostico_email --para <endereco-de-teste> --enviar
+```
+
+Sem `--enviar` é simulação. Com `--enviar`, a saída mostra HTTP e
+`message_id`/`thread_id` mascarados; o mesmo rastro mascarado vai
+para o log do servidor em cada envio aceito. `message_id`
+presente prova que a Gmail API aceitou a mensagem — chegada se
+confere na caixa de entrada, no spam e no e-mail do responsável
+cadastrado. HTTP 200 sem `id` não conta mais como enviado, e
+recusa mostra só HTTP/código seguro, sem corpo da resposta.
