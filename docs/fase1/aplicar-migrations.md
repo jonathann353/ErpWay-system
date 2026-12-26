@@ -377,3 +377,64 @@ mesmo `migrate aluno --database=erp`, depois do ritual de
 sempre (backup conferido, plano, autorização do comando
 exato). Antes dela o anti-reuso do TOTP degrada para o cache
 compartilhado e nenhuma tela quebra.
+
+## Ritual automatizado (um comando)
+
+A sequência manual acima virou um comando só, com as mesmas
+travas. Simulação é o padrão — lê o cenário, mostra o plano,
+onde o backup nasceria e a frase de confirmação, sem gravar
+backup e sem aplicar nada:
+
+```bash
+python manage.py ritual_migrations
+```
+
+Conferida a simulação, o ritual de verdade:
+
+```bash
+python manage.py ritual_migrations --aplicar
+```
+
+Ele faz, nesta ordem, parando na primeira falha sem aplicar
+nada: pré-checagem (`preparar_migrations_fase1`), plano das
+pendentes (trecho final exato da sequência, casando com o
+cenário), backup `pg_dump -Fc` do alias `erp` para pasta fora
+do repositório (padrão `backups-erpway` ao lado do repo;
+`--backup-dir` ou `ERP_BACKUP_DIR` mudam, pasta dentro do repo
+é recusada), conferência do backup (tamanho, SHA-256 e
+`pg_restore --list` com `django_migrations` e `auth_user`),
+confirmação digitada exata (ex.: `APLICAR MIGRATIONS 0014 0015
+0016`), `migrate aluno --database=erp` e pós-checagem com a
+mesma classificação, exigindo `ja_aplicadas`. Host, usuário,
+banco e porta vêm de `ERP_DB_*`; a senha vai só no ambiente do
+processo do `pg_dump`, nunca em argumento ou tela.
+
+Cenário `parar` e `pronto_registrar_internas` (registro
+`--fake` das internas) não entram na automação: param com o
+motivo e seguem o roteiro manual acima. `ja_aplicadas` encerra
+sem backup e sem migrate. Se o `migrate` falhar no meio, o
+comando não repete por cima: confira
+`showmigrations --database=erp` e o backup conferido antes de
+decidir.
+
+Windows, igual nos dois terminais (o comando é Python):
+
+- Git Bash: `python manage.py ritual_migrations --aplicar`
+- PowerShell: `python manage.py ritual_migrations --aplicar`
+
+`pg_dump`/`pg_restore` são procurados no PATH, em
+`ERP_PG_DUMP`/`ERP_PG_RESTORE` (caminho completo no `.env`
+local) e em `Program Files\PostgreSQL\*\bin`. Sem ferramenta
+ou sem backup conferido, nada é aplicado.
+
+## Migration 0016 — dispositivo confiável e integridade (pendente)
+
+Cria `plataforma_dispositivo_confiavel` e as constraints de
+integridade multi-tenant (uniques por academia, checks e FKs
+compostas, nascendo `NOT VALID`). Com `0014`/`0015` pendentes,
+o cenário `pronto_0014` aplica as três no mesmo ritual:
+simulação, backup conferido, frase
+`APLICAR MIGRATIONS 0014 0015 0016` e pós-checagem em
+`ja_aplicadas` (15 de 15 tabelas `plataforma_*`). Depois,
+reiniciar o servidor e fazer login de novo (sessões antigas
+não migram para o PostgreSQL).

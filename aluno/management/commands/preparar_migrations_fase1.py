@@ -527,6 +527,79 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         "sobre schema atual e quebraria no meio"]
 
 
+def coletar_estado():
+    """Le (somente leitura) o alias erp e classifica o cenario.
+
+    Retorna dict com cenario, motivos, registros, tabelas e as
+    migrations do app aluno ainda pendentes, na ordem do disco.
+    Reusado pelo ritual automatizado (ritual_migrations) para a
+    pre e a pos-checagem serem exatamente a mesma classificacao.
+    Nao mostra segredo nem dado pessoal.
+    """
+    if "erp" not in settings.DATABASES:
+        raise CommandError(
+            "Alias erp nao configurado: preencha ERP_DB_HOST, "
+            "ERP_DB_NAME, ERP_DB_USER e ERP_DB_PASSWORD no .env "
+            "local. Nada foi lido nem gravado.")
+    conexao = connections["erp"]
+    try:
+        with conexao.cursor() as cursor:
+            if conexao.vendor == "postgresql":
+                cursor.execute("SET TRANSACTION READ ONLY")
+            tabelas = set(conexao.introspection.table_names(cursor))
+            colunas = {}
+            for tabela in tabelas:
+                descricao = conexao.introspection.get_table_description(
+                    cursor, tabela)
+                colunas[tabela] = {
+                    campo.name: campo.internal_size
+                    for campo in descricao
+                }
+            registros = set()
+            if "django_migrations" in tabelas:
+                cursor.execute(
+                    "SELECT app, name FROM django_migrations")
+                registros = {
+                    (app, nome) for app, nome in cursor.fetchall()}
+        loader = MigrationLoader(conexao, load=False)
+        loader.load_disk()
+        migrations_internas = {
+            chave for chave in loader.disk_migrations
+            if chave[0] in APPS_INTERNOS
+        }
+        migrations_aluno_disco = sorted(
+            nome for app, nome in loader.disk_migrations
+            if app == "aluno")
+    except CommandError:
+        raise
+    except Exception as exc:
+        raise CommandError(
+            "Falha na pre-checagem somente leitura "
+            f"({exc.__class__.__name__}). Confira o .env local e "
+            "rode validar_conexao_orm. Nada foi gravado."
+        ) from exc
+    finally:
+        conexao.close()
+    cenario, motivos = classificar(
+        registros, tabelas, colunas, migrations_internas)
+    aplicadas = {nome for app, nome in registros if app == "aluno"}
+    pendentes = [
+        nome for nome in migrations_aluno_disco
+        if nome not in aplicadas]
+    return {
+        "cenario": cenario,
+        "motivos": motivos,
+        "registros": registros,
+        "tabelas": tabelas,
+        "colunas": colunas,
+        "pendentes": pendentes,
+        "migrations_aluno_disco": migrations_aluno_disco,
+        "tabelas_plataforma_presentes": sum(
+            t in tabelas for t in TABELAS_PLATAFORMA),
+        "tabelas_plataforma_total": len(TABELAS_PLATAFORMA),
+    }
+
+
 class Command(BaseCommand):
     help = (
         "Pre-checagem somente leitura das migrations da Fase 1 no "
@@ -535,53 +608,17 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
-        if "erp" not in settings.DATABASES:
-            raise CommandError(
-                "Alias erp nao configurado: preencha ERP_DB_HOST, "
-                "ERP_DB_NAME, ERP_DB_USER e ERP_DB_PASSWORD no .env "
-                "local. Nada foi lido nem gravado.")
-        conexao = connections["erp"]
-        try:
-            with conexao.cursor() as cursor:
-                if conexao.vendor == "postgresql":
-                    cursor.execute("SET TRANSACTION READ ONLY")
-                tabelas = set(conexao.introspection.table_names(cursor))
-                colunas = {}
-                for tabela in tabelas:
-                    descricao = conexao.introspection.get_table_description(
-                        cursor, tabela)
-                    colunas[tabela] = {
-                        campo.name: campo.internal_size
-                        for campo in descricao
-                    }
-                registros = set()
-                if "django_migrations" in tabelas:
-                    cursor.execute(
-                        "SELECT app, name FROM django_migrations")
-                    registros = {(app, nome) for app, nome in cursor.fetchall()}
-            loader = MigrationLoader(conexao, load=False)
-            loader.load_disk()
-            migrations_internas = {
-                chave for chave in loader.disk_migrations
-                if chave[0] in APPS_INTERNOS
-            }
-        except Exception as exc:
-            raise CommandError(
-                "Falha na pre-checagem somente leitura "
-                f"({exc.__class__.__name__}). Confira o .env local e "
-                "rode validar_conexao_orm. Nada foi gravado."
-            ) from exc
-        finally:
-            conexao.close()
-
-        cenario, motivos = classificar(
-            registros, tabelas, colunas, migrations_internas)
+        estado = coletar_estado()
+        cenario = estado["cenario"]
+        motivos = estado["motivos"]
+        registros = estado["registros"]
+        tabelas = estado["tabelas"]
         self.stdout.write(f"Cenario: {cenario}")
         self.stdout.write(
             f"Registros em django_migrations: {len(registros)}; "
             f"tabelas plataforma_*: "
-            f"{sum(t in tabelas for t in TABELAS_PLATAFORMA)} de "
-            f"{len(TABELAS_PLATAFORMA)}.")
+            f"{estado['tabelas_plataforma_presentes']} de "
+            f"{estado['tabelas_plataforma_total']}.")
         if cenario == "parar":
             for motivo in motivos:
                 self.stdout.write(self.style.ERROR(f"PARAR: {motivo}"))
