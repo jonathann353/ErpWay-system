@@ -6,11 +6,11 @@
 <title>Bem-vindo | {% if academia_nome_sessao %}{{ academia_nome_sessao }}{% else %}Way Systems{% endif %}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
-<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226b">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226c">
 <meta http-equiv="refresh" content="20;url={{ destino }}">
 </head>
 <body>
-<main class="anim-fundo" data-animacao data-anim-destino="{{ destino }}"
+<main class="anim-fundo" data-animacao data-anim-modo="pos-login" data-anim-destino="{{ destino }}"
       data-anim-espera="{% if cards %}3000{% else %}2600{% endif %}"
       role="status" aria-label="Carregando o seu painel">
   {% if variante == 'particulas' %}<canvas aria-hidden="true"></canvas><div class="anim-veu"></div>{% endif %}
@@ -48,6 +48,6 @@
     <a class="anim-pular" href="{{ destino }}">Entrar agora</a>
   </div>
 </main>
-<script src="{% static 'js/animacoes.js' %}?v=20261226b"></script>
+<script src="{% static 'js/animacoes.js' %}?v=20261226c"></script>
 </body>
 </html>

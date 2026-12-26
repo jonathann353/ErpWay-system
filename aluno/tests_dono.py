@@ -691,8 +691,11 @@ class SeparacaoPapeisTests(AreaDoDonoBase):
     def test_logout_dono_encerra_sessao(self):
         self.entrar_como_dono()
         resposta = self.client.post(reverse("dono_logout"))
-        self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(resposta.url, "/dono/login/")
+        # Sessao encerrada ja; fechamento animado de 10s pulavel
+        # leva ao login do dono.
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(
+            resposta, 'content="10;url=/dono/login/"')
         self.assertNotIn("papel", self.client.session)
         resposta = self.client.get(reverse("dono_dashboard"))
         self.assertEqual(resposta.url, "/dono/login/")

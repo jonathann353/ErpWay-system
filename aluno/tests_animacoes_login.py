@@ -111,6 +111,8 @@ class TelaAnimacaoTests(SimpleTestCase):
         self.assertContains(resposta, "animacoes.css")
         self.assertContains(resposta, "animacoes.js")
         self.assertContains(resposta, "Pular")
+        self.assertContains(resposta, 'data-anim-modo="abertura"')
+        self.assertContains(resposta, 'data-anim-espera="10000"')
 
     def test_erro_de_login_nao_repete_animacao(self):
         with patch(
@@ -213,3 +215,35 @@ class ProgressoRealTests(SimpleTestCase):
         self.assertIn("fetch(destino", js)
         self.assertIn("preCarregarAtivos", js)
         self.assertIn("document.write(htmlPronto)", js)
+
+
+class FechamentoTests(SimpleTestCase):
+    def test_logout_encerra_sessao_e_mostra_fechamento_10s(self):
+        sessao(self.client, "admin")
+        resposta = self.client.post(reverse("logout"))
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotIn("papel", self.client.session)
+        self.assertContains(resposta, 'data-anim-modo="fechamento"')
+        self.assertContains(resposta, 'data-anim-espera="10000"')
+        self.assertContains(resposta, 'content="10;url=/"')
+        self.assertContains(resposta, "Pular")
+
+    def test_logout_dono_fechamento_para_login_dono(self):
+        sessao(self.client, "dono_plataforma")
+        resposta = self.client.post(reverse("dono_logout"))
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotIn("papel", self.client.session)
+        self.assertContains(
+            resposta, 'content="10;url=/dono/login/"')
+
+    def test_pos_login_tempo_inalterado_e_pular_imediato(self):
+        sessao(self.client, "aluno", cod_aluno=5,
+               animacao_destino="/perfil/5/")
+        resposta = self.client.get(reverse("bem_vindo"))
+        self.assertContains(resposta, 'data-anim-modo="pos-login"')
+        self.assertContains(resposta, 'data-anim-espera="2600"')
+        js = (Path(settings.BASE_DIR) / "static" / "js"
+              / "animacoes.js").read_text(encoding="utf-8")
+        self.assertIn('modo === "abertura"', js)
+        self.assertIn('modo === "fechamento"', js)
+        self.assertIn("Pular e imediato", js)

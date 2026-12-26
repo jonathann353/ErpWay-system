@@ -117,7 +117,7 @@ class DoisFatoresSemReusoTests(TestCase):
             self.client.get(
                 reverse("dono_dois_fatores")).status_code, 200)
         self.assertEqual(
-            self.client.post(reverse("dono_logout")).status_code, 302)
+            self.client.post(reverse("dono_logout")).status_code, 200)
 
     def test_confirmar_exige_senha_e_tem_limite(self):
         self.registro.ativo = False
@@ -162,9 +162,10 @@ class PostOnlyTests(TestCase):
         self.assertEqual(
             self.client.get(reverse("dono_logout")).status_code, 405)
         self.assertEqual(
-            self.client.post(reverse("logout")).status_code, 302)
+            self.client.post(reverse("logout")).status_code, 200)
+        sessao(self.client, admin, "admin")
         self.assertEqual(
-            self.client.post(reverse("dono_logout")).status_code, 302)
+            self.client.post(reverse("dono_logout")).status_code, 200)
 
     def test_sincronizar_pix_get_recusado(self):
         admin = get_user_model().objects.create_user("admin-pix-p6")

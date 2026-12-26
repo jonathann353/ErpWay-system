@@ -30,8 +30,11 @@ from .servicos import (  # noqa: F401  (compatibilidade)
 
 @require_POST
 def logout_view(request):
+    # Seguranca primeiro: a sessao encerra ja; a animacao de
+    # fechamento (10s, pulavel) vem depois, sem atrasa-la.
     request.session.flush()
-    return redirect('login')
+    return render(request, 'animacao_fechamento.html',
+                  {'destino': reverse('login')})
 
 
 def login_view(request):

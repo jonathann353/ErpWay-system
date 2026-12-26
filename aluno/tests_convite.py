@@ -307,7 +307,7 @@ class AceiteConviteTests(AreaDoDonoBase):
         self.assertContains(resposta, "suspensa", status_code=403)
         # Sair continua possivel.
         self.assertEqual(
-            self.anonimo.post(reverse("logout")).status_code, 302)
+            self.anonimo.post(reverse("logout")).status_code, 200)
         # Login novo tambem e recusado, mas com a mensagem
         # generica: motivo interno nao enumera no login.
         linha = {

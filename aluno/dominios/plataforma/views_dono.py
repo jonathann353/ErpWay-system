@@ -60,7 +60,8 @@ def dono_login(request):
 def dono_logout(request):
     """Sair da area do dono limpa a sessao inteira."""
     request.session.flush()
-    return redirect("dono_login")
+    return render(request, "animacao_fechamento.html",
+                  {"destino": "/dono/login/"})
 
 
 @never_cache

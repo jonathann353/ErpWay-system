@@ -1,0 +1,30 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Até logo | Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226c">
+<meta http-equiv="refresh" content="10;url={{ destino }}">
+</head>
+<body>
+<main class="anim-fundo" data-animacao data-anim-modo="fechamento"
+      data-anim-destino="{{ destino }}" data-anim-espera="10000"
+      role="status" aria-label="Encerrando a sessão">
+  <canvas aria-hidden="true"></canvas><div class="anim-veu"></div>
+  <div class="anim-centro">
+    <div class="anim-logo" aria-hidden="true">W</div>
+    <p class="anim-sub">Gestão para academias</p>
+    <h1 class="anim-nome">Way Systems</h1>
+    <p class="anim-desc">Até logo</p>
+    <div class="anim-linha" aria-hidden="true"></div>
+    <div class="anim-barra" data-anim-progresso role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    <p class="anim-etapa" data-anim-etapa>Encerrando a sessão… <b data-anim-pct>0%</b></p>
+    <a class="anim-pular" href="{{ destino }}">Pular</a>
+  </div>
+</main>
+<script src="{% static 'js/animacoes.js' %}?v=20261226c"></script>
+</body>
+</html>

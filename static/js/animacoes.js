@@ -160,8 +160,12 @@
     particulas(raiz.querySelector("canvas"));
     contar(raiz);
     var destino = raiz.getAttribute("data-anim-destino") || "";
+    var modo = raiz.getAttribute("data-anim-modo") || "";
+    var espera = parseInt(
+      raiz.getAttribute("data-anim-espera") || "0", 10);
     var comecou = Date.now();
-    var minimo = reduzido ? 0 : (destino ? 1100 : 1400);
+    var minimo = reduzido ? 0 :
+      (modo === "pos-login" ? 1100 : espera);
     var encerrado = false;
     var htmlPronto = null;
 
@@ -212,28 +216,47 @@
         window.location.assign(destino);
         return;
       }
-      quandoMinimo();
+      /* Pular e imediato: os 10s da abertura/fechamento sao
+         o tempo maximo da animacao, nunca uma espera forcada. */
+      revelar();
     }
     raiz.addEventListener("click", pular);
     document.addEventListener("keydown", pular);
 
-    if (!destino) {
-      /* Abertura do login: barra segue o carregamento da pagina. */
-      progresso(raiz, 35, "Carregando…");
-      var carregou = document.readyState === "complete";
+    if (modo === "abertura" || modo === "fechamento") {
+      /* Abertura e fechamento duram 10s (data-anim-espera),
+         pulaveis a qualquer momento. No fechamento a sessao
+         ja foi encerrada no servidor antes desta tela: a
+         animacao nunca atrasa a seguranca. A barra acompanha
+         o tempo decorrido; na abertura, se a pagina ainda
+         estiver carregando aos 10s, espera o load. */
+      var etapa = modo === "abertura" ?
+        "Carregando…" : "Encerrando a sessão…";
+      var carregou = modo === "fechamento" ||
+        document.readyState === "complete";
       if (!carregou) {
         window.addEventListener("load", function () {
           carregou = true;
-          progresso(raiz, 92, "Carregando…");
-          quandoMinimo();
+          if (Date.now() - comecou >= minimo) revelar();
         });
-        window.setTimeout(function () {
-          if (!carregou) quandoMinimo();
-        }, 3000);
-      } else {
-        progresso(raiz, 92, "Carregando…");
-        quandoMinimo();
       }
+      if (reduzido) {
+        revelar();
+        return;
+      }
+      var relogio = window.setInterval(function () {
+        if (encerrado) {
+          window.clearInterval(relogio);
+          return;
+        }
+        var fracao = Math.min(
+          (Date.now() - comecou) / minimo, 1);
+        progresso(raiz, fracao * 100, etapa);
+        if (fracao >= 1 && carregou) {
+          window.clearInterval(relogio);
+          revelar();
+        }
+      }, 100);
       return;
     }
 

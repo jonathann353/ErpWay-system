@@ -1,9 +1,14 @@
 # Animações de entrada e pós-login
 
 - Entrada/login: versão 1 (partículas e anéis grafite/amarelo,
-  logo e nome, barra de carregamento); o formulário já está
-  atrás e surge quando a animação sai. Erro de login não
-  repete a animação.
+  logo e nome, barra de carregamento) por 10 segundos,
+  pulável a qualquer momento; o formulário já está atrás e
+  surge quando a animação sai. Erro de login não repete a
+  animação.
+- Fechamento/logout (academia e dono): mesma animação por
+  10 segundos, pulável, depois de a sessão já ter sido
+  encerrada no servidor — a animação nunca atrasa o
+  encerramento por segurança.
 - Pós-login (`/bem-vindo/`, destino guardado na sessão com uso
   único e validado como caminho interno): admin vê variação da
   versão 1 com logo/nome da unidade, instrutor a versão 3
