@@ -52,7 +52,7 @@ def enviar_aviso_status(contexto, papel, nome, email, ativo,
             'válido no cadastro. Avise a pessoa por outro canal.')
     if not convites.email_configurado():
         return 'warning', (
-            f'Aviso por e-mail pendente para {email}: SMTP não '
+            f'Aviso por e-mail pendente para {email}: e-mail não '
             'configurado. O status foi alterado; avise a pessoa '
             'por outro canal.')
     motivo = limpar_none(motivo)

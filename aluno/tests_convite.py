@@ -82,7 +82,7 @@ class EnvioConviteTests(AreaDoDonoBase):
             acao="convite_envio_falhou", academia=academia)
         self.assertEqual(falha.detalhes["motivo"],
                          convites.MOTIVO_SMTP_NAO_CONFIGURADO)
-        self.assertContains(resposta, "SMTP não configurado")
+        self.assertContains(resposta, "e-mail não configurado")
 
     def test_falha_smtp_nao_derruba_cadastro_e_fica_pendente(self):
         with patch.object(convites, "send_mail",

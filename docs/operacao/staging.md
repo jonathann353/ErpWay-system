@@ -119,3 +119,14 @@ commit, smoke de staging verde no mesmo commit e ritual de
 backup conferido do banco de produção antes de qualquer
 migration. Deploy de produção manual no painel.
 Rollback: `docs/operacao/rollback.md`.
+
+## E-mail no staging (Gmail API HTTPS)
+
+SMTP é bloqueado no Render free (convite falhou com `OSError`).
+O blueprint declara `ERP_EMAIL_BACKEND=gmail_api`; preencher no
+painel, sem commitar valores: `ERP_GMAIL_CLIENT_ID`,
+`ERP_GMAIL_CLIENT_SECRET`, `ERP_GMAIL_REFRESH_TOKEN` e
+`ERP_EMAIL_FROM` (remetente da conta Gmail autorizada). App OAuth
+externo em teste emite refresh token de vida curta (`invalid_grant`
+depois): publicar o app (branding, home e privacidade públicas)
+antes de gerar o token. Local continua SMTP como fallback.

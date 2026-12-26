@@ -35,7 +35,7 @@ MOTIVO_MIGRATION_0005_PENDENTE = "migration_0005_pendente"
 
 MOTIVOS_ROTULOS = {
     MOTIVO_SMTP_NAO_CONFIGURADO:
-        "envio pendente: SMTP não configurado",
+        "envio pendente: e-mail não configurado",
     MOTIVO_MIGRATION_PENDENTE:
         "envio pendente: aguardando a migration 0004 "
         "(vínculo do responsável)",
@@ -76,6 +76,10 @@ def email_configurado():
         # Teste local/suite: o "envio" nao sai da maquina, mas o
         # remetente precisa estar configurado de proposito.
         return True
+    if backend.endswith("GmailApiEmailBackend"):
+        return all(getattr(settings, nome, "") for nome in (
+            "ERP_GMAIL_CLIENT_ID", "ERP_GMAIL_CLIENT_SECRET",
+            "ERP_GMAIL_REFRESH_TOKEN"))
     if backend.endswith("smtp.EmailBackend"):
         if not getattr(settings, "EMAIL_HOST", ""):
             return False

@@ -8,8 +8,8 @@
 # demorar para acordar; filesystem efemero; uma instancia; sem shell,
 # sem one-off job e sem preDeployCommand (recurso pago). Key Value
 # free e somente memoria: reiniciar apaga cache/rate-limit, nunca dado
-# do banco. SMTP nas portas usuais pode ser bloqueado no free; convite
-# por e-mail so fica provado com provedor compativel configurado.
+# do banco. SMTP e bloqueado no free (OSError provado no convite):
+# e-mail sai pela Gmail API HTTPS (ERP_EMAIL_BACKEND=gmail_api).
 # Migration nao roda no deploy: antes de publicar codigo que depende
 # de schema novo, rodar o ritual manual contra o banco de staging.
 # Deploy e manual (autoDeployTrigger: "off"), depois do CI verde.
@@ -70,6 +70,14 @@ services:
       - key: ERP_PLATFORM_OWNER_USERNAMES
         sync: false
       - key: ERP_2FA_ENCRYPTION_KEY
+        sync: false
+      - key: ERP_EMAIL_BACKEND
+        value: gmail_api
+      - key: ERP_GMAIL_CLIENT_ID
+        sync: false
+      - key: ERP_GMAIL_CLIENT_SECRET
+        sync: false
+      - key: ERP_GMAIL_REFRESH_TOKEN
         sync: false
       - key: ERP_EMAIL_HOST
         sync: false

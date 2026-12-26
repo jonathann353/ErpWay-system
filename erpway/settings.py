@@ -298,6 +298,9 @@ EMAIL_BACKEND = os.environ.get(
     "django.core.mail.backends.smtp.EmailBackend")
 if EMAIL_BACKEND in ("console", "locmem"):
     EMAIL_BACKEND = f"django.core.mail.backends.{EMAIL_BACKEND}.EmailBackend"
+elif EMAIL_BACKEND in ("gmail_api", "gmail"):
+    # HTTPS (443): caminho para host que bloqueia SMTP (Render free).
+    EMAIL_BACKEND = "erpway.email_backends.GmailApiEmailBackend"
 EMAIL_HOST = os.environ.get("ERP_EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("ERP_EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("ERP_EMAIL_HOST_USER", "")
@@ -308,6 +311,11 @@ EMAIL_USE_SSL = os.environ.get("ERP_EMAIL_USE_SSL", "0").strip().lower() \
     in {"1", "true", "yes", "on"}
 EMAIL_TIMEOUT = int(os.environ.get("ERP_EMAIL_TIMEOUT", "10"))
 DEFAULT_FROM_EMAIL = os.environ.get("ERP_EMAIL_FROM", "")
+# Gmail API OAuth (somente nomes; valores no painel/.env local).
+ERP_GMAIL_CLIENT_ID = os.environ.get("ERP_GMAIL_CLIENT_ID", "")
+ERP_GMAIL_CLIENT_SECRET = os.environ.get("ERP_GMAIL_CLIENT_SECRET", "")
+ERP_GMAIL_REFRESH_TOKEN = os.environ.get("ERP_GMAIL_REFRESH_TOKEN", "")
+ERP_GMAIL_USER_ID = os.environ.get("ERP_GMAIL_USER_ID", "me")
 ERP_BASE_URL = os.environ.get("ERP_BASE_URL", "").rstrip("/")
 
 # Ambiente declarado (H08): desenvolvimento (padrao), teste,

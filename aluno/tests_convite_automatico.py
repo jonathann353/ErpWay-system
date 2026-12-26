@@ -141,7 +141,7 @@ class ConviteAutomaticoTests(DominioEspelhoBase):
         self.assertIsNone(convite.enviado_em)
         mensagens = self._mensagens(resposta)
         self.assertTrue(any(
-            nivel == "warning" and "SMTP não configurado" in texto
+            nivel == "warning" and "e-mail não configurado" in texto
             for nivel, texto in mensagens))
 
     def test_trocar_usuario_sugerido_salva_o_escolhido(self):
