@@ -247,3 +247,20 @@ class FechamentoTests(SimpleTestCase):
         self.assertIn('modo === "abertura"', js)
         self.assertIn('modo === "fechamento"', js)
         self.assertIn("Pular e imediato", js)
+
+
+class FundoAnimadoLoginTests(SimpleTestCase):
+    def test_fundo_atras_do_login_sem_bloquear(self):
+        resposta = self.client.get(reverse("login"))
+        self.assertContains(resposta, "data-login-fundo")
+        self.assertContains(resposta, 'aria-hidden="true"')
+        css = (Path(settings.BASE_DIR) / "static" / "css"
+               / "animacoes.css").read_text(encoding="utf-8")
+        self.assertIn(".login-fundo-animado{position:fixed", css)
+        self.assertIn("pointer-events:none", css)
+        self.assertIn("body.login-com-fundo .erp-auth-split", css)
+        js = (Path(settings.BASE_DIR) / "static" / "js"
+              / "animacoes.js").read_text(encoding="utf-8")
+        self.assertIn("data-login-fundo", js)
+        self.assertIn("document.hidden", js)
+        self.assertIn("prefers-reduced-motion", js)

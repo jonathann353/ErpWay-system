@@ -4,7 +4,10 @@
   logo e nome, barra de carregamento) por 10 segundos,
   pulável a qualquer momento; o formulário já está atrás e
   surge quando a animação sai. Erro de login não repete a
-  animação.
+  animação. Depois dela, partículas e anéis suaves seguem
+  como fundo atrás do login (sem bloquear leitura, clique ou
+  teclado; pausam com a aba oculta e ficam parados com
+  movimento reduzido).
 - Fechamento/logout (academia e dono): mesma animação por
   10 segundos, pulável, depois de a sessão já ter sido
   encerrada no servidor — a animação nunca atrasa o

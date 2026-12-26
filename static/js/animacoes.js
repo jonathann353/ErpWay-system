@@ -8,8 +8,9 @@
   var reduzido = window.matchMedia &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  function particulas(canvas) {
-    if (!canvas || reduzido) return;
+  function particulas(canvas, suave) {
+    if (!canvas) return;
+    if (reduzido && !suave) return;
     var ctx = canvas.getContext("2d");
     if (!ctx) return;
     var largura, altura, pontos = [], mouse = { x: 0, y: 0 }, tempo = 0;
@@ -21,13 +22,16 @@
       canvas.height = altura * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       pontos = [];
-      for (var i = 0; i < 150; i++) {
+      var total = suave
+        ? Math.min(70, Math.max(36, Math.round(largura / 18)))
+        : 150;
+      for (var i = 0; i < total; i++) {
         pontos.push({
           x: Math.random() * largura,
           y: Math.random() * altura,
           z: Math.random() * 2 + 0.3,
           tamanho: Math.random() * 2,
-          velocidade: Math.random() * 0.8 + 0.2
+          velocidade: (Math.random() * 0.8 + 0.2) * (suave ? 0.45 : 1)
         });
       }
     }
@@ -37,9 +41,14 @@
       mouse.x = (evento.clientX - largura / 2) * 0.015;
       mouse.y = (evento.clientY - altura / 2) * 0.015;
     });
-    (function desenhar() {
+    function desenhar() {
       if (!document.body.contains(canvas)) return;
-      tempo += 0.008;
+      if (document.hidden ||
+          (suave && document.querySelector(".anim-fundo"))) {
+        window.requestAnimationFrame(desenhar);
+        return;
+      }
+      tempo += suave ? 0.004 : 0.008;
       ctx.clearRect(0, 0, largura, altura);
       pontos.forEach(function (p) {
         p.y -= p.velocidade * p.z;
@@ -47,7 +56,7 @@
         if (p.y < 0) { p.y = altura; p.x = Math.random() * largura; }
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.tamanho * p.z, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,208,0," + (0.18 + p.z * 0.24) + ")";
+        ctx.fillStyle = "rgba(255,208,0," + ((0.18 + p.z * 0.24) * (suave ? 0.8 : 1)) + ")";
         ctx.shadowBlur = 12;
         ctx.shadowColor = "#ffd000";
         ctx.fill();
@@ -59,15 +68,19 @@
           largura / 2 + mouse.x, altura / 2 + mouse.y,
           180 + i * 75 + Math.sin(tempo) * 12, 60 + i * 35,
           tempo * (i % 2 ? 1 : -1), 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(255,208,0," + (0.13 - i * 0.028) + ")";
+        ctx.strokeStyle = "rgba(255,208,0," + ((0.13 - i * 0.028) * (suave ? 0.85 : 1)) + ")";
         ctx.lineWidth = 1;
         ctx.shadowBlur = 15;
         ctx.shadowColor = "#ffd000";
         ctx.stroke();
         ctx.shadowBlur = 0;
       }
-      window.requestAnimationFrame(desenhar);
-    })();
+      if (!reduzido) window.requestAnimationFrame(desenhar);
+    }
+    desenhar();
+    if (reduzido) {
+      window.addEventListener("resize", desenhar);
+    }
   }
 
   function contar(raiz) {
@@ -155,6 +168,11 @@
       });
     }));
   }
+
+  document.querySelectorAll("[data-login-fundo]").forEach(
+    function (fundo) {
+      particulas(fundo.querySelector("canvas"), true);
+    });
 
   document.querySelectorAll("[data-animacao]").forEach(function (raiz) {
     particulas(raiz.querySelector("canvas"));

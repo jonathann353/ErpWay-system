@@ -66,3 +66,11 @@
   .anim-fundo *{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}
   .anim-linha{width:220px}
 }
+
+/* Fundo animado permanente atras do login (suave). */
+.login-fundo-animado{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:radial-gradient(900px 560px at 88% 8%,rgba(255,208,0,.10),transparent 60%),radial-gradient(760px 520px at 12% 88%,rgba(255,208,0,.06),transparent 62%),#060607}
+.login-fundo-animado canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.8}
+.login-fundo-veu{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 18%,rgba(0,0,0,.58) 100%)}
+body.login-com-fundo .erp-auth-split,body.login-com-fundo .pv-rodape{position:relative;z-index:1}
+body.login-com-fundo .erp-auth-split{background:transparent}
+@media (prefers-reduced-motion:reduce){.login-fundo-animado canvas{opacity:.35}}

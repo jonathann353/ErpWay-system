@@ -6,9 +6,10 @@
 <title>Login | Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
-<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226c">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226d">
 </head>
-<body>
+<body class="login-com-fundo">
+<div class="login-fundo-animado" data-login-fundo aria-hidden="true"><canvas></canvas><div class="login-fundo-veu"></div></div>
 {% if not error %}
 <div class="anim-fundo" data-animacao data-anim-modo="abertura" data-anim-espera="10000" role="status" aria-label="Carregando">
   <canvas aria-hidden="true"></canvas><div class="anim-veu"></div>
@@ -62,6 +63,6 @@
 </main>
 {% include "rodape.html" %}
 {% include "feedback.html" %}
-<script src="{% static 'js/animacoes.js' %}?v=20261226c"></script>
+<script src="{% static 'js/animacoes.js' %}?v=20261226d"></script>
 </body>
 </html>
