@@ -49,9 +49,25 @@ Regra: **CI vermelho não deploya**, nem staging nem produção.
    do Supabase staging, `SUPABASE_*` staging, `MERCADO_PAGO_*` de
    **teste**, `ERP_PLATFORM_OWNER_USERNAMES`, chave 2FA nova,
    e-mail de teste. `REDIS_URL` vem do Key Value do blueprint.
-4. Migration é ritual manual, porque `preDeployCommand` é pago e
-   o free não tem shell/one-off job. Antes do primeiro deploy e
-   antes de publicar código que depende de schema novo: na
+4. Banco novo e vazio (Supabase recém-criado, sem tabela nenhuma)
+   não entra no ritual: a pré-checagem classifica `parar` porque
+   as tabelas vivas não existem. O caminho dele é o bootstrap,
+   na mesma sessão de terminal do passo abaixo apontando para
+   staging: `python manage.py bootstrap_banco_vazio` (simulação:
+   prova o schema `public` vazio e mostra o plano, sem gravar) e
+   depois `python manage.py bootstrap_banco_vazio --aplicar`,
+   digitando a frase exata `CRIAR BANCO DO ZERO`. Ele cria as 9
+   tabelas vivas base sem dado, roda `migrate --database=erp`
+   (apps internos + aluno 0001–0016 na ordem), liga RLS sem
+   policy e pós-checa `ja_aplicadas` com 15 de 15
+   `plataforma_*`. Qualquer objeto já existente no `public`
+   recusa o comando inteiro: banco com estrutura ou dado nunca
+   é tocado pelo bootstrap. Se a pós-checagem não fechar, não
+   rodar de novo por cima: apagar o banco novo no painel e
+   recomeçar.
+5. Migration em banco que já existe é ritual manual, porque
+   `preDeployCommand` é pago e o free não tem shell/one-off job.
+   Antes de publicar código que depende de schema novo: na
    máquina local, numa sessão de terminal apontando `ERP_DB_*`
    para o banco de **staging** (valores só no terminal/painel,
    nunca no chat), com `ERP_AMBIENTE=staging`,
@@ -66,13 +82,13 @@ Regra: **CI vermelho não deploya**, nem staging nem produção.
    `docs/fase1/aplicar-migrations.md`. Nunca rodar o ritual
    apontando para produção por engano: conferir o host de
    staging antes da frase de confirmação.
-5. Deploy manual do staging no painel
+6. Deploy manual do staging no painel
    (`autoDeployTrigger: "off"`). O deploy não roda migration.
-6. Criar o dono de staging também é comando local contra o banco
+7. Criar o dono de staging também é comando local contra o banco
    de staging (sem shell no free), na mesma sessão de terminal
-   do passo 4: `python manage.py criar_dono_plataforma`, depois
+   do passo 5: `python manage.py criar_dono_plataforma`, depois
    ativar o 2FA pela tela do dono já no ar.
-7. Seed demo (fake, idempotente), idem local contra staging:
+8. Seed demo (fake, idempotente), idem local contra staging:
    `python manage.py seed_demo_staging` (simula) e depois com
    `--aplicar --confirmo "SEED DEMO STAGING"`. Recusa em produção.
 
