@@ -48,13 +48,14 @@ from ...models_espelho import (
     PlanoEspelho,
     TreinoEspelho,
 )
-from . import imagens, leituras_orm, schema
+from . import dispositivos, imagens, leituras_orm, schema
 from ...models_plataforma import (
     AuditoriaPlataforma,
     ConferenciaCadastro,
     ConsentimentoTitular,
     ConviteAcademia,
     ConvitePrimeiroAcesso,
+    DispositivoConfiavel,
     ItemImportacao,
     LoteImportacao,
     SolicitacaoTitular,
@@ -397,6 +398,16 @@ def exportar_titular(papel, codigo, academia_id):
     foto = imagens.metadado(
         academia_id, imagens.TIPO_POR_PAPEL[papel], codigo)
     dados["foto_perfil"] = foto or {"presente": False}
+    # Dispositivos: metadados minimizados, nunca hashes/tokens.
+    dados["dispositivos_confiaveis"] = []
+    if usuario_id and dispositivos.disponivel():
+        dados["dispositivos_confiaveis"] = [
+            _linha(d, ("papel", "rotulo", "ultimo_step_up_em",
+                       "ultimo_uso_em", "revogado_em", "expira_em",
+                       "criado_em"))
+            for d in DispositivoConfiavel.objects.using(uso).filter(
+                usuario_id=usuario_id, academia_id=academia_id,
+                papel=papel).order_by("id")]
     dados["notificacoes"] = [
         _linha(n, ("id", "tipo", "titulo", "mensagem", "lida",
                    "lida_em", "criado_em", "ator_papel",
@@ -1103,6 +1114,11 @@ def _anonimizar(solicitacao):
                     apagadas += Session.objects.using(uso).filter(
                         pk=sessao.pk).delete()[0]
             contagens["sessoes_removidas"] = apagadas
+        if dispositivos.disponivel():
+            apagados, _ = DispositivoConfiavel.objects.using(
+                uso).filter(usuario_id=usuario_id,
+                            academia_id=academia_id).delete()
+            contagens["dispositivos_removidos"] = apagados
         from django.contrib.auth import get_user_model
         total_conta = _atualizar(
             contagens, "conta",

@@ -15,9 +15,8 @@ from ...models_plataforma import Academia, ConfiguracaoAcademia
 
 PLANOS_SAAS = ("Essencial", "Profissional", "Premium")
 
-# Modulos de pagamento exibidos no perfil da academia, na ordem da
-# previa aprovada. Os demais modulos da plataforma (aulas
-# experimentais, notificacoes, relatorios, regua) seguem o padrao.
+# Módulos exibidos no perfil da academia: pagamentos e os
+# operacionais implementados, todos alternáveis pelo dono (M02).
 MODULOS_PAGAMENTO = (
     ("pix_manual", "Pix manual", "Atual",
      "QR Pix gerado na hora, como já funciona hoje."),
@@ -31,6 +30,12 @@ MODULOS_PAGAMENTO = (
      "Plano longo parcelado no cartão de crédito."),
     ("baixa_manual", "Baixa manual", "Fase seguinte",
      "Recebimento fora do sistema registrado na recepção."),
+    ("aulas_experimentais", "Aulas experimentais", "Atual",
+     "Agenda, presença, falta e conversão em aluno."),
+    ("notificacoes", "Notificações", "Atual",
+     "Avisos internos entre admin, instrutor e aluno."),
+    ("relatorios_pdf", "Relatórios", "Atual",
+     "Relatório CSV e PDFs da academia."),
 )
 
 

@@ -1024,3 +1024,51 @@ class ImagemArmazenada(models.Model):
     def __str__(self):
         return (f"{self.tipo} da academia {self.academia_id} "
                 f"({self.tamanho_bytes} bytes)")
+
+
+class DispositivoConfiavel(models.Model):
+    """Vínculo minimizado sessão-dispositivo (Pacote 7).
+
+    Só hashes HMAC do identificador do aparelho, do fingerprint
+    grosseiro (navegador/sistema/idioma) e da rede aproximada;
+    nunca User-Agent bruto, IP preciso ou token do cookie. A
+    geração da família detecta reuso de cookie antigo após
+    rotação: geração menor revoga a família inteira. Expira e é
+    expurgado pela retenção LGPD.
+    """
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="dispositivos_confiaveis")
+    academia = models.ForeignKey(
+        Academia, null=True, blank=True, on_delete=models.CASCADE,
+        related_name="dispositivos_confiaveis")
+    papel = models.CharField(max_length=20)
+    familia_hash = models.CharField(max_length=64, unique=True)
+    geracao = models.PositiveIntegerField(default=1)
+    dispositivo_hash = models.CharField(max_length=64)
+    fingerprint_hash = models.CharField(max_length=64)
+    rede_hash = models.CharField(max_length=64, blank=True)
+    rotulo = models.CharField(max_length=80, blank=True)
+    ultimo_step_up_em = models.DateTimeField(null=True, blank=True)
+    ultimo_uso_em = models.DateTimeField(auto_now=True)
+    revogado_em = models.DateTimeField(null=True, blank=True)
+    expira_em = models.DateTimeField()
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_dispositivo_confiavel"
+        ordering = ["-ultimo_uso_em"]
+        indexes = [
+            models.Index(fields=["usuario", "papel", "-ultimo_uso_em"],
+                         name="dispositivo_usuario_idx"),
+            models.Index(fields=["academia", "-ultimo_uso_em"],
+                         name="dispositivo_academia_idx"),
+            models.Index(fields=["expira_em"],
+                         name="dispositivo_expira_idx"),
+        ]
+
+    def __str__(self):
+        return f"Dispositivo {self.rotulo or self.papel} ({self.papel})"

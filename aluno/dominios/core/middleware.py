@@ -36,7 +36,7 @@ from django.http import HttpResponseNotFound, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
-from ..core import tenant
+from ..core import dispositivos, tenant
 from ..contas.autenticacao import PAPEL_DONO_PLATAFORMA
 
 _PUBLICOS = ('/register/', '/webhook/', '/static/', '/favicon.ico',
@@ -45,7 +45,8 @@ _PUBLICOS = ('/register/', '/webhook/', '/static/', '/favicon.ico',
 
 # Rotas que o admin vinculado ainda alcanca com a academia
 # suspensa/cancelada: sair, login e o proprio aceite de convite.
-_LIVRES_BLOQUEIO = ('/logout/', '/static/', '/favicon.ico',
+_LIVRES_BLOQUEIO = ('/logout/', '/confirmar-dispositivo/',
+                    '/static/', '/favicon.ico',
                     '/convite/', '/dono/login/',
                     '/privacidade/', '/termos/', '/healthz/',
                     '/meus-dados/')
@@ -57,9 +58,23 @@ _LIVRES_SOMENTE_LEITURA = ('/logout/', '/notificacoes/lidas/',
                            '/webhook/', '/convite/', '/dono/',
                            '/meus-dados/')
 _METODOS_ESCRITA = ('POST', 'PUT', 'PATCH', 'DELETE')
+_LIVRES_DISPOSITIVO = (
+    '/confirmar-dispositivo/', '/logout/', '/dono/sair/',
+    '/dono/login/', '/static/', '/favicon.ico', '/privacidade/',
+    '/termos/', '/healthz/', '/webhook/', '/convite/')
+_SENSIVEIS_POST = (
+    '/Aluno/excluir/', '/instrutor/excluir/',
+    '/convite-primeiro-acesso/', '/importacao/',
+    '/dono/academias/')
+_SENSIVEIS_QUALQUER = (
+    '/meus-dados/exportar.', '/meus-dados/academia.')
+
 logger = logging.getLogger(__name__)
 _CACHE_REVALIDACAO_SEGUNDOS = 20
 _TOLERANCIA_TRANSITORIA_SEGUNDOS = 300
+_MODULOS_SNAPSHOT = (
+    'pix_manual', 'aulas_experimentais', 'notificacoes',
+    'relatorios_pdf')
 MENSAGEM_SOMENTE_LEITURA = (
     'Período de teste encerrado: a academia está somente leitura. '
     'Você pode consultar os dados, mas não cadastrar, editar, '
@@ -75,7 +90,8 @@ class SimpleUserMiddleware:
         request.academia_obj = None
         request.somente_leitura = False
         request.trial_termina_em = None
-        request.pix_manual_ativo = True
+        request.pix_manual_ativo = False
+        request.modulos_ativos = {}
 
         if caminho.startswith('/plataforma/') or caminho == '/plataforma':
             return HttpResponseNotFound('Pagina nao encontrada.')
@@ -87,10 +103,15 @@ class SimpleUserMiddleware:
         if user_id and username:
             request.user = SimpleNamespace(
                 id=user_id, username=username, is_authenticated=True)
+            bloqueio_dispositivo = _exigir_dispositivo(
+                request, papel)
+            if bloqueio_dispositivo is not None:
+                return bloqueio_dispositivo
             if papel == PAPEL_DONO_PLATAFORMA:
                 # Dono so navega na propria area. Os logins ficam
                 # acessiveis para trocar de conta com flush no POST.
                 if not (caminho.startswith('/dono/')
+                        or caminho.startswith('/confirmar-dispositivo/')
                         or caminho.startswith(('/static/', '/favicon.ico',
                                                '/privacidade/',
                                                '/termos/',
@@ -104,6 +125,11 @@ class SimpleUserMiddleware:
                 bloqueio = _revalidar_sessao(request)
                 if bloqueio is not None:
                     return bloqueio
+                if not request.session.get('academia_id'):
+                    # Legado sem tenant: padrão histórico ligado.
+                    request.pix_manual_ativo = True
+                    request.modulos_ativos = {
+                        nome: True for nome in _MODULOS_SNAPSHOT}
         else:
             request.user = SimpleNamespace(is_authenticated=False)
             if caminho != '/' and not caminho.startswith(_PUBLICOS):
@@ -131,6 +157,71 @@ class SimpleUserMiddleware:
             finally:
                 tenant.restaurar(token)
         return self.get_response(request)
+
+
+def _resposta_step_up(request, motivo):
+    destino = request.get_full_path() if request.method == 'GET' else (
+        urlparse(request.headers.get('Referer') or '').path or '/')
+    url = reverse('confirmar_dispositivo') + '?next=' + destino
+    if request.headers.get('X-Requested-With') == 'fetch' \
+            or request.path.startswith(('/notificacoes/', '/pagamento/')):
+        return JsonResponse(
+            {'error': motivo, 'step_up_url': url}, status=403)
+    messages.warning(request, motivo)
+    return redirect(url)
+
+
+def _dono_tem_2fa(request):
+    try:
+        from ...models_plataforma import DoisFatoresDono
+        return DoisFatoresDono.objects.using(
+            dispositivos.alias()).filter(
+                usuario_id=request.session.get('user_id'),
+                ativo=True).exists()
+    except Exception:
+        return False
+
+
+def _exigir_dispositivo(request, papel):
+    caminho = request.path
+    if caminho == '/' or caminho.startswith(_LIVRES_DISPOSITIVO):
+        return None
+    if papel not in dispositivos.PAPEIS:
+        return None
+    from django.conf import settings
+    if not getattr(settings, 'ERP_VINCULO_DISPOSITIVO_ATIVO', True):
+        return None
+    estado = dispositivos.avaliar(request)
+    if estado == 'revogado':
+        request.session.flush()
+        if request.headers.get('X-Requested-With') == 'fetch':
+            return JsonResponse(
+                {'error': 'Sessão encerrada por segurança.'},
+                status=403)
+        messages.error(
+            request,
+            'Sua sessão foi encerrada por segurança. Entre novamente.')
+        return redirect(
+            'dono_login' if papel == PAPEL_DONO_PLATAFORMA else 'login')
+    if estado == 'step_up':
+        # Dono ainda sem 2FA precisa alcançar a ativação guiada;
+        # o gate dela exige senha e rate limit (Pacote 6), e o
+        # dashboard redireciona para lá antes do step-up.
+        if caminho.startswith('/dono/') and not _dono_tem_2fa(request):
+            return None
+        return _resposta_step_up(
+            request,
+            'Confirme que é você para continuar neste dispositivo.')
+    sensivel = caminho.startswith(_SENSIVEIS_QUALQUER) or (
+        request.method in _METODOS_ESCRITA and (
+            caminho.startswith(_SENSIVEIS_POST)
+            or '/cancelar/' in caminho
+            or caminho == '/meus-dados/'))
+    if sensivel and not dispositivos.step_up_recente(request):
+        return _resposta_step_up(
+            request,
+            'Confirme sua identidade para esta ação sensível.')
+    return None
 
 
 def _recusa_somente_leitura(request):
@@ -197,7 +288,15 @@ def _aplicar_snapshot(request):
     dados = _snapshot(request)
     if not dados:
         return False
-    pix = bool(dados.get('pix_manual_ativo', True))
+    modulos = dados.get('modulos_ativos')
+    if not isinstance(modulos, dict):
+        # Snapshot antigo só tinha Pix: os demais módulos não
+        # herdam o estado dele (M02); fecham até revalidar.
+        modulos = {'pix_manual': bool(
+            dados.get('pix_manual_ativo', False))}
+    modulos = {nome: bool(modulos.get(nome, False))
+               for nome in _MODULOS_SNAPSHOT}
+    pix = modulos['pix_manual']
     trial = dados.get('trial_termina_em')
     if isinstance(trial, str):
         try:
@@ -210,11 +309,12 @@ def _aplicar_snapshot(request):
         nome=dados.get('nome') or request.session.get('academia_nome')
         or 'Sua academia', status=dados.get('status') or 'ativa',
         trial_termina_em=trial)
-    academia.modulo_ativo = lambda _nome, _pix=pix: _pix
+    academia.modulo_ativo = lambda nome, _m=modulos: bool(_m.get(nome, False))
     request.academia_obj = academia
     request.somente_leitura = bool(dados.get('somente_leitura'))
     request.trial_termina_em = trial
     request.pix_manual_ativo = pix
+    request.modulos_ativos = modulos
     return True
 
 
@@ -230,6 +330,10 @@ def _salvar_snapshot(request, academia):
             academia.trial_termina_em.isoformat()
             if academia.trial_termina_em else None),
         'pix_manual_ativo': bool(request.pix_manual_ativo),
+        'modulos_ativos': {
+            nome: bool(getattr(request, 'modulos_ativos', {})
+                       .get(nome, False))
+            for nome in _MODULOS_SNAPSHOT},
     }
     request.session.modified = True
 
@@ -386,10 +490,17 @@ def _revalidar_sessao(request):
         request.somente_leitura = academia.somente_leitura
         request.trial_termina_em = academia.trial_termina_em
         try:
-            request.pix_manual_ativo = academia.modulo_ativo(
-                'pix_manual')
+            efetivos = academia.modulos_efetivos()
+            request.modulos_ativos = {
+                nome: bool(efetivos.get(nome, False))
+                for nome in _MODULOS_SNAPSHOT}
         except DatabaseError:
-            request.pix_manual_ativo = True
+            # M02: flag ilegível fecha todos os módulos da
+            # academia vinculada; nunca cobrança no escuro.
+            request.modulos_ativos = {
+                nome: False for nome in _MODULOS_SNAPSHOT}
+        request.pix_manual_ativo = request.modulos_ativos[
+            'pix_manual']
         resultado = _revalidar_registro(request, academia)
         if resultado is None:
             _salvar_snapshot(request, academia)

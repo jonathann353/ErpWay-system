@@ -22,6 +22,7 @@ from ..core.base import (
     status_bool, status_texto,
 )
 from ..core.servicos import ErroDominio, Resultado
+from ..core.validacao import dinheiro, inteiro, texto
 from ..pagamentos.servicos import (
     _todos_pagamentos_dashboard, consultar_planos_supabase,
 )
@@ -1038,16 +1039,19 @@ def cadastrar_instrutor(contexto, dados_post):
 
 def gerenciar_plano(contexto, dados_post):
     contexto.exigir_escrita()
-    nome = (dados_post.get('nome') or '').strip()
     try:
-        valor_mensal = float((dados_post.get('valor_mensal') or '0').replace(',', '.'))
-        matricula = float((dados_post.get('matricula') or '0').replace(',', '.'))
-    except ValueError:
-        raise ErroDominio('Valor do plano inválido.')
-    if not nome or valor_mensal <= 0:
-        raise ErroDominio('Informe nome e valor mensal do plano.')
-    dados = {"nome": nome, "valor_mensal": valor_mensal, "matricula": matricula}
-    plano_id = dados_post.get('plano_id')
+        nome = texto(dados_post.get('nome'), 'Nome do plano', 120, True)
+        valor_mensal = dinheiro(
+            dados_post.get('valor_mensal'), 'Valor mensal',
+            minimo_exclusivo=True)
+        matricula = dinheiro(
+            dados_post.get('matricula') or '0', 'Matrícula')
+        plano_id = (inteiro(dados_post.get('plano_id'), 'Plano', 1, 10 ** 18)
+                    if dados_post.get('plano_id') else None)
+    except ValueError as erro:
+        raise ErroDominio(str(erro))
+    dados = {"nome": nome, "valor_mensal": float(valor_mensal),
+             "matricula": float(matricula)}
     try:
         if plano_id and not base._linha('planos', 'id', plano_id):
             raise ErroDominio('', status=403)

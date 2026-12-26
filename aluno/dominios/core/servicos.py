@@ -53,6 +53,7 @@ class ContextoOperacao:
     notificar: object = None
     modulos: dict = field(default_factory=dict)
     base_url: str = ''
+    tenant_vinculado: bool = False
 
     @property
     def academia_id(self):
@@ -70,13 +71,16 @@ class ContextoOperacao:
         if nome in self.modulos:
             return bool(self.modulos[nome])
         if self.academia is None:
-            return True
+            # Legado sem tenant preservado; sessão vinculada cuja
+            # academia não pôde ser lida fecha o módulo (M02).
+            return not self.tenant_vinculado
         try:
             return bool(self.academia.modulo_ativo(nome))
         except Exception:
-            # Mesma postura da view (B04): falha ao ler a flag
-            # nao derruba a operacao da academia.
-            return True
+            # M02 fail-closed: academia vinculada com flag
+            # ilegível não opera módulo (principalmente cobrança)
+            # no escuro. Legado sem academia segue acima.
+            return False
 
     def exigir_modulo(self, nome, mensagem):
         if not self.modulo_ativo(nome):

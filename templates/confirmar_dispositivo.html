@@ -1,0 +1,42 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confirmar dispositivo | Way Systems</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+</head>
+<body>
+<main class="erp-auth-split">
+  <section class="erp-auth-hero">
+    <a class="erp-logo" href="{% url 'login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
+    <h1>Confirme que é você.</h1>
+    <p>Esta sessão apareceu em outro dispositivo ou precisa de uma confirmação recente para uma ação sensível. A troca de rede do celular, sozinha, não causa este pedido.</p>
+  </section>
+  <section class="erp-auth-card">
+    <h1>Confirmar dispositivo</h1>
+    <p class="sub">{{ rotulo|default:"Este dispositivo" }}. Depois da confirmação, avisaremos sua conta por e-mail quando houver um endereço cadastrado.</p>
+    {% if error %}<div class="erp-alert erp-alert-erro">{{ error }}</div>{% endif %}
+    <form method="POST" action="{% url 'confirmar_dispositivo' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% if dono %}
+      <div class="erp-field">
+        <label for="codigo" class="erp-label">Código do autenticador ou de recuperação</label>
+        <input type="text" id="codigo" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
+      </div>
+      {% else %}
+      <div class="erp-field">
+        <label for="senha" class="erp-label">Sua senha atual</label>
+        <input type="password" id="senha" name="senha" autocomplete="current-password" class="erp-input" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="erp-btn">Confirmar e continuar &rarr;</button>
+    </form>
+  </section>
+</main>
+{% include "rodape.html" %}
+{% include "feedback.html" %}
+</body>
+</html>

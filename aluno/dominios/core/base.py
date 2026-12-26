@@ -325,19 +325,25 @@ def contexto_operacao(request, modulos=None):
             request, *args, **kwargs),
         modulos=dict(modulos or {}),
         base_url=request.build_absolute_uri('/').rstrip('/'),
+        tenant_vinculado=bool(request.session.get('academia_id')),
     )
 
 
 def _modulo_ativo(request, nome):
-    """B04: flag da academia governa; legado sem tenant segue ligado."""
+    """Flag da academia governa; erro em tenant vinculado fecha.
+
+    Somente o legado realmente sem academia_id mantém o padrão
+    histórico ligado. Sessão vinculada sem academia legível ou
+    flag ilegível é fail-closed (M02), sobretudo em cobrança.
+    """
     academia = _academia_sessao(request)
     if academia is None:
-        return True
+        return not bool(request.session.get('academia_id'))
     try:
-        return academia.modulo_ativo(nome)
+        return bool(academia.modulo_ativo(nome))
     except Exception:
         logger.exception('Falha ao ler modulo %s da academia', nome)
-        return True
+        return False
 
 
 def _alunos_ativos_agora():
@@ -488,8 +494,9 @@ def notificacoes(request):
         return JsonResponse({'erro': 'Não autorizado.'}, status=403)
     try:
         desde = int(request.GET.get('desde') or 0)
-    except ValueError:
+    except (TypeError, ValueError):
         desde = 0
+    desde = min(max(desde, 0), 10 ** 18)
     return JsonResponse(servicos_notificacoes.listar(
         supabase, papel, codigo, desde))
 
@@ -502,9 +509,10 @@ def notificacoes_lidas(request):
     if papel is None:
         return JsonResponse({'erro': 'Não autorizado.'}, status=403)
     try:
-        dados = json.loads(request.body or '{}')
-    except json.JSONDecodeError:
-        dados = {}
+        from .validacao import corpo_json_objeto
+        dados = corpo_json_objeto(request) if request.body else {}
+    except ValueError:
+        return JsonResponse({'erro': 'Dados inválidos.'}, status=400)
     return JsonResponse(servicos_notificacoes.marcar_lidas(
         supabase, papel, codigo, dados), status=200)
 

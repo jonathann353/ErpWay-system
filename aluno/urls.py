@@ -4,7 +4,7 @@ from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import convites_views
 from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
-from .dominios.core import imagens_views, lgpd_views
+from .dominios.core import dispositivo_views, imagens_views, lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
 from .dominios.plataforma import academias as plataforma_academias
 from .dominios.plataforma import views_dono as plataforma_views
@@ -71,6 +71,8 @@ urlpatterns = [
     path('completar-cadastro/', importacao_views.completar_cadastro,
          name='completar_cadastro'),
     path('logout/', contas_views.logout_view, name='logout'),
+    path('confirmar-dispositivo/', dispositivo_views.confirmar_dispositivo,
+         name='confirmar_dispositivo'),
     path('Aluno/editar/<int:cod_aluno>/', views_admin.editar_aluno, name='editar_aluno'),
     path('buscar/', views_admin.buscar_global, name='buscar_global'),
     path('filtrar/', views_admin.filtrar_alunos, name='filtrar_alunos'),

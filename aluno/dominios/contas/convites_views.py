@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 
+from ..core import dispositivos
 from . import servicos_convite
 from .servicos_convite import (  # noqa: F401  (compatibilidade)
     PAPEIS_ROTULOS,
@@ -35,8 +36,9 @@ def _traduzir(request, resultado):
     for chave, valor in resultado.dados['sessao'].items():
         request.session[chave] = valor
     messages.success(request, resultado.mensagem)
-    return redirect(resultado.dados['destino'],
-                    *resultado.dados['args'])
+    resposta = redirect(resultado.dados['destino'],
+                        *resultado.dados['args'])
+    return dispositivos.vincular_primeiro_acesso(request, resposta)
 
 
 @never_cache

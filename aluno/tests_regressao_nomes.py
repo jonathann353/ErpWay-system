@@ -12,6 +12,7 @@ referenciado e nao definido, para o padrao nao voltar.
 """
 
 import ast
+import json
 import builtins
 import symtable
 from pathlib import Path
@@ -40,12 +41,12 @@ class CatalogoGifsRegressaoTests(SimpleTestCase):
 
     def test_catalogo_e_gif_do_treino_do_aluno(self):
         resposta = Mock()
-        resposta.json.return_value = [{
+        resposta.content = json.dumps([{
             'nome': 'Supino reto com barra',
             'slug': 'supino-reto-com-barra',
             'gif': 'supino-reto.gif',
             'instrucoes': 'Desca a barra ate o peito.',
-        }]
+        }]).encode()
         with patch.object(treinos_servicos.requests, 'get',
                           return_value=resposta):
             itens = treinos_servicos._catalogo_gifs()

@@ -4,7 +4,6 @@ Exercicio concluido pelo aluno e definitivo; instrutor so
 mexe nos alunos dele. A regra mora em ``servicos.py``.
 """
 
-import json
 import logging
 
 from django.contrib import messages
@@ -17,6 +16,7 @@ from ..core.base import (
     so_instrutor,
 )
 from ..core.servicos import ErroDominio
+from ..core.validacao import corpo_json_objeto
 from . import servicos
 from .servicos import (  # noqa: F401  (compatibilidade)
     CATALOGO_GIF_BASE,
@@ -114,8 +114,8 @@ def adicionar_treino(request):
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
     try:
-        dados = json.loads(request.body)
-    except json.JSONDecodeError:
+        dados = corpo_json_objeto(request)
+    except ValueError:
         return JsonResponse(
             {"message": "Dados inválidos no corpo da requisição."},
             status=400)
@@ -135,8 +135,8 @@ def adicionar_exercicios_ao_treino(request):
     if request.method != 'POST':
         return JsonResponse({"message": "Método não permitido."}, status=405)
     try:
-        dados = json.loads(request.body)
-    except json.JSONDecodeError:
+        dados = corpo_json_objeto(request)
+    except ValueError:
         logger.exception("Erro ao processar JSON de exercicios")
         return JsonResponse({"message": "Erro ao processar JSON."}, status=400)
     try:
@@ -158,8 +158,8 @@ def editar_exercicio(request, cod_exercicio):
         return JsonResponse({"message": "Método não permitido."},
                             status=405)
     try:
-        dados = json.loads(request.body)
-    except json.JSONDecodeError:
+        dados = corpo_json_objeto(request)
+    except ValueError:
         return JsonResponse(
             {"message": "Dados inválidos no corpo da requisição."},
             status=400)

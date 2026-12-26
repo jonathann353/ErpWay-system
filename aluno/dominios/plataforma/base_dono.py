@@ -24,7 +24,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from ..contas import autenticacao
-from ..core import schema
+from ..core import dispositivos, schema
 
 from ..contas import convites
 
@@ -471,7 +471,8 @@ def _concluir_login_dono(request, usuario):
     request.session["username"] = usuario["username"]
     request.session["user_id"] = usuario["id"]
     request.session["papel"] = autenticacao.PAPEL_DONO_PLATAFORMA
-    return redirect("dono_dashboard")
+    return dispositivos.vincular_primeiro_acesso(
+        request, redirect("dono_dashboard"))
 
 
 def _emitir_convite(ip, usuario, academia, acao="convite_criado"):

@@ -7,6 +7,7 @@ existe no sistema: relatorio nao inventa esse dado.
 
 import io
 import logging
+import math
 from datetime import date, datetime
 from xml.sax.saxutils import escape as xml_escape
 
@@ -28,7 +29,14 @@ class _EscritorLinhas:
         self.linhas = linhas
 
     def writerow(self, linha):
-        self.linhas.append(list(linha))
+        if len(self.linhas) >= 10000:
+            return
+        seguras = []
+        for celula in linha:
+            if isinstance(celula, str) and celula[:1] in ('=', '+', '-', '@', '\t', '\r'):
+                celula = "'" + celula
+            seguras.append(celula)
+        self.linhas.append(seguras)
 
 def linhas_relatorio_csv(contexto):
     contexto.exigir_modulo(
@@ -85,7 +93,7 @@ def linhas_relatorio_csv(contexto):
 def _grafico_imc_png(avaliacoes):
     """PNG (bytes) da evolução do IMC, ou None sem dados suficientes."""
     pontos = []
-    for a in avaliacoes or []:
+    for a in (avaliacoes or [])[:500]:
         if a.get("imc") in (None, ""):
             continue
         rotulo = str(a.get("data_avaliacao") or "")
@@ -94,9 +102,11 @@ def _grafico_imc_png(avaliacoes):
         except (ValueError, TypeError):
             pass
         try:
-            pontos.append((rotulo, float(a["imc"])))
+            imc = float(a["imc"])
         except (ValueError, TypeError):
             continue
+        if math.isfinite(imc) and 5 <= imc <= 100:
+            pontos.append((rotulo, imc))
     if not pontos:
         return None
     fig = plt.figure(figsize=(6, 3))

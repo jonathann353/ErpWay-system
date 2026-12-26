@@ -25,6 +25,7 @@ from ..core.base import (
 )
 from ..core.servicos import ErroDominio, Resultado
 from ..core.validade import parse_data, status_validade
+from ..core.validacao import inteiro, numero_finito, texto
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,11 @@ def _notificar(contexto, destinatarios, *args, **kwargs):
 
 
 
-CATALOGO_GIF_BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/'
+# Commit fixo conhecido do catálogo (13 GIFs), nunca branch
+# mutável: atualizar é trocar o commit revisado (M14).
+CATALOGO_GIF_BASE = (
+    'https://raw.githubusercontent.com/jonathann353/'
+    'way-exercicios-catalogo/6eaf83c/')
 
 
 _catalogo_gif_cache = {'quando': 0, 'itens': [], 'tentativa': 0}
@@ -136,17 +141,55 @@ def _catalogo_gifs():
         return _catalogo_gif_cache['itens']
     _catalogo_gif_cache['tentativa'] = agora
     try:
-        resp = requests.get(CATALOGO_GIF_BASE + 'catalogo.json', timeout=(3.05, 5))
+        resp = requests.get(CATALOGO_GIF_BASE + 'catalogo.json',
+                            timeout=(3.05, 5))
         resp.raise_for_status()
-        dados = resp.json()
-        itens = dados if isinstance(dados, list) else dados.get('exercicios', [])
-        itens = [i for i in itens if isinstance(i, dict) and i.get('nome') and i.get('gif')]
-        if itens:
-            _catalogo_gif_cache.update(quando=agora, itens=itens)
-        return itens
+        bruto = resp.content or b''
+        if len(bruto) > 2 * 1024 * 1024:
+            raise ValueError('catalogo grande demais')
+        dados = json.loads(bruto.decode('utf-8'))
+        itens = dados if isinstance(dados, list) else (
+            dados.get('exercicios', [])
+            if isinstance(dados, dict) else [])
+        if not isinstance(itens, list) or len(itens) > 1000:
+            raise ValueError('catalogo invalido')
+        validos = []
+        for item in itens:
+            if not isinstance(item, dict):
+                continue
+            nome = item.get('nome')
+            gif = item.get('gif')
+            instrucoes = item.get('instrucoes') or ''
+            slug = item.get('slug') or ''
+            if not isinstance(nome, str) or not 1 <= len(nome) <= 160:
+                continue
+            if not isinstance(gif, str) or not _gif_relativo_valido(gif):
+                continue
+            if not isinstance(instrucoes, str) or len(instrucoes) > 2000:
+                continue
+            if not isinstance(slug, str) or len(slug) > 160:
+                continue
+            validos.append({'nome': nome, 'gif': gif,
+                            'instrucoes': instrucoes, 'slug': slug})
+        if validos:
+            _catalogo_gif_cache.update(quando=agora, itens=validos)
+        return validos
     except Exception:
         logger.exception('Falha ao buscar catalogo de GIFs')
         return _catalogo_gif_cache['itens']
+
+
+def _gif_relativo_valido(caminho):
+    if not caminho or len(caminho) > 240:
+        return False
+    if caminho.startswith(('/', '\\')) or '://' in caminho:
+        return False
+    if any(ord(c) < 32 for c in caminho):
+        return False
+    partes = caminho.split('/')
+    if any(parte in ('', '.', '..') for parte in partes):
+        return False
+    return caminho.lower().endswith('.gif')
 
 
 def gif_do_exercicio(nome):
@@ -376,13 +419,16 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             observacoes = dados_post.get('observacoes', '')
             validade = parse_data(dados_post.get('validade_ate'))
 
-            if not (cod_aluno and data_avaliacao and peso and altura and imc):
+            if not (cod_aluno and data_avaliacao and peso and altura):
                 raise ErroDominio('Preencha todos os campos obrigatórios.')
             if validade is None:
                 raise ErroDominio(
                     'Informe a validade da avaliação (até quando ela '
                     'vale antes da próxima).')
             data_aval = parse_data(data_avaliacao)
+            if data_aval is not None and data_aval > _hoje_sp():
+                raise ErroDominio(
+                    'A data da avaliação não pode ser futura.')
             if data_aval is None or validade <= data_aval:
                 raise ErroDominio(
                     'A validade da avaliação precisa ser depois da '
@@ -392,28 +438,33 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                     'A validade da avaliação aguarda a migration 0011; '
                     'nada foi salvo. Aplique a migration e tente de novo.')
 
-            if not aluno_do_instrutor(int(cod_aluno)):
-                raise ErroDominio('', status=403)
-
             try:
-                avaliacao = {
-                    "cod_aluno": int(cod_aluno),
-                    "cod_instrutor": int(cod_instrutor),
-                    "data_avaliacao": data_avaliacao,
-                    "peso": float(peso),
-                    "altura": float(altura),
-                    "imc": float(imc),
-                    # Meta e opcional no formulario: vazia vai como None,
-                    # nunca float('') estourando erro cru na tela.
-                    "meta": float(meta) if str(meta or '').strip() else None,
-                    "observacoes": observacoes,
-                    "validade_ate": validade.isoformat(),
-                }
-            except (TypeError, ValueError):
-                raise ErroDominio('Confira os números da avaliação (peso, altura, IMC e meta).')
-
-            if avaliacao["peso"] <= 0 or avaliacao["altura"] <= 0:
-                raise ErroDominio('Peso e altura precisam ser maiores que zero.')
+                cod_aluno_int = inteiro(cod_aluno, 'Aluno', 1, 10 ** 18)
+                cod_instrutor_int = inteiro(
+                    cod_instrutor, 'Instrutor', 1, 10 ** 18)
+                peso_num = numero_finito(peso, 'Peso', 20, 500)
+                altura_num = numero_finito(altura, 'Altura', 0.5, 2.8)
+                # IMC é calculado no servidor; o valor do cliente
+                # nunca governa o registro (M14).
+                imc_num = round(peso_num / (altura_num ** 2), 2)
+                meta_num = (numero_finito(meta, 'Meta', 0, 500)
+                            if str(meta or '').strip() else None)
+                observacoes_txt = texto(observacoes, 'Observações', 2000)
+            except ValueError as erro:
+                raise ErroDominio(str(erro))
+            if not aluno_do_instrutor(cod_aluno_int):
+                raise ErroDominio('', status=403)
+            avaliacao = {
+                "cod_aluno": cod_aluno_int,
+                "cod_instrutor": cod_instrutor_int,
+                "data_avaliacao": data_aval.isoformat(),
+                "peso": peso_num,
+                "altura": altura_num,
+                "imc": imc_num,
+                "meta": meta_num,
+                "observacoes": observacoes_txt,
+                "validade_ate": validade.isoformat(),
+            }
 
             def fallback_supabase(dados):
                 dados = {k: v for k, v in dados.items()
@@ -427,13 +478,13 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             # Aluno e administracao sao avisados; o instrutor ator
             # nao recebe a propria notificacao (gravar() exclui o
             # ator) e ninguem recebe duplicado.
-            linha_aluno = base._linha('aluno', 'cod_aluno', int(cod_aluno))
+            linha_aluno = base._linha('aluno', 'cod_aluno', cod_aluno_int)
             nome_aluno = nome_completo(
                 linha_aluno.get('nome'),
                 linha_aluno.get('sobrenome')) or 'um aluno'
             _notificar(
                 contexto,
-                [('aluno', int(cod_aluno)), ('admin', None)],
+                [('aluno', cod_aluno_int), ('admin', None)],
                 'avaliacao_nova',
                 {'aluno': 'Nova avaliação física registrada',
                  'admin': 'Avaliação física registrada'},
@@ -444,7 +495,7 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                  'admin': f"O instrutor registrou uma nova "
                           f"avaliação física de {nome_aluno}, válida "
                           f"até {validade.strftime('%d/%m/%Y')}."},
-                'aluno', int(cod_aluno))
+                'aluno', cod_aluno_int)
         except ErroDominio:
             raise
         except Exception:
@@ -497,9 +548,18 @@ def adicionar_treino(contexto, dados, cod_instrutor,
 
     contexto.exigir_escrita()
     try:
+        if not isinstance(dados, dict):
+            raise ErroDominio('Dados inválidos.')
         data = dados
-        cod_aluno = data.get('cod_aluno')
-        tipo_treino = data.get('tipo_treino')
+        try:
+            cod_aluno = inteiro(data.get('cod_aluno'), 'Aluno', 1, 10 ** 18)
+            cod_instrutor = inteiro(cod_instrutor, 'Instrutor', 1, 10 ** 18)
+            tipo_treino = texto(data.get('tipo_treino'), 'Tipo de treino', 120, True)
+            dia_semana = texto(data.get('dia_semana'), 'Dia da semana', 40, True)
+            objetivo = texto(data.get('objetivo', ''), 'Objetivo', 500)
+            observacoes = texto(data.get('observacoes', ''), 'Observações', 2000)
+        except ValueError as erro:
+            raise ErroDominio(str(erro))
         # Sem data no formulario, o treino comeca hoje em Sao Paulo.
         # Ano absurdo (ex.: 0026, erro comum no input date) tambem cai
         # para hoje, senao o treino some do grafico e das listas.
@@ -507,7 +567,6 @@ def adicionar_treino(contexto, dados, cod_instrutor,
         if data_inicio_parseada is None or data_inicio_parseada.year < 2000:
             data_inicio_parseada = _hoje_sp()
         data_inicio = data_inicio_parseada.isoformat()
-        dia_semana = data.get('dia_semana')
 
         if not all([cod_aluno, cod_instrutor, tipo_treino, dia_semana]):
             raise ErroDominio("Todos os campos obrigatórios devem ser preenchidos.")
@@ -526,8 +585,8 @@ def adicionar_treino(contexto, dados, cod_instrutor,
             "tipo_treino": tipo_treino,
             "cod_aluno": int(cod_aluno),
             "cod_instrutor": int(cod_instrutor),
-            "objetivo": data.get('objetivo', ''),
-            "observacoes": data.get('observacoes', ''),
+            "objetivo": objetivo,
+            "observacoes": observacoes,
             "data_inicio": data_inicio,
             "data_final": validade_treino.isoformat(),
             "dia_semana": dia_semana
@@ -547,7 +606,7 @@ def adicionar_treino(contexto, dados, cod_instrutor,
         cod_treino = escritas_orm.criar_treino(
             treino_payload, fallback_supabase)
 
-        _notificar(contexto, [('aluno', int(cod_aluno))],
+        _notificar(contexto, [('aluno', cod_aluno)],
                    'treino_novo', 'Novo treino para você',
                    f"Você recebeu um novo treino ({tipo_treino}), válido até {validade_treino.strftime('%d/%m/%Y')}. Abra seu perfil para ver os exercícios.",
                    'treino', cod_treino)
@@ -561,7 +620,7 @@ def adicionar_treino(contexto, dados, cod_instrutor,
     except (RuntimeError, IntegrityError, ValueError) as erro:
         raise ErroDominio(
             "Erro ao criar treino.",
-            dados={"erro": str(erro) or 'Não foi possível criar o treino. Confira os dados e tente novamente.'})
+            dados={"erro": "Não foi possível criar o treino. Confira os dados e tente novamente."})
     except Exception:
         logger.exception('Erro inesperado ao criar treino')
         raise ErroDominio("Erro inesperado. Tente novamente.", status=500)
@@ -571,11 +630,9 @@ def _carga_valida(valor):
     """Carga em kg: vazia vira None, nunca negativa/infinita."""
     if valor in (None, ""):
         return None
-    carga = float(str(valor).replace(",", ".")
-                  if isinstance(valor, str) else valor)
-    if not math.isfinite(carga) or carga < 0:
+    if isinstance(valor, bool):
         raise ValueError("carga invalida")
-    return carga
+    return numero_finito(valor, 'Carga', 0, 1000)
 
 
 def editar_exercicio(contexto, cod_exercicio, dados,
@@ -587,20 +644,18 @@ def editar_exercicio(contexto, cod_exercicio, dados,
         raise ErroDominio("Exercício não vinculado a este instrutor.",
                           status=403)
     try:
+        if not isinstance(dados, dict):
+            raise ValueError('dados')
         preparado = {
-            "exercicio": str(dados.get("exercicio") or "").strip(),
-            "serie": int(dados.get("serie")),
-            "repeticao": int(dados.get("repeticao")),
-            "intervalo": str(dados.get("intervalo") or "").strip(),
+            "exercicio": texto(dados.get("exercicio"), 'Exercício', 160, True),
+            "serie": inteiro(dados.get("serie"), 'Série', 1, 100),
+            "repeticao": inteiro(dados.get("repeticao"), 'Repetição', 1, 1000),
+            "intervalo": texto(dados.get("intervalo"), 'Intervalo', 60),
             "carga": _carga_valida(dados.get("carga")),
         }
     except (TypeError, ValueError):
         raise ErroDominio(
-            "Confira série, repetição e carga (kg, zero ou mais).")
-    if not preparado["exercicio"] or preparado["serie"] <= 0 \
-            or preparado["repeticao"] <= 0:
-        raise ErroDominio(
-            "Confira exercício, série e repetição.")
+            "Confira exercício, série, repetição e carga (kg, zero ou mais).")
     try:
         alterados = escritas_orm.atualizar_exercicio(
             cod_exercicio, preparado,
@@ -633,11 +688,16 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
 
     contexto.exigir_escrita()
     try:
+        if not isinstance(dados, dict):
+            raise ErroDominio('Dados inválidos.')
         data = dados
         exercicios = data.get('exercicios', [])
 
         if not exercicios or not isinstance(exercicios, list):
             raise ErroDominio("A lista de exercícios é obrigatória.")
+        if len(exercicios) > 100:
+            raise ErroDominio(
+                "Envie no máximo 100 exercícios por vez.")
 
         for ex in exercicios:
             if not isinstance(ex, dict):
@@ -655,11 +715,11 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
                     raise ErroDominio(f"O campo {campo} é obrigatório.")
             try:
                 payloads.append({
-                    "cod_treino": int(ex["cod_treino"]),
-                    "exercicio": str(ex["exercicio"]).strip(),
-                    "serie": int(ex["serie"]),
-                    "repeticao": int(ex["repeticao"]),
-                    "intervalo": str(ex["intervalo"]),
+                    "cod_treino": inteiro(ex["cod_treino"], 'Treino', 1, 10 ** 18),
+                    "exercicio": texto(ex["exercicio"], 'Exercício', 160, True),
+                    "serie": inteiro(ex["serie"], 'Série', 1, 100),
+                    "repeticao": inteiro(ex["repeticao"], 'Repetição', 1, 1000),
+                    "intervalo": texto(ex["intervalo"], 'Intervalo', 60, True),
                     "carga": _carga_valida(ex.get("carga")),
                 })
             except (TypeError, ValueError):
@@ -686,7 +746,7 @@ def adicionar_exercicios(contexto, dados, treino_do_instrutor):
     except (RuntimeError, IntegrityError) as erro:
         raise ErroDominio(
             "Erro ao criar exercício.",
-            dados={"erro": str(erro) or 'Não foi possível criar o exercício. Confira os dados e tente novamente.'})
+            dados={"erro": "Não foi possível criar o exercício. Confira os dados e tente novamente."})
     except Exception:
         logger.exception('Erro inesperado ao criar exercicios')
         raise ErroDominio("Erro inesperado. Tente novamente.", status=500)

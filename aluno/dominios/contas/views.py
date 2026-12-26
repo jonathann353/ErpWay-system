@@ -10,7 +10,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from ..core import base
+from ..core import base, dispositivos
 from ..core.base import limpar_none, so_admin
 from ..core.servicos import ErroDominio
 from . import convites, servicos
@@ -52,8 +52,9 @@ def login_view(request):
         request.session.flush()
         for chave, valor in resultado.dados['sessao'].items():
             request.session[chave] = valor
-        return redirect(resultado.dados['destino'],
-                        *resultado.dados['args'])
+        resposta = redirect(resultado.dados['destino'],
+                            *resultado.dados['args'])
+        return dispositivos.vincular_primeiro_acesso(request, resposta)
     return render(request, 'accounts/login.html')
 
 

@@ -373,3 +373,10 @@ ERP_RETENCAO_SOLICITACOES_DIAS = int(os.environ.get(
     "ERP_RETENCAO_SOLICITACOES_DIAS", "1825"))
 ERP_RETENCAO_IMPORTACOES_DIAS = int(os.environ.get(
     "ERP_RETENCAO_IMPORTACOES_DIAS", "1825"))
+ERP_RETENCAO_DISPOSITIVOS_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_DISPOSITIVOS_DIAS", "180"))
+# Janela em que um step-up recente libera ação sensível.
+ERP_VINCULO_DISPOSITIVO_ATIVO = _env_bool(
+    "ERP_VINCULO_DISPOSITIVO_ATIVO", True)
+ERP_STEP_UP_JANELA_SEGUNDOS = int(os.environ.get(
+    "ERP_STEP_UP_JANELA_SEGUNDOS", str(15 * 60)))

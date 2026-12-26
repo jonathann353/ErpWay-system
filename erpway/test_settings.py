@@ -52,3 +52,7 @@ CSRF_COOKIE_SECURE = False
 SECURE_SSL_REDIRECT = False
 SECURE_HSTS_SECONDS = 0
 ERP_2FA_ENCRYPTION_KEY = "chave-de-teste-2fa"
+
+# Suite legada monta sessao manual sem passar pelo login; o gate
+# de dispositivo e provado ligado nos testes do Pacote 7.
+ERP_VINCULO_DISPOSITIVO_ATIVO = False

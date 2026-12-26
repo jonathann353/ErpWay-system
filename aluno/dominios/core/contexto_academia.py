@@ -28,7 +28,7 @@ def estado_academia(request):
         "trial_termina_em": getattr(
             request, "trial_termina_em", None),
         "pix_manual_ativo": bool(
-            getattr(request, "pix_manual_ativo", True)),
+            getattr(request, "pix_manual_ativo", False)),
     }
     contexto.update(_imagens_da_sessao(request, academia))
     contexto.update(_modal_completar_cadastro(request, academia))

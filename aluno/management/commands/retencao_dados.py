@@ -18,7 +18,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from aluno.dominios.core import lgpd
+from aluno.dominios.core import dispositivos, lgpd
 from aluno.models_espelho import NotificacaoEspelho
 from aluno.models_plataforma import (
     AuditoriaPlataforma,
@@ -26,6 +26,7 @@ from aluno.models_plataforma import (
     ConsentimentoTitular,
     ConviteAcademia,
     ConvitePrimeiroAcesso,
+    DispositivoConfiavel,
     ItemImportacao,
     LoteImportacao,
     SolicitacaoTitular,
@@ -98,6 +99,15 @@ class Command(BaseCommand):
             lote__criado_em__lt=limite_importacoes).exclude(
                 dados_iniciais={})
 
+        dispositivos_vencidos = None
+        if dispositivos.disponivel():
+            limite_dispositivos = agora - timedelta(days=_dias(
+                "ERP_RETENCAO_DISPOSITIVOS_DIAS", 180))
+            dispositivos_vencidos = DispositivoConfiavel.objects.using(
+                uso).filter(
+                    Q(expira_em__lt=agora)
+                    | Q(revogado_em__lt=limite_dispositivos)
+                    | Q(ultimo_uso_em__lt=limite_dispositivos))
         contagens = {
             "convites_academia_vencidos":
                 convites_academia.count(),
@@ -111,6 +121,9 @@ class Command(BaseCommand):
             "itens_importacao_para_limpar": itens.count(),
             "auditoria_alem_do_prazo_retida":
                 auditoria_antiga.count(),
+            "dispositivos_vencidos":
+                dispositivos_vencidos.count()
+                if dispositivos_vencidos is not None else 0,
         }
         solicitacoes_antigas = None
         if lgpd.tabelas_disponiveis():
@@ -150,8 +163,11 @@ class Command(BaseCommand):
             return
         with transaction.atomic(using=uso):
             apagados = 0
-            for consulta in (convites_academia, convites_acesso,
-                             notificacoes):
+            consultas = [convites_academia, convites_acesso,
+                         notificacoes]
+            if dispositivos_vencidos is not None:
+                consultas.append(dispositivos_vencidos)
+            for consulta in consultas:
                 total, _ = consulta.delete()
                 apagados += total
             limpos = conferencias.update(
