@@ -17,7 +17,7 @@ from .dominios.contas import autenticacao
 from .dominios.core import imagens, schema
 from .dominios.plataforma import base_dono
 from .models_plataforma import Academia
-from .tests_dono import DADOS, sessao
+from .tests_dono import DADOS, ativar_2fa_registro, sessao
 
 
 class EstadoTabelasTests(TestCase):
@@ -66,6 +66,7 @@ class AreaDoDonoEstadoTests(TestCase):
             "jonathan-dono", password="<redacted>")
 
     def setUp(self):
+        ativar_2fa_registro(self.dono)
         sessao(self.client, self.dono,
                autenticacao.PAPEL_DONO_PLATAFORMA)
 

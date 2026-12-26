@@ -80,8 +80,12 @@ def dono_dashboard(request):
 
 @never_cache
 def dono_dois_fatores(request):
-    """Ativar/confirmar/desativar o 2FA da conta do dono (B07)."""
-    usuario, recusa = _gate(request)
+    """Ativar/confirmar/desativar o 2FA da conta do dono (B07).
+
+    Unica tela do dono sem exigir 2FA ativo (M04): e onde ele
+    ativa. Dashboard e acoes passam pelo gate completo.
+    """
+    usuario, recusa = _gate(request, exigir_2fa=False)
     if recusa is not None:
         return recusa
     dados = request.POST if request.method == "POST" else None

@@ -135,6 +135,8 @@ class FotoLogoBase(DuasAcademiasBase):
     def entrar_dono(self):
         usuario = get_user_model().objects.create_user(
             "jonathan-dono", password="Senha-Forte-2026!")
+        from aluno.tests_dono import ativar_2fa_registro
+        ativar_2fa_registro(usuario)
         client = Client()
         session = client.session
         session["user_id"] = usuario.pk

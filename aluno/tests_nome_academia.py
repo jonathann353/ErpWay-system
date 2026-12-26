@@ -100,6 +100,8 @@ class NomeAcademiaTests(DuasAcademiasBase):
     @override_settings(PLATFORM_OWNER_USERNAMES=("dono-nome",))
     def test_dono_mantem_way_systems_plataforma(self):
         dono = get_user_model().objects.create_user("dono-nome")
+        from aluno.tests_dono import ativar_2fa_registro
+        ativar_2fa_registro(dono)
         cliente = _sessao(Client(), dono, "dono_plataforma")
         resposta = cliente.get(reverse("dono_dashboard"))
         self.assertEqual(resposta.status_code, 200)

@@ -185,6 +185,8 @@ class DonoTrialTests(TrialVencidoBase):
         User = get_user_model()
         self.dono = User.objects.create_user(
             "jonathan-dono", password="SenhaForte123!")
+        from aluno.tests_dono import ativar_2fa_registro
+        ativar_2fa_registro(self.dono)
         session = self.client.session
         session["user_id"] = self.dono.pk
         session["username"] = self.dono.username

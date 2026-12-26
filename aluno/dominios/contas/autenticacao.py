@@ -17,6 +17,7 @@ dos dois papeis usa duas contas.
 import hashlib
 import hmac
 import logging
+import time
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
@@ -122,32 +123,136 @@ def senha_confere_e_migra(usuario, password):
     return False
 
 
-# --- Trava de forca bruta (mesmos limites do login da academia) -----
-# Chave com prefixo proprio: falhar no login do dono nao bloqueia o
-# login da academia da mesma pessoa, e vice-versa.
+# --- Trava de forca bruta distribuida (M03) ---------------------
+# Quatro contadores no cache compartilhado (Redis em staging/
+# producao, obrigatorio no boot; locmem so degrada em dev/teste e
+# registra aviso): par conta+IP (teto duro), conta em qualquer IP
+# (spraying distribuido), IP em qualquer conta e global. Conta/IP/
+# global nao trancam para sempre: passado o teto, vale atraso
+# progressivo desde a ultima falha (teto de 60s), entao a vitima em
+# IP compartilhado entra com a senha certa depois da espera e o
+# sucesso limpa par+conta. Chaves com hash: username/IP nao vao crus
+# ao cache.
+
+_aviso_cache_local = False
+
+
+def _avisar_cache_local():
+    global _aviso_cache_local
+    if not getattr(settings, "CACHE_COMPARTILHADO", False) \
+            and not _aviso_cache_local:
+        _aviso_cache_local = True
+        logger.warning(
+            "Rate limit de login em cache por processo "
+            "(REDIS_URL ausente): vale so neste worker")
+
+
+def _ip_texto(ip_ou_request):
+    ip = (ip_ou_request.META.get("REMOTE_ADDR")
+          if hasattr(ip_ou_request, "META") else ip_ou_request)
+    return str(ip or "sem-ip")
+
+
+def _chave_escopo(escopo, area, username, ip):
+    if escopo == "par":
+        bruto = f"{area}|par|{username}|{ip}"
+    elif escopo == "conta":
+        bruto = f"{area}|conta|{username}"
+    elif escopo == "ip":
+        bruto = f"{area}|ip|{ip}"
+    else:
+        bruto = f"{area}|global"
+    return "login-tentativas:" + hashlib.sha256(
+        bruto.encode()).hexdigest()
+
 
 def _chave_tentativas(ip_ou_request, username, area):
-    # IP explicito (Fase 3); request antigo continua aceito.
-    ip = (ip_ou_request.META.get("REMOTE_ADDR")
-          if hasattr(ip_ou_request, "META") else ip_ou_request) \
-        or "sem-ip"
-    bruto = f"{area}|{str(username or '').strip().lower()}|{ip}"
-    return "login-tentativas:" + hashlib.sha256(bruto.encode()).hexdigest()
+    return _chave_escopo(
+        "par", area, str(username or "").strip().lower(),
+        _ip_texto(ip_ou_request))
+
+
+def _limites():
+    return {
+        "par": max(1, settings.LOGIN_MAX_TENTATIVAS),
+        "conta": max(1, getattr(
+            settings, "LOGIN_MAX_TENTATIVAS_CONTA", 20)),
+        "ip": max(1, getattr(
+            settings, "LOGIN_MAX_TENTATIVAS_IP", 50)),
+        "global": max(1, getattr(
+            settings, "LOGIN_MAX_TENTATIVAS_GLOBAL", 500)),
+    }
+
+
+def _contadores(ip, username, area):
+    usuario = str(username or "").strip().lower()
+    ip = _ip_texto(ip)
+    return {
+        escopo: cache.get(
+            _chave_escopo(escopo, area, usuario, ip), 0) or 0
+        for escopo in ("par", "conta", "ip", "global")}
+
+
+def _espera_escopo(escopo, contagem, limite, ip, username, area):
+    if contagem < limite:
+        return 0
+    chave = _chave_escopo(
+        escopo, area, str(username or "").strip().lower(),
+        _ip_texto(ip)) + ":ultima"
+    ultima = cache.get(chave)
+    if not ultima:
+        return 0
+    excesso = contagem - limite
+    atraso = min(60, 2 ** min(excesso, 6))
+    restante = atraso - (time.time() - float(ultima))
+    return max(0, int(restante + 0.999)) if restante > 0 else 0
+
+
+def login_espera_segundos(ip, username, area="dono"):
+    """Segundos de atraso progressivo restantes (0 = pode tentar).
+
+    O par conta+IP no teto bloqueia pela janela inteira (devolve a
+    janela); conta/IP/global devolvem so o atraso progressivo.
+    """
+    _avisar_cache_local()
+    contadores = _contadores(ip, username, area)
+    limites = _limites()
+    if contadores["par"] >= limites["par"]:
+        return max(60, settings.LOGIN_JANELA_SEGUNDOS)
+    return max(
+        _espera_escopo(escopo, contadores[escopo], limites[escopo],
+                       ip, username, area)
+        for escopo in ("conta", "ip", "global"))
 
 
 def login_bloqueado(ip, username, area="dono"):
-    tentativas = cache.get(_chave_tentativas(ip, username, area), 0)
-    return tentativas >= max(1, settings.LOGIN_MAX_TENTATIVAS)
+    return login_espera_segundos(ip, username, area) > 0
 
 
-def login_registrar_falha(ip, username, area="dono"):
-    chave = _chave_tentativas(ip, username, area)
-    janela = max(60, settings.LOGIN_JANELA_SEGUNDOS)
+def _incrementar(chave, janela):
     try:
+        cache.add(chave, 0, timeout=janela)
         cache.incr(chave)
     except ValueError:
         cache.set(chave, 1, timeout=janela)
 
 
+def login_registrar_falha(ip, username, area="dono"):
+    _avisar_cache_local()
+    usuario = str(username or "").strip().lower()
+    ip = _ip_texto(ip)
+    janela = max(60, settings.LOGIN_JANELA_SEGUNDOS)
+    agora = time.time()
+    for escopo in ("par", "conta", "ip", "global"):
+        chave = _chave_escopo(escopo, area, usuario, ip)
+        _incrementar(chave, janela)
+        cache.set(chave + ":ultima", agora, timeout=janela)
+
+
 def login_limpar_falhas(ip, username, area="dono"):
-    cache.delete(_chave_tentativas(ip, username, area))
+    usuario = str(username or "").strip().lower()
+    ip = _ip_texto(ip)
+    for escopo in ("par", "conta"):
+        chave = _chave_escopo(escopo, area, usuario, ip)
+        cache.delete(chave)
+        cache.delete(chave + ":ultima")

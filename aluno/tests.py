@@ -1663,6 +1663,9 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
         colunas.setdefault(
             "aulas_experimentais", {})["cod_aluno_convertido"] = None
         colunas.setdefault("plataforma_imagem", {})["dados"] = None
+        colunas.setdefault(
+            "plataforma_dois_fatores_dono", {}
+        )["ultimo_passo_totp"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

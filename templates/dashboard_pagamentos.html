@@ -70,7 +70,8 @@
                             </td>
                             <td>
                                 {% if pagamento.status != "approved" %}
-                                <form method="get" action="{% url 'atualizar_status_pagamento' payment_id=pagamento.mp_payment_id %}">
+                                <form method="post" action="{% url 'atualizar_status_pagamento' payment_id=pagamento.mp_payment_id %}">
+                                    {% csrf_token %}
                                     <input type="hidden" name="cod_aluno" value="{{ cod_aluno }}">
                                     <button type="submit" class="erp-btn erp-btn-ghost erp-btn-sm">Atualizar</button>
                                 </form>

@@ -20,7 +20,7 @@
     {% if erro %}<div class="erp-alert erp-alert-erro">{{ erro }}</div>{% endif %}
 
     {% if not tabela_existe %}
-      <div class="erp-alert erp-alert-erro">A tabela de dois fatores ainda não foi aplicada (migration 0007, passo separado com backup e plano). O login segue como antes até lá.</div>
+      <div class="erp-alert erp-alert-erro">A tabela de dois fatores ainda não foi aplicada (migration 0007, passo separado com backup e plano). A área do dono fica fechada até a tabela ser aplicada e o 2FA ativado.</div>
     {% elif ativo %}
       <p class="sub">Os dois fatores estão <strong>ativos</strong>. O login do dono pede o código do aplicativo autenticador.</p>
       <form method="POST" action="{% url 'dono_dois_fatores' %}">
@@ -48,6 +48,10 @@
         {% csrf_token %}
         <input type="hidden" name="acao" value="confirmar">
         <div class="erp-field">
+          <label class="erp-label">Senha atual</label>
+          <input type="password" name="password" autocomplete="current-password" class="erp-input" required>
+        </div>
+        <div class="erp-field">
           <label for="codigo-confirmar" class="erp-label">Código de 6 dígitos do aplicativo</label>
           <input type="text" id="codigo-confirmar" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
         </div>
@@ -59,6 +63,10 @@
         {% csrf_token %}
         <input type="hidden" name="acao" value="confirmar">
         <div class="erp-field">
+          <label class="erp-label">Senha atual</label>
+          <input type="password" name="password" autocomplete="current-password" class="erp-input" required>
+        </div>
+        <div class="erp-field">
           <label for="codigo-pendente" class="erp-label">Código de 6 dígitos do aplicativo</label>
           <input type="text" id="codigo-pendente" name="codigo" autocomplete="one-time-code" inputmode="numeric" class="erp-input" required>
         </div>
@@ -67,6 +75,10 @@
       <form method="POST" action="{% url 'dono_dois_fatores' %}">
         {% csrf_token %}
         <input type="hidden" name="acao" value="iniciar">
+        <div class="erp-field">
+          <label class="erp-label">Senha atual</label>
+          <input type="password" name="password" autocomplete="current-password" class="erp-input" required>
+        </div>
         <button type="submit" class="erp-btn">Recomeçar com novo segredo</button>
       </form>
     {% else %}
@@ -77,10 +89,15 @@
       <form method="POST" action="{% url 'dono_dois_fatores' %}">
         {% csrf_token %}
         <input type="hidden" name="acao" value="iniciar">
+        <div class="erp-field">
+          <label class="erp-label">Senha atual</label>
+          <input type="password" name="password" autocomplete="current-password" class="erp-input" required>
+        </div>
         <button type="submit" class="erp-btn" {% if not chave_configurada %}disabled{% endif %}>Ativar dois fatores &rarr;</button>
       </form>
     {% endif %}
-    <p class="sub"><a href="{% url 'dono_dashboard' %}">Voltar para a área do dono</a></p>
+    {% if ativo %}<p class="sub"><a href="{% url 'dono_dashboard' %}">Voltar para a área do dono</a></p>{% else %}<p class="sub">A área do dono abre depois da ativação. Para sair, use o botão abaixo.</p>
+    <form method="POST" action="{% url 'dono_logout' %}">{% csrf_token %}<button type="submit" class="erp-btn erp-btn-ghost">Sair</button></form>{% endif %}
   </section>
 </main>
 {% include "rodape.html" %}

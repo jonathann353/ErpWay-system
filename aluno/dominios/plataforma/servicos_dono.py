@@ -23,8 +23,9 @@ from ...models_plataforma import (
 from . import base_dono
 from .base_dono import (
     _academias_filtradas, _alias, _auditar,
-    _codigo_dois_fatores_confere, _dois_fatores_ativo,
-    _dois_fatores_do_usuario,
+    _codigo_dois_fatores_confere, _coluna_passo_totp,
+    _consumir_passo_totp,
+    _dois_fatores_ativo, _dois_fatores_do_usuario,
 )
 
 logger = logging.getLogger(__name__)
@@ -368,6 +369,24 @@ def contexto_dashboard(usuario, parametros,
     return contexto, consumir_erro
 
 
+def _reauth_dono(usuario, dados_post, ip, area):
+    """Senha atual + rate limit para mexer no 2FA (M04).
+
+    Retorna mensagem de erro ou None. Falha conta no mesmo
+    rate limit distribuido do login, em area propria.
+    """
+    if autenticacao.login_bloqueado(ip, usuario.username, area=area):
+        return autenticacao.LOGIN_BLOQUEIO
+    conta = autenticacao.buscar_usuario(usuario.username)
+    if not conta or not autenticacao.senha_confere_e_migra(
+            conta, dados_post.get("password") or ""):
+        autenticacao.login_registrar_falha(
+            ip, usuario.username, area=area)
+        return "Senha atual inválida."
+    autenticacao.login_limpar_falhas(ip, usuario.username, area=area)
+    return None
+
+
 def dois_fatores_dono(usuario, dados_post, ip):
     """Ativar/confirmar/desativar o 2FA da conta do dono (B07).
 
@@ -401,6 +420,10 @@ def dois_fatores_dono(usuario, dados_post, ip):
     acao = dados_post.get("acao") or ""
 
     if acao == "iniciar":
+        erro = _reauth_dono(usuario, dados_post, ip, "dono-2fa-ativar")
+        if erro:
+            contexto["erro"] = erro
+            return Resultado(dados={"contexto": contexto})
         if contexto["ativo"]:
             contexto["erro"] = "Os dois fatores já estão ativos."
             return Resultado(dados={"contexto": contexto})
@@ -411,17 +434,19 @@ def dois_fatores_dono(usuario, dados_post, ip):
             return Resultado(dados={"contexto": contexto})
         segredo = dois_fatores.gerar_segredo()
         codigos = dois_fatores.gerar_codigos_recuperacao()
+        defaults = {
+            "segredo_cifrado":
+                dois_fatores.cifrar_segredo(segredo),
+            "ativo": False,
+            "codigos_recuperacao": [
+                dois_fatores.hash_codigo_recuperacao(codigo)
+                for codigo in codigos],
+            "ativado_em": None,
+        }
+        if _coluna_passo_totp():
+            defaults["ultimo_passo_totp"] = None
         DoisFatoresDono.objects.using(_alias()).update_or_create(
-            usuario_id=usuario.pk,
-            defaults={
-                "segredo_cifrado":
-                    dois_fatores.cifrar_segredo(segredo),
-                "ativo": False,
-                "codigos_recuperacao": [
-                    dois_fatores.hash_codigo_recuperacao(codigo)
-                    for codigo in codigos],
-                "ativado_em": None,
-            })
+            usuario_id=usuario.pk, defaults=defaults)
         _auditar(ip, usuario, "dois_fatores_iniciado")
         contexto.update({
             "pendente": True,
@@ -433,6 +458,10 @@ def dois_fatores_dono(usuario, dados_post, ip):
         return Resultado(dados={"contexto": contexto})
 
     if acao == "confirmar":
+        erro = _reauth_dono(usuario, dados_post, ip, "dono-2fa-ativar")
+        if erro:
+            contexto["erro"] = erro
+            return Resultado(dados={"contexto": contexto})
         codigo = dados_post.get("codigo") or ""
         if registro is None or registro.ativo:
             contexto["erro"] = "Nenhuma ativação pendente."
@@ -442,7 +471,10 @@ def dois_fatores_dono(usuario, dados_post, ip):
                 registro.segredo_cifrado)
         except Exception:
             segredo = ""
-        if not dois_fatores.codigo_confere(segredo, codigo):
+        passo = dois_fatores.passo_do_codigo(segredo, codigo)
+        if passo is None or not _consumir_passo_totp(registro, passo):
+            autenticacao.login_registrar_falha(
+                ip, usuario.username, area="dono-2fa-ativar")
             contexto["erro"] = (
                 "Código inválido. Confira o aplicativo "
                 "autenticador e tente de novo.")

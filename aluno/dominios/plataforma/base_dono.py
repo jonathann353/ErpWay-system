@@ -13,7 +13,9 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import DatabaseError, IntegrityError, connections, transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -180,11 +182,19 @@ def _auditar(ip_ou_request, usuario, acao, academia=None, detalhes=None):
         ator_rotulo=usuario.username)
 
 
-def _gate(request):
-    """(usuario, resposta_de_recusa) -- um dos dois vem preenchido."""
+def _gate(request, exigir_2fa=True):
+    """(usuario, resposta_de_recusa) -- um dos dois vem preenchido.
+
+    M04: dono sem 2FA ativo so alcanca a ativacao (e o logout,
+    que nao passa aqui); dashboard e acoes redirecionam para a
+    ativacao guiada. Sem trancar: a tela explica e ativa.
+    """
     usuario = _usuario_dono(request)
     if usuario is None:
         return None, render(request, "403.html", status=403)
+    if exigir_2fa and _dois_fatores_ativo(
+            getattr(usuario, "pk", None)) is None:
+        return None, redirect("dono_dois_fatores")
     return usuario, None
 
 
@@ -383,19 +393,30 @@ def _academias_filtradas(request, fonte):
     return resumos, filtrados, filtros
 
 
+def _coluna_passo_totp():
+    return schema.estado_colunas(
+        _alias(), "plataforma_dois_fatores_dono",
+        ("ultimo_passo_totp",)) == schema.DISPONIVEL
+
+
 def _dois_fatores_do_usuario(usuario_id):
     """(registro_ou_None, tabela_existe).
 
     Tabela ausente e falha transitória são estados diferentes:
-    na falha, a tela não afirma que a migration falta.
+    na falha, a tela não afirma que a migration falta. Antes da
+    0015 a coluna do anti-reuso e adiada (defer): nenhuma leitura
+    quebra e o passo aceito fica no cache compartilhado.
     """
     estado = schema.estado_tabelas(
         _alias(), ("plataforma_dois_fatores_dono",))
     if estado == schema.AUSENTE:
         return None, False
     try:
-        return DoisFatoresDono.do_usuario(
-            usuario_id, using=_alias()), estado == schema.DISPONIVEL
+        consulta = DoisFatoresDono.objects.using(_alias())
+        if not _coluna_passo_totp():
+            consulta = consulta.defer("ultimo_passo_totp")
+        return consulta.filter(
+            usuario_id=usuario_id).first(), estado == schema.DISPONIVEL
     except DatabaseError:
         return None, estado == schema.DISPONIVEL
 
@@ -405,16 +426,34 @@ def _dois_fatores_ativo(usuario_id):
     return registro if registro is not None and registro.ativo else None
 
 
+def _consumir_passo_totp(registro, passo):
+    """True uma unica vez por passo (M04), mesmo em corrida."""
+    if _coluna_passo_totp():
+        atualizados = DoisFatoresDono.objects.using(_alias()).filter(
+            pk=registro.pk).filter(
+            Q(ultimo_passo_totp__isnull=True)
+            | Q(ultimo_passo_totp__lt=passo)).update(
+            ultimo_passo_totp=passo)
+        if atualizados:
+            registro.ultimo_passo_totp = passo
+        return bool(atualizados)
+    # Pre-0015: cache compartilhado (Redis em staging/producao;
+    # locmem degrada por processo, como o rate limit).
+    chave = f"dono-2fa-passo:{registro.usuario_id}:{passo}"
+    return cache.add(chave, 1, timeout=180)
+
+
 def _codigo_dois_fatores_confere(registro, codigo):
-    """TOTP ou codigo de recuperacao (uso unico, consumido)."""
+    """TOTP de uso unico ou codigo de recuperacao (consumido)."""
     try:
         segredo = dois_fatores.decifrar_segredo(
             registro.segredo_cifrado)
     except Exception:
         logger.exception("Segredo 2FA do dono nao decifra")
         return False
-    if dois_fatores.codigo_confere(segredo, codigo):
-        return True
+    passo = dois_fatores.passo_do_codigo(segredo, codigo)
+    if passo is not None:
+        return _consumir_passo_totp(registro, passo)
     confere, restantes = dois_fatores.consumir_codigo_recuperacao(
         registro.codigos_recuperacao, codigo)
     if confere:

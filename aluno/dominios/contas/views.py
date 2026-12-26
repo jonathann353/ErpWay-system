@@ -8,6 +8,7 @@ fica em ``convites_views``.
 from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
 from ..core import base
 from ..core.base import limpar_none, so_admin
@@ -26,6 +27,7 @@ from .servicos import (  # noqa: F401  (compatibilidade)
 )
 
 
+@require_POST
 def logout_view(request):
     request.session.flush()
     return redirect('login')

@@ -647,6 +647,10 @@ class DoisFatoresDono(models.Model):
     segredo_cifrado = models.TextField()
     ativo = models.BooleanField(default=False)
     codigos_recuperacao = models.JSONField(default=list, blank=True)
+    # M04: ultimo passo TOTP aceito; codigo do mesmo passo (ou
+    # anterior) nunca entra de novo. Coluna nasce na 0015; antes
+    # dela o anti-reuso degrada para o cache compartilhado.
+    ultimo_passo_totp = models.BigIntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     ativado_em = models.DateTimeField(null=True, blank=True)
     atualizado_em = models.DateTimeField(auto_now=True)

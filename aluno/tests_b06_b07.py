@@ -6,6 +6,7 @@ SQLite efemero como as tabelas espelho das outras suites.
 """
 
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -462,28 +463,33 @@ class DoisFatoresDonoTests(DuasAcademiasBase):
             return client.post(reverse("dono_login"), dados)
 
     def ativar(self, client):
-        resposta = client.post(reverse("dono_dois_fatores"), {
-            "acao": "iniciar"})
+        with self._buscar_dono():
+            resposta = client.post(reverse("dono_dois_fatores"), {
+                "acao": "iniciar", "password": "senha-dono-teste"})
         self.assertEqual(resposta.status_code, 200)
         segredo = resposta.context["segredo"]
         codigos = resposta.context["codigos_recuperacao"]
         self.assertTrue(segredo)
         self.assertEqual(len(codigos), 8)
         codigo = dois_fatores.codigo_totp(segredo)
-        resposta = client.post(reverse("dono_dois_fatores"), {
-            "acao": "confirmar", "codigo": codigo})
+        with self._buscar_dono():
+            resposta = client.post(reverse("dono_dois_fatores"), {
+                "acao": "confirmar", "codigo": codigo,
+                "password": "senha-dono-teste"})
         self.assertEqual(resposta.status_code, 302)
         registro = DoisFatoresDono.objects.get(usuario=self.dono)
         self.assertTrue(registro.ativo)
         self.assertNotIn(segredo, registro.segredo_cifrado)
         return segredo, codigos
 
-    def test_dono_sem_2fa_entra_e_e_convidado(self):
+    def test_dono_sem_2fa_so_alcanca_ativacao(self):
         client, resposta = self.entrar_dono()
         self.assertEqual(resposta.status_code, 302)
-        with patch.object(base, "supabase", self.fake_tudo()):
-            painel = client.get(reverse("dono_dashboard"))
-        self.assertContains(painel, "dois fatores")
+        painel = client.get(reverse("dono_dashboard"))
+        self.assertEqual(painel.status_code, 302)
+        self.assertEqual(painel.url, reverse("dono_dois_fatores"))
+        ativacao = client.get(reverse("dono_dois_fatores"))
+        self.assertContains(ativacao, "Ativar dois fatores")
 
     def test_ativar_logar_com_codigo_e_errado_recusa(self):
         client, _ = self.entrar_dono()
@@ -497,8 +503,11 @@ class DoisFatoresDonoTests(DuasAcademiasBase):
             client2.get(reverse("dono_dashboard")).status_code, 302)
         errado = self.post_login(client2, {"codigo": "000000"})
         self.assertContains(errado, "Código inválido")
+        # O codigo da confirmacao ja foi consumido (M04): o login
+        # usa o passo seguinte, dentro da janela.
         certo = self.post_login(client2, {
-            "codigo": dois_fatores.codigo_totp(segredo)})
+            "codigo": dois_fatores.codigo_totp(
+                segredo, quando=time.time() + 30)})
         self.assertEqual(certo.status_code, 302)
         with patch.object(base, "supabase", self.fake_tudo()):
             self.assertEqual(
@@ -542,9 +551,10 @@ class DoisFatoresDonoTests(DuasAcademiasBase):
 
     def test_sem_chave_de_cifra_ativacao_recusada(self):
         client, _ = self.entrar_dono()
-        with override_settings(ERP_2FA_ENCRYPTION_KEY=""):
+        with override_settings(ERP_2FA_ENCRYPTION_KEY=""), \
+                self._buscar_dono():
             resposta = client.post(reverse("dono_dois_fatores"), {
-                "acao": "iniciar"})
+                "acao": "iniciar", "password": "senha-dono-teste"})
         self.assertContains(resposta, "ERP_2FA_ENCRYPTION_KEY")
         self.assertFalse(DoisFatoresDono.objects.filter(
             usuario=self.dono).exists())

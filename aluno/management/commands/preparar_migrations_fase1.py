@@ -41,8 +41,10 @@ Cenarios liberados por esta pre-checagem:
   (conversao da aula experimental) pendente.
 - ``pronto_0013``: 0001-0012 aplicadas e so a ``0013``
   (foto de perfil e logo da academia) pendente.
-- ``pronto_0014``: 0001-0013 aplicadas e so a ``0014``
-  (sessoes no PostgreSQL, C01) pendente.
+- ``pronto_0014``: 0001-0013 aplicadas e ``0014``/``0015``
+  pendentes (sessoes no PostgreSQL e anti-reuso TOTP).
+- ``pronto_0015``: 0001-0014 aplicadas e so a ``0015``
+  (anti-reuso do TOTP do dono, M04) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -72,6 +74,7 @@ MIGRATIONS_ALUNO = (
     "0012_conversao_aula_experimental",
     "0013_foto_logo_imagens",
     "0014_sessoes_postgresql",
+    "0015_totp_sem_reuso",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -84,6 +87,7 @@ MIGRATIONS_ATE_0010 = MIGRATIONS_ALUNO[:10]
 MIGRATIONS_ATE_0011 = MIGRATIONS_ALUNO[:11]
 MIGRATIONS_ATE_0012 = MIGRATIONS_ALUNO[:12]
 MIGRATIONS_ATE_0013 = MIGRATIONS_ALUNO[:13]
+MIGRATIONS_ATE_0014 = MIGRATIONS_ALUNO[:14]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -202,7 +206,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0013),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0014),
+            set(MIGRATIONS_ATE_0013),
             set(MIGRATIONS_ATE_0012),
             set(MIGRATIONS_ATE_0011),
             set(MIGRATIONS_ATE_0010), set(MIGRATIONS_ATE_0009),
@@ -217,7 +222,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0013)):
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0014),
+            set(MIGRATIONS_ATE_0013)):
         return "parar", [
             "plataforma_imagem ja existe sem a 0013 registrada; "
             "revisao manual antes de aplicar"]
@@ -268,7 +274,27 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0014 registrada, mas django_session ausente "
                 "no alias erp"]
+        if "ultimo_passo_totp" not in colunas.get(
+                TABELA_DOIS_FATORES, {}):
+            return "parar", [
+                "0015 registrada, mas plataforma_dois_fatores_dono "
+                "sem ultimo_passo_totp"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0014):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0014 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0015"]
+        if "ultimo_passo_totp" in colunas.get(TABELA_DOIS_FATORES, {}):
+            return "parar", [
+                "ultimo_passo_totp ja existe sem a 0015 registrada; "
+                "revisao manual antes de aplicar"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0014 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0015", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0013):
         if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):

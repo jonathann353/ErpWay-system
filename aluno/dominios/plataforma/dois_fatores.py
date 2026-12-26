@@ -105,19 +105,24 @@ def _codigo_do_passo(segredo, passo):
     return f"{numero % 1_000_000:06d}"
 
 
-def codigo_confere(segredo, codigo, quando=None):
+def passo_do_codigo(segredo, codigo, quando=None):
+    """Passo TOTP que o codigo prova, ou None (M04 anti-reuso)."""
     digitado = "".join(
         caractere for caractere in str(codigo or "")
         if caractere.isdigit())
     if len(digitado) != 6 or not segredo:
-        return False
+        return None
     passo = int((quando if quando is not None else time.time())
                 // PASSO_SEGUNDOS)
     for delta in range(-JANELA_PASSOS, JANELA_PASSOS + 1):
         if hmac.compare_digest(
                 _codigo_do_passo(segredo, passo + delta), digitado):
-            return True
-    return False
+            return passo + delta
+    return None
+
+
+def codigo_confere(segredo, codigo, quando=None):
+    return passo_do_codigo(segredo, codigo, quando) is not None
 
 
 def url_otpauth(username, segredo):

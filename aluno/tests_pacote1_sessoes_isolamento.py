@@ -107,6 +107,9 @@ class SessoesBancoTests(TestCase):
         colunas.setdefault(
             "aulas_experimentais", {})["cod_aluno_convertido"] = None
         colunas.setdefault("plataforma_imagem", {})["dados"] = None
+        colunas.setdefault(
+            "plataforma_dois_fatores_dono", {}
+        )["ultimo_passo_totp"] = None
         internas = {
             ("admin", "0001_initial"), ("auth", "0001_initial"),
             ("contenttypes", "0001_initial"),
@@ -118,6 +121,13 @@ class SessoesBancoTests(TestCase):
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0014", []))
+        del colunas["plataforma_dois_fatores_dono"]["ultimo_passo_totp"]
+        registros |= {("aluno", MIGRATIONS_ALUNO[-2])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("pronto_0015", []))
+        colunas["plataforma_dois_fatores_dono"][
+            "ultimo_passo_totp"] = None
         registros |= {("aluno", MIGRATIONS_ALUNO[-1])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)

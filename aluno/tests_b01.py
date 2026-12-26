@@ -412,6 +412,8 @@ class RevogacaoTests(DuasAcademiasBase):
         User = get_user_model()
         dono = User.objects.create_user(
             "jonathan-dono", password="x")
+        from aluno.tests_dono import ativar_2fa_registro
+        ativar_2fa_registro(dono)
         client = Client()
         session = client.session
         session["user_id"] = dono.pk

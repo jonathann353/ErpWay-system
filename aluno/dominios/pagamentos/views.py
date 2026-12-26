@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
 from ..core import base
 from ..core.base import formatar_brl, pode_agir_como_aluno, so_admin
@@ -123,6 +124,7 @@ def listar_pagamentos(request, cod_aluno):
         servicos.pagamentos_do_aluno(cod_aluno))
 
 
+@require_POST
 def atualizar_status_pagamento(request, payment_id):
     if not so_admin(request):
         return render(request, '403.html', status=403)
@@ -132,4 +134,4 @@ def atualizar_status_pagamento(request, payment_id):
         if erro.status == 403 and not erro.mensagem:
             return render(request, '403.html', status=403)
         return JsonResponse({"error": erro.mensagem}, status=erro.status)
-    return redirect('perfil', cod_aluno=request.GET.get('cod_aluno'))
+    return redirect('perfil', cod_aluno=request.POST.get('cod_aluno'))

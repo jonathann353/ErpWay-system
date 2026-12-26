@@ -265,6 +265,15 @@ PLATFORM_OWNER_USERNAMES = tuple(
 
 LOGIN_MAX_TENTATIVAS = int(os.environ.get("DJANGO_LOGIN_MAX_TENTATIVAS", "5"))
 LOGIN_JANELA_SEGUNDOS = int(os.environ.get("DJANGO_LOGIN_JANELA_SEGUNDOS", "900"))
+# M03: tetos alem do par conta+IP (spraying distribuido, IP com
+# muitas contas, teto global). Passado o teto vale atraso
+# progressivo, nao tranca permanente da vitima.
+LOGIN_MAX_TENTATIVAS_CONTA = int(os.environ.get(
+    "DJANGO_LOGIN_MAX_TENTATIVAS_CONTA", "20"))
+LOGIN_MAX_TENTATIVAS_IP = int(os.environ.get(
+    "DJANGO_LOGIN_MAX_TENTATIVAS_IP", "50"))
+LOGIN_MAX_TENTATIVAS_GLOBAL = int(os.environ.get(
+    "DJANGO_LOGIN_MAX_TENTATIVAS_GLOBAL", "500"))
 
 LOGIN_REDIRECT_URL = '/aluno/'
 LOGOUT_URL = 'accounts/login/'

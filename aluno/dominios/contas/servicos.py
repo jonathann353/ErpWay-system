@@ -30,24 +30,20 @@ LOGIN_ERRO_GENERICO = 'Usuário ou senha inválidos.'
 LOGIN_BLOQUEIO = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'
 
 def _login_chave_tentativas(ip, username):
-    ip = ip or 'sem-ip'
-    bruto = f"{str(username or '').strip().lower()}|{ip}"
-    return 'login-tentativas:' + hashlib.sha256(bruto.encode()).hexdigest()
+    return autenticacao._chave_tentativas(ip, username, "academia")
+
 
 def _login_bloqueado(ip, username):
-    tentativas = cache.get(_login_chave_tentativas(ip, username), 0)
-    return tentativas >= max(1, settings.LOGIN_MAX_TENTATIVAS)
+    return autenticacao.login_bloqueado(ip, username, area="academia")
+
 
 def _login_registrar_falha(ip, username):
-    chave = _login_chave_tentativas(ip, username)
-    janela = max(60, settings.LOGIN_JANELA_SEGUNDOS)
-    try:
-        cache.incr(chave)
-    except ValueError:
-        cache.set(chave, 1, timeout=janela)
+    autenticacao.login_registrar_falha(ip, username, area="academia")
+
 
 def _login_limpar_falhas(ip, username):
-    cache.delete(_login_chave_tentativas(ip, username))
+    autenticacao.login_limpar_falhas(ip, username, area="academia")
+
 
 def _conta_ativa(user):
     """So um falso explicito desativa; null legado nao tranca a conta."""

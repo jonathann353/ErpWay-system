@@ -367,3 +367,13 @@ login não quebra: a sessão degrada para cookie assinado com
 aviso em log, e o banco assume sozinho assim que a tabela
 existir. Ao aplicar, sessões antigas do SQLite não migram:
 todo mundo faz login de novo uma vez.
+
+## Migration 0015 — anti-reuso do TOTP do dono (pendente)
+
+Coluna `ultimo_passo_totp` em `plataforma_dois_fatores_dono`.
+Com a `0014` aplicada, a pré-checagem classifica `pronto_0015`;
+com a `0014` ainda pendente, `pronto_0014` aplica as duas no
+mesmo `migrate aluno --database=erp`, depois do ritual de
+sempre (backup conferido, plano, autorização do comando
+exato). Antes dela o anti-reuso do TOTP degrada para o cache
+compartilhado e nenhuma tela quebra.

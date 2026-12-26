@@ -25,6 +25,7 @@ from aluno.dominios.plataforma import base_dono
 from aluno.dominios.core import base
 from aluno.models_plataforma import (
     Academia,
+    DoisFatoresDono,
     AuditoriaPlataforma,
     ConfiguracaoAcademia,
     ConviteAcademia,
@@ -50,6 +51,13 @@ CONFIG = {
     "tolerancia_atraso_dias": "5",
     "bloqueio_acesso_dias": "15",
 }
+
+
+def ativar_2fa_registro(usuario):
+    """2FA ativo de fixture: gate do dono exige (M04)."""
+    return DoisFatoresDono.objects.update_or_create(
+        usuario=usuario,
+        defaults={"segredo_cifrado": "fixture", "ativo": True})[0]
 
 
 def sessao(client, usuario, papel):
@@ -78,6 +86,7 @@ class AreaDoDonoBase(TestCase):
         cls.instrutor = User.objects.create_user("instrutor", password="x")
 
     def entrar_como_dono(self):
+        ativar_2fa_registro(self.dono)
         sessao(self.client, self.dono, autenticacao.PAPEL_DONO_PLATAFORMA)
 
     def criar_academia(self, **extra):
@@ -592,8 +601,10 @@ class SeparacaoPapeisTests(AreaDoDonoBase):
         self.assertEqual(resposta.url, "/dono/")
         self.assertEqual(self.client.session["papel"],
                          autenticacao.PAPEL_DONO_PLATAFORMA)
-        self.assertEqual(
-            self.client.get(reverse("dono_dashboard")).status_code, 200)
+        # Sem 2FA ativo, o dashboard cai na ativacao (M04).
+        painel = self.client.get(reverse("dono_dashboard"))
+        self.assertEqual(painel.status_code, 302)
+        self.assertEqual(painel.url, reverse("dono_dois_fatores"))
 
     def test_login_dono_recusa_superusuario_fora_da_allowlist(self):
         with self._buscar(self.admin_academia):
