@@ -1,6 +1,7 @@
 from django.urls import path
 from .dominios.academia import importacao_views, relatorios
 from .dominios.academia import views_admin, views_aluno, views_instrutor
+from .dominios.contas import animacao as animacao_views
 from .dominios.contas import convites_views
 from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
@@ -32,6 +33,8 @@ urlpatterns = [
     # path('instrutor/', views.instrutor_view, name='instrutor'),
     # path('salvar-treino/', views.salvar_treino, name='salvar_treino'),
     path("", contas_views.login_view, name='login'),
+    # Animacao pos-login por papel, antes da tela destino.
+    path("bem-vindo/", animacao_views.bem_vindo, name='bem_vindo'),
     # Cadastro publico fechado (B02): a rota so explica que o
     # acesso e por convite; nenhuma conta nasce nela.
     path("register/", contas_views.register_view, name="register"),

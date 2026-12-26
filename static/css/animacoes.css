@@ -1,0 +1,67 @@
+/* Animacoes de entrada e pos-login (grafite/amarelo).
+   Entrada/login: versao 1 (particulas + aneis).
+   Pos-login: admin variacao da 1, instrutor versao 3
+   (grade KPI), aluno versao 2 (barra/placas). */
+.anim-fundo{position:fixed;inset:0;z-index:90;overflow:hidden;background:radial-gradient(900px 560px at 50% 38%,rgba(255,208,0,.10),transparent 60%),#060607;color:#f5f5f2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5rem;font-family:inherit}
+.anim-fundo canvas{position:absolute;inset:0;width:100%;height:100%}
+.anim-veu{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 15%,rgba(0,0,0,.68) 100%);pointer-events:none}
+.anim-centro{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;max-width:760px;width:100%}
+.anim-logo{width:88px;height:88px;border-radius:24px;display:grid;place-items:center;background:linear-gradient(180deg,#1c1c1f,#101012);border:1px solid rgba(255,208,0,.45);box-shadow:0 0 44px rgba(255,208,0,.28);font-size:2.6rem;font-weight:900;color:#ffd000;overflow:hidden;animation:anim-logo-entra .9s cubic-bezier(.2,.9,.25,1.2) both}
+.anim-logo img{width:100%;height:100%;object-fit:contain;padding:.5rem}
+.anim-sub{margin-top:1.4rem;color:#ffd000;letter-spacing:.42em;text-transform:uppercase;font-size:.68rem;font-weight:700;animation:anim-sobe .8s .35s both}
+.anim-nome{margin:.55rem 0 0;font-size:clamp(2.2rem,8vw,4.6rem);font-weight:900;letter-spacing:.04em;line-height:1.02;text-transform:uppercase;background:linear-gradient(90deg,#fff 30%,#ffd000 85%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 24px rgba(255,208,0,.35));animation:anim-titulo 1.1s .15s both;overflow-wrap:anywhere}
+.anim-desc{margin-top:.8rem;color:#a7a7ad;letter-spacing:.24em;text-transform:uppercase;font-size:.68rem;animation:anim-sobe .8s .7s both}
+.anim-linha{width:0;height:2px;margin-top:1.6rem;background:#ffd000;box-shadow:0 0 18px #ffd000;animation:anim-linha 1.4s .8s forwards}
+.anim-barra{width:min(300px,70vw);height:5px;margin-top:1.2rem;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;animation:anim-sobe .6s .9s both}
+.anim-barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#b8860b,#ffd000);border-radius:99px;animation:anim-carrega 1.9s .25s ease forwards}
+.anim-pular{position:relative;z-index:3;margin-top:1.6rem;background:transparent;border:1px solid rgba(255,255,255,.25);color:#d8d8dc;border-radius:99px;padding:.55rem 1.2rem;font:inherit;font-size:.8rem;cursor:pointer;animation:anim-sobe .8s 1s both}
+.anim-pular:hover,.anim-pular:focus-visible{border-color:#ffd000;color:#ffd000;outline:none}
+.anim-saindo{opacity:0;transition:opacity .45s ease;pointer-events:none}
+@keyframes anim-logo-entra{from{opacity:0;transform:translateY(34px) scale(.7)}to{opacity:1;transform:none}}
+@keyframes anim-titulo{from{opacity:0;transform:translateY(48px) scale(.92);filter:blur(14px)}to{opacity:1;transform:none;filter:drop-shadow(0 0 24px rgba(255,208,0,.35))}}
+@keyframes anim-sobe{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes anim-linha{to{width:220px}}
+@keyframes anim-carrega{to{width:100%}}
+/* Cards reais (admin/instrutor), padrao da versao 3. */
+.anim-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:.9rem;width:100%;margin-top:2rem}
+.anim-card{background:linear-gradient(180deg,#1b1b1e,#121214);border:1px solid rgba(255,255,255,.10);border-radius:20px;padding:1.15rem .6rem;box-shadow:0 18px 40px rgba(0,0,0,.45);animation:anim-card .7s both}
+.anim-card:nth-child(2){animation-delay:.18s}
+.anim-card:nth-child(3){animation-delay:.36s}
+.anim-card b{display:block;font-size:clamp(1.7rem,6vw,2.6rem);font-weight:900;line-height:1}
+.anim-card b em{font-style:normal;color:#ffd000}
+.anim-card>span{display:block;margin-top:.45rem;color:#9a9aa1;letter-spacing:.22em;text-transform:uppercase;font-size:.62rem;font-weight:700}
+@keyframes anim-card{from{opacity:0;transform:translateY(26px) scale(.94)}to{opacity:1;transform:none}}
+/* Instrutor (versao 3): grade viva formando W + grafico. */
+.anim-grade{display:grid;grid-template-columns:repeat(7,22px);gap:6px;margin-bottom:1.4rem}
+.anim-grade i{width:22px;height:22px;border-radius:6px;background:#17171a;border:1px solid rgba(255,255,255,.07);animation:anim-bloco .5s both}
+.anim-grade i.aceso{background:#ffd000;box-shadow:0 0 16px rgba(255,208,0,.65);border-color:#ffd000}
+@keyframes anim-bloco{from{opacity:.15;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+.anim-grafico{width:min(420px,84vw);height:64px;margin-top:1.2rem}
+.anim-grafico polyline{fill:none;stroke:#ffd000;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:640;stroke-dashoffset:640;animation:anim-traco 1.8s .4s ease forwards;filter:drop-shadow(0 0 8px rgba(255,208,0,.7))}
+@keyframes anim-traco{to{stroke-dashoffset:0}}
+/* Aluno (versao 2): barra montando, placas encaixando. */
+.anim-haltere{display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:1.6rem;height:150px}
+.anim-placa{border-radius:12px;background:linear-gradient(180deg,#26262a,#131315);border:1px solid rgba(255,255,255,.16);display:grid;place-items:center;color:#ffd000;font-weight:900;box-shadow:0 16px 34px rgba(0,0,0,.5)}
+.anim-placa.p20{width:44px;height:150px;font-size:1rem;animation:anim-placa-esq .8s .55s both}
+.anim-placa.p15{width:38px;height:124px;font-size:.9rem;animation:anim-placa-esq .8s .35s both}
+.anim-placa.p10{width:32px;height:100px;font-size:.8rem;animation:anim-placa-esq .8s .15s both}
+.anim-placa.p10d{width:32px;height:100px;font-size:.8rem;animation:anim-placa-dir .8s .15s both}
+.anim-placa.p15d{width:38px;height:124px;font-size:.9rem;animation:anim-placa-dir .8s .35s both}
+.anim-placa.p20d{width:44px;height:150px;font-size:1rem;animation:anim-placa-dir .8s .55s both}
+.anim-eixo{width:min(240px,44vw);height:12px;border-radius:99px;background:linear-gradient(90deg,#3a3a3f,#ffd000,#3a3a3f);box-shadow:0 0 20px rgba(255,208,0,.55);animation:anim-eixo .7s both;transform-origin:center}
+@keyframes anim-eixo{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes anim-placa-esq{from{opacity:0;transform:translateX(-90px)}to{opacity:1;transform:none}}
+@keyframes anim-placa-dir{from{opacity:0;transform:translateX(90px)}to{opacity:1;transform:none}}
+@media (max-width:560px){
+  .anim-cards{gap:.55rem}
+  .anim-card{padding:.9rem .3rem;border-radius:16px}
+  .anim-card>span{letter-spacing:.12em}
+  .anim-grade{grid-template-columns:repeat(7,18px)}
+  .anim-grade i{width:18px;height:18px}
+  .anim-logo{width:72px;height:72px}
+}
+@media (prefers-reduced-motion:reduce){
+  .anim-fundo *{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}
+  .anim-barra i{width:100%}
+  .anim-linha{width:220px}
+}

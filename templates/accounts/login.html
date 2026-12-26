@@ -6,8 +6,27 @@
 <title>Login | Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226">
 </head>
 <body>
+{% if not error %}
+{# Abertura versao 1: particulas/aneis, logo e nome; o login
+   ja esta atras e surge quando a animacao sai. Erro de login
+   nao repete a animacao: a mensagem aparece de imediato. #}
+<div class="anim-fundo" data-animacao data-anim-espera="2100" role="status" aria-label="Carregando">
+  <canvas aria-hidden="true"></canvas><div class="anim-veu"></div>
+  <div class="anim-centro">
+    <div class="anim-logo" aria-hidden="true">W</div>
+    <p class="anim-sub">Gestão para academias</p>
+    <h1 class="anim-nome">Way Systems</h1>
+    <p class="anim-desc">Sua academia, sob controle</p>
+    <div class="anim-linha" aria-hidden="true"></div>
+    <div class="anim-barra" aria-hidden="true"><i></i></div>
+    <button type="button" class="anim-pular">Pular</button>
+  </div>
+</div>
+<noscript><style>.anim-fundo{display:none}</style></noscript>
+{% endif %}
 <main class="erp-auth-split">
   <section class="erp-auth-hero">
     <a class="erp-logo" href="{% url 'login' %}"><span class="erp-logo-mark">W</span><span><strong>Way <em>Systems</em></strong><small>Gestão de academias</small></span></a>
@@ -45,5 +64,6 @@
 </main>
 {% include "rodape.html" %}
 {% include "feedback.html" %}
+<script src="{% static 'js/animacoes.js' %}?v=20261226"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ fica em ``convites_views``.
 from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from ..core import base, dispositivos
@@ -52,8 +53,11 @@ def login_view(request):
         request.session.flush()
         for chave, valor in resultado.dados['sessao'].items():
             request.session[chave] = valor
-        resposta = redirect(resultado.dados['destino'],
-                            *resultado.dados['args'])
+        # Animacao pos-login por papel antes da tela destino;
+        # o destino real fica guardado na sessao (uso unico).
+        request.session['animacao_destino'] = reverse(
+            resultado.dados['destino'], args=resultado.dados['args'])
+        resposta = redirect('bem_vindo')
         return dispositivos.vincular_primeiro_acesso(request, resposta)
     return render(request, 'accounts/login.html')
 

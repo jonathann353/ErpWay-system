@@ -151,8 +151,10 @@ class LoginPosBackfillTests(PosBackfillBase):
     def test_aluno_entra_trocando_de_conta_legada(self):
         client, resposta = self.login_orm("aluno-legado", None)
         self.assertEqual(resposta.status_code, 302)
-        self.assertIn(f"/perfil/{self.aluno.cod_aluno}/",
-                      resposta.url)
+        self.assertEqual(resposta.url, "/bem-vindo/")
+        self.assertEqual(
+            client.session["animacao_destino"],
+            f"/perfil/{self.aluno.cod_aluno}/")
         self.assertEqual(client.session["academia_id"],
                          self.academia.pk)
 
@@ -160,9 +162,10 @@ class LoginPosBackfillTests(PosBackfillBase):
         client, resposta = self.login_orm(
             "instrutor-legado", self.outra.pk)
         self.assertEqual(resposta.status_code, 302)
-        self.assertIn(
-            f"/dashboard_instrutor/{self.instrutor.cod_instrutor}/",
-            resposta.url)
+        self.assertEqual(resposta.url, "/bem-vindo/")
+        self.assertEqual(
+            client.session["animacao_destino"],
+            f"/dashboard_instrutor/{self.instrutor.cod_instrutor}/")
         self.assertEqual(client.session["academia_id"],
                          self.academia.pk)
 

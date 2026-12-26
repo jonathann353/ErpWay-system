@@ -1,0 +1,51 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bem-vindo | {% if academia_nome_sessao %}{{ academia_nome_sessao }}{% else %}Way Systems{% endif %}</title>
+<link rel="icon" href="{% static 'img/logo-min.png' %}">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226">
+<meta http-equiv="refresh" content="5;url={{ destino }}">
+</head>
+<body>
+<main class="anim-fundo" data-animacao data-anim-destino="{{ destino }}"
+      data-anim-espera="{% if cards %}3000{% else %}2600{% endif %}"
+      role="status" aria-label="Carregando o seu painel">
+  {% if variante == 'particulas' %}<canvas aria-hidden="true"></canvas><div class="anim-veu"></div>{% endif %}
+  <div class="anim-centro">
+    {% if variante == 'grade' %}
+      <div class="anim-grade" aria-hidden="true">
+        {% for linha, coluna, aceso in grade %}<i{% if aceso %} class="aceso"{% endif %} style="animation-delay:{{ forloop.counter0 }}0ms"></i>{% endfor %}
+      </div>
+    {% elif variante == 'barra' %}
+      <div class="anim-haltere" aria-hidden="true">
+        <span class="anim-placa p20">20</span><span class="anim-placa p15">15</span><span class="anim-placa p10">10</span>
+        <span class="anim-eixo"></span>
+        <span class="anim-placa p10d">10</span><span class="anim-placa p15d">15</span><span class="anim-placa p20d">20</span>
+      </div>
+    {% else %}
+      <div class="anim-logo" aria-hidden="true">{% if academia_logo_url %}<img src="{{ academia_logo_url }}" alt="">{% elif academia_nome_sessao %}{{ academia_nome_sessao|first|upper }}{% else %}W{% endif %}</div>
+    {% endif %}
+    <p class="anim-sub">{% if papel == 'admin' %}Painel da academia{% elif papel == 'instrutor' %}Área do instrutor{% else %}Seu treino{% endif %}</p>
+    <h1 class="anim-nome">{% if academia_nome_sessao %}{{ academia_nome_sessao }}{% else %}Way Systems{% endif %}</h1>
+    <p class="anim-desc">{% if nome_exibicao %}Bem-vindo, {{ nome_exibicao }}{% else %}Gestão para academias{% endif %}</p>
+    {% if variante == 'grade' %}
+      <svg class="anim-grafico" viewBox="0 0 420 64" aria-hidden="true"><polyline points="0,54 70,44 140,48 210,30 280,34 350,16 420,8"></polyline></svg>
+    {% else %}
+      <div class="anim-linha" aria-hidden="true"></div>
+    {% endif %}
+    {% if cards %}
+      <div class="anim-cards">
+        <div class="anim-card"><b>{% if cards.alunos_ativos is not None %}<span data-anim-valor="{{ cards.alunos_ativos }}">0</span>{% else %}—{% endif %}</b><span>Alunos ativos</span></div>
+        <div class="anim-card"><b>{% if cards.treinos_hoje is not None %}<span data-anim-valor="{{ cards.treinos_hoje }}">0</span>{% else %}—{% endif %}</b><span>Treinos hoje</span></div>
+        <div class="anim-card"><b>{% if cards.presenca is not None %}<span data-anim-valor="{{ cards.presenca }}" data-anim-sufixo="%">0%</span>{% else %}—{% endif %}</b><span>Presença</span></div>
+      </div>
+    {% endif %}
+    <a class="anim-pular" href="{{ destino }}">Entrar agora</a>
+  </div>
+</main>
+<script src="{% static 'js/animacoes.js' %}?v=20261226"></script>
+</body>
+</html>

@@ -287,7 +287,10 @@ class AceiteConviteTests(AreaDoDonoBase):
             resposta = cliente.post("/", {
                 "username": "carla.admin", "password": SENHA_FORTE})
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(resposta.url, "/dashboard/")
+        # Animacao pos-login antes da tela do papel.
+        self.assertEqual(resposta.url, "/bem-vindo/")
+        self.assertEqual(
+            cliente.session["animacao_destino"], "/dashboard/")
         self.assertEqual(cliente.session["papel"], "admin")
         self.assertEqual(cliente.session["academia_id"],
                          self.academia.pk)
@@ -345,7 +348,9 @@ class LegadoERouterTests(AreaDoDonoBase):
                 "username": "admin-academia",
                 "password": "segredo-teste-1"})
         self.assertEqual(resposta.status_code, 302)
-        self.assertEqual(resposta.url, "/dashboard/")
+        self.assertEqual(resposta.url, "/bem-vindo/")
+        self.assertEqual(
+            self.client.session["animacao_destino"], "/dashboard/")
         self.assertEqual(self.client.session["papel"], "admin")
         self.assertNotIn("academia_id", self.client.session)
 
