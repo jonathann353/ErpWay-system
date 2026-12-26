@@ -23,6 +23,7 @@ transicao e idempotente e nao notifica de novo.
 
 import re
 import uuid
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,13 @@ from django.utils import timezone
 FUSO = ZoneInfo("America/Sao_Paulo")
 
 STATUS_INTENCAO = "intencao"
+
+# H04: intencao sem QR so pode ser "geracao em andamento" por
+# este prazo. Passado o TTL, ela e orfa (crash/timeout entre a
+# intencao e o provedor) e a proxima tentativa reconcilia com o
+# provedor antes de liberar ou adotar -- nunca trava a
+# mensalidade para sempre, nunca libera sem conferir.
+TTL_INTENCAO_SEGUNDOS = 120
 STATUS_PENDENTES = ("pending", "in_process")
 STATUS_APROVADO = ("approved", "aprovado")
 STATUS_CANCELADO = ("cancelled", "canceled", "cancelado")
@@ -180,3 +188,43 @@ def mascarar_id(valor):
         return "****"
     return f"{texto[:2]}***{texto[-2:]}"
 
+
+
+def referencia_da_intencao(mp_payment_id):
+    """Referencia externa embutida no id da intencao, ou None."""
+    texto = str(mp_payment_id or "")
+    prefixo = "intencao:"
+    if not texto.startswith(prefixo):
+        return None
+    referencia_externa = texto[len(prefixo):]
+    return referencia_externa or None
+
+
+def _instante(valor):
+    if isinstance(valor, datetime):
+        instante = valor
+    elif isinstance(valor, str) and valor.strip():
+        try:
+            instante = datetime.fromisoformat(
+                valor.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if instante.tzinfo is None:
+        instante = instante.replace(tzinfo=FUSO)
+    return instante
+
+
+def intencao_expirada(linha, agora=None):
+    """True se a intencao passou do TTL (ou nao prova frescor).
+
+    Sem ``criado_em`` legivel a intencao nao pode se passar por
+    geracao em andamento: reconcilia com o provedor.
+    """
+    criado = _instante((linha or {}).get("criado_em"))
+    if criado is None:
+        return True
+    agora = agora or timezone.now()
+    return criado <= agora - timedelta(
+        seconds=TTL_INTENCAO_SEGUNDOS)

@@ -4,9 +4,10 @@ Lista contagens e ids mascarados de pendencias: intencoes que
 nunca viraram Pix, pendentes sem QR e divergencias de webhook
 auditadas. Nao grava nada, nao mostra dado pessoal nem id
 inteiro. A correcao e manual e documentada em
-``docs/fase1/b06-b07-pix-producao-2fa.md``: intencao velha sem
-QR pode ser apagada no banco apos conferir no provedor que
-nenhum pagamento existe para a referencia; divergencia se
+``docs/pacote4-pix-corridas.md``: intencao orfa vencida e
+reconciliada automaticamente na proxima tentativa de gerar o
+Pix (busca pela referencia no provedor, adota ou libera com
+prova); nao apague a linha no banco a mao. Divergencia se
 resolve conferindo aluno/valor no painel do provedor.
 """
 
@@ -109,5 +110,6 @@ class Command(BaseCommand):
                 f"- divergencia: mp {divergencia['entidade_id']} "
                 f"motivo {motivo} em {divergencia['criado_em']}")
         self.stdout.write(self.style.SUCCESS(
-            "Somente leitura: nada foi gravado. Correcao manual "
-            "documentada em docs/fase1/b06-b07-pix-producao-2fa.md."))
+            "Somente leitura: nada foi gravado. Intencao orfa "
+            "reconcilia sozinha na proxima tentativa do aluno "
+            "(docs/pacote4-pix-corridas.md)."))

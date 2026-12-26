@@ -8,13 +8,14 @@ from .conferencia import conferencia_pos_importacao
 
 def importar(academia, linhas, arquivo_hash, nome_arquivo, ator,
              ator_rotulo=""):
-    """Grava o lote validado, transacional. Devolve o lote."""
-    if academia.somente_leitura:
-        raise ErroImportacao(
-            "Periodo de teste encerrado: a academia esta "
-            "somente leitura e nao importa ate assinar.")
-    if not academia.operante:
-        raise ErroImportacao("Academia suspensa ou cancelada.")
+    """Grava o lote validado, transacional. Devolve o lote.
+
+    H05: a linha da academia e travada (select_for_update) e a
+    validacao roda de novo dentro da transacao, sobre o estado
+    que a trava enxerga. Duas importacoes da mesma academia
+    serializam: a segunda revalida limite/duplicidades ja com a
+    primeira gravada, nunca as duas aprovam no mesmo retrato.
+    """
     if not tabelas_disponiveis():
         raise ErroImportacao(
             "Importacao aguardando a migration 0008 ser aplicada "
@@ -25,14 +26,25 @@ def importar(academia, linhas, arquivo_hash, nome_arquivo, ator,
         raise ErroImportacao(
             "Sobrenome de instrutor na planilha aguarda a "
             "migration 0010 ser aplicada. Nada foi gravado.")
-    previa = validar(academia, linhas)
-    if previa["erros"]:
-        raise ErroImportacao(
-            "A planilha tem erros; corrija e faca a previa de "
-            "novo. Nada foi gravado.")
-    preparados = previa["preparados"]
     uso = alias()
     with transaction.atomic(using=uso):
+        academia = Academia.objects.using(uso).select_for_update(
+            ).filter(pk=academia.pk).first() or academia
+        if academia.somente_leitura:
+            raise ErroImportacao(
+                "Periodo de teste encerrado: a academia esta "
+                "somente leitura e nao importa ate assinar.")
+        if not academia.operante:
+            raise ErroImportacao(
+                "Academia suspensa ou cancelada.")
+        previa = validar(academia, linhas)
+        if previa["erros"]:
+            mensagens = "; ".join(
+                erro["mensagem"] for erro in previa["erros"][:3])
+            raise ErroImportacao(
+                "A planilha tem erros; corrija e faca a previa "
+                f"de novo. Nada foi gravado. {mensagens}")
+        preparados = previa["preparados"]
         lote = LoteImportacao.objects.using(uso).create(
             academia=academia, ator=ator,
             ator_rotulo=ator_rotulo or getattr(
@@ -65,11 +77,13 @@ def importar(academia, linhas, arquivo_hash, nome_arquivo, ator,
                     cod = item["_existente"][pk]
                     existentes_cod[tipo][
                         _texto(item.get("codigo_origem")).lower()] = cod
+                    # Reimportar nao cria divida/vencimento de
+                    # novo: registro existente nao recebe dados
+                    # iniciais outra vez (H05).
                     registrar(item, cod,
-                              ItemImportacao.Acao.EXISTENTE,
-                              _dados_iniciais(item))
+                              ItemImportacao.Acao.EXISTENTE, {})
                     continue
-                cod = _criar_registro(
+                cod = _criar_registro_protegido(
                     academia, item, lote, criados, existentes_cod,
                     uso)
                 chave = _texto(item.get("codigo_origem")).lower()
@@ -190,3 +204,53 @@ def _criar_registro(academia, item, lote, criados, existentes_cod,
         observacoes=item.get("observacoes") or None,
         id_auth=None, **comum)
     return registro.cod_aluno
+
+
+def _criar_registro_protegido(academia, item, lote, criados,
+                              existentes_cod, uso):
+    """Cria com savepoint; colisao global vira recusa clara.
+
+    E-mail/documento de aluno e slug de plano sao unicos
+    globais no DDL atual: colidir com registro fora desta
+    academia nao derruba o lote com erro cru nem revela de
+    quem e o registro. Slug tenta o proximo sufixo; aluno
+    aborta o lote inteiro com a causa nomeada (H05).
+    """
+    if item["tipo"] == "plano":
+        for _tentativa in range(5):
+            try:
+                with transaction.atomic(using=uso):
+                    return _criar_registro(
+                        academia, item, lote, criados,
+                        existentes_cod, uso)
+            except IntegrityError:
+                continue
+        raise ErroImportacao(
+            "Nao foi possivel gerar um identificador unico "
+            "para o plano. Nada foi gravado.")
+    try:
+        with transaction.atomic(using=uso):
+            return _criar_registro(
+                academia, item, lote, criados, existentes_cod,
+                uso)
+    except IntegrityError as exc:
+        if item["tipo"] == "aluno":
+            campo = None
+            email = (item.get("email") or "").strip().lower()
+            documento = _digitos(item.get("documento"))
+            if email and AlunoEspelho.objects.using(uso).filter(
+                    email=email).exists():
+                campo = "e-mail"
+            elif documento and AlunoEspelho.objects.using(
+                    uso).filter(documento=documento).exists():
+                campo = "documento"
+            if campo:
+                raise ErroImportacao(
+                    f"Ja existe aluno com este {campo} no "
+                    "sistema. Nada foi gravado; corrija a "
+                    "planilha ou reimporte pelo codigo_origem "
+                    "do registro existente.") from exc
+        raise ErroImportacao(
+            "Um registro da planilha colidiu com dado ja "
+            "existente no sistema. Nada foi gravado; confira "
+            "duplicidades e tente de novo.") from exc

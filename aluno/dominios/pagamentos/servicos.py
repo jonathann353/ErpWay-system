@@ -183,6 +183,210 @@ def _cancelar_pix_pendentes(pagamentos):
     return True, None
 
 
+def _buscar_pix_no_provedor(referencia):
+    """Busca no provedor pela referencia deterministica (H04).
+
+    Retorna (estado, pagamento): "encontrado" com o pagamento
+    verificado do provedor, "ausente" somente quando a busca
+    respondeu com lista vazia (prova de que nao nasceu), ou
+    "inconclusivo" em erro/timeout/resposta ilegivel -- que
+    nunca libera a intencao nem autoriza um segundo QR.
+    """
+    try:
+        resposta = base.sdk.payment().search(
+            {"external_reference": referencia}) or {}
+    except Exception:
+        logger.exception(
+            'Falha ao buscar Pix por referencia %s',
+            pix_mod.mascarar_id(referencia))
+        return "inconclusivo", None
+    http_status = resposta.get("status")
+    corpo = resposta.get("response")
+    if (http_status is not None and int(http_status) >= 400) \
+            or not isinstance(corpo, dict) \
+            or not isinstance(corpo.get("results"), list):
+        logger.warning(
+            'Busca Pix por referencia %s inconclusiva: %s',
+            pix_mod.mascarar_id(referencia),
+            json.dumps(resumir_erro_mp(resposta),
+                       ensure_ascii=False))
+        return "inconclusivo", None
+    resultados = [
+        item for item in corpo["results"]
+        if isinstance(item, dict)
+        and str(item.get("external_reference") or "") == referencia
+        and item.get("id")]
+    if not resultados:
+        return "ausente", None
+    if len(resultados) > 1:
+        # Idempotencia deveria impedir; divergencia auditavel,
+        # nunca dois QR tratados como um so em silencio.
+        logger.warning(
+            'Provedor devolveu %s Pix para a referencia %s',
+            len(resultados), pix_mod.mascarar_id(referencia))
+    def _prioridade(item):
+        status = pix_mod.normalizar_status(item.get("status"))
+        if pix_mod.eh_aprovado(status):
+            return 0
+        if pix_mod.eh_pendente(status):
+            return 1
+        return 2
+    resultados.sort(key=_prioridade)
+    return "encontrado", resultados[0]
+
+
+def _linha_do_provedor(referencia, pagamento_provedor, cod_aluno,
+                       email, valor, academia_id):
+    transacao = ((pagamento_provedor.get("point_of_interaction")
+                  or {}).get("transaction_data") or {})
+    return {
+        "aluno": cod_aluno,
+        "email": email,
+        "valor": valor,
+        "status": pix_mod.normalizar_status(
+            pagamento_provedor.get("status") or "pending"),
+        "mp_payment_id": str(pagamento_provedor["id"]),
+        "qr_code": transacao.get("qr_code"),
+        "qr_code_base64": transacao.get("qr_code_base64") or "",
+        "academia_id": academia_id,
+    }
+
+
+def _adotar_pix_do_provedor(referencia, linha):
+    """Conclui a intencao com o Pix real verificado (H04).
+
+    Aprovado entra como pendente e transiciona em seguida para
+    carimbar ``data_pagamento`` pela maquina de estados; nunca
+    aprova pelo payload, so pelo estado lido do provedor.
+    Retorna a linha adotada.
+    """
+    registro = dict(linha)
+    aprovado = pix_mod.eh_aprovado(registro["status"])
+    if aprovado:
+        registro["status"] = "pending"
+
+    def _concluir_supabase(registro_final):
+        return (tenant.filtrar_query_supabase(
+            base.supabase.table('pagamentos')
+                .update({
+                    'mp_payment_id': registro_final['mp_payment_id'],
+                    'status': registro_final['status'],
+                    'qr_code': registro_final['qr_code'],
+                    'qr_code_base64':
+                        registro_final['qr_code_base64'],
+                })
+                .eq('mp_payment_id',
+                    pix_mod.mp_id_intencao(referencia))
+                .eq('status', pix_mod.STATUS_INTENCAO),
+            coluna_existe=leituras_orm.coluna_tenant_existe())
+                .execute())
+
+    concluiu = escritas_orm.concluir_intencao_pix(
+        referencia, registro, _concluir_supabase)
+    if not concluiu:
+        # Webhook/outra requisicao concluiu antes: registra
+        # idempotente pelo id do provedor, sem sobrescrever.
+        escritas_orm.registrar_pagamento(
+            registro,
+            lambda registro_supabase: base.supabase
+            .table('pagamentos').insert(registro_supabase)
+            .execute())
+    if aprovado:
+        escritas_orm.atualizar_status_pagamento(
+            linha["mp_payment_id"], "approved",
+            lambda dados: _atualizar_status_supabase(
+                linha["mp_payment_id"], dados))
+    return linha
+
+
+def _liberar_intencao(referencia):
+    return escritas_orm.liberar_intencao_pix(
+        referencia,
+        lambda mp_intencao: tenant.filtrar_query_supabase(
+            base.supabase.table('pagamentos').delete()
+            .eq('mp_payment_id', mp_intencao)
+            .eq('status', pix_mod.STATUS_INTENCAO),
+            coluna_existe=leituras_orm.coluna_tenant_existe())
+        .execute())
+
+
+def _reconciliar_intencoes(todos, cod_aluno, email, academia_id):
+    """Reconcilia intencoes Pix orfas antes de gerar (H04).
+
+    Intencao fresca e geracao concorrente em andamento: 409.
+    Intencao vencida (TTL) e conferida no provedor pela
+    referencia: Pix que nasceu e adotado na lista (pendente
+    devolvido/cancelado pelas regras seguintes, aprovado
+    bloqueia, terminal avanca a geracao); ausencia provada
+    libera a intencao; busca inconclusiva para com 502 sem
+    liberar nem criar segundo QR. Muta e devolve ``todos``.
+    """
+    resultado = []
+    for pagamento in todos:
+        if pix_mod.normalizar_status(pagamento.get("status")) \
+                != pix_mod.STATUS_INTENCAO:
+            resultado.append(pagamento)
+            continue
+        referencia = pix_mod.referencia_da_intencao(
+            pagamento.get("mp_payment_id"))
+        if referencia is None:
+            # Intencao sem referencia legivel nao prova nada:
+            # nao libera, nao ignora.
+            raise ErroDominio(
+                'Há uma geração de Pix pendente de conferência. '
+                'Fale com a academia.', status=409)
+        if not pix_mod.intencao_expirada(pagamento):
+            raise ErroDominio(
+                'A geração do Pix já está em andamento. '
+                'Aguarde alguns segundos e tente de novo.',
+                status=409)
+        estado, do_provedor = _buscar_pix_no_provedor(referencia)
+        if estado == "inconclusivo":
+            raise ErroDominio(
+                'Não foi possível conferir o Pix anterior no '
+                'provedor. Tente de novo em alguns minutos.',
+                status=502)
+        if estado == "ausente":
+            try:
+                _liberar_intencao(referencia)
+            except Exception:
+                logger.exception(
+                    'Falha ao liberar intencao Pix orfa do '
+                    'aluno %s', cod_aluno)
+                raise ErroDominio(
+                    'Não foi possível liberar a geração anterior '
+                    'do Pix. Tente de novo em alguns minutos.',
+                    status=502)
+            continue
+        valor = pagamento.get("valor")
+        interpretada = pix_mod.interpretar_referencia(referencia)
+        if interpretada is not None:
+            valor = float(interpretada["valor"])
+        if pix_mod.centavos(do_provedor.get("transaction_amount")) \
+                != pix_mod.centavos(valor):
+            _auditar_divergencia_pix(
+                academia_id, do_provedor.get("id"),
+                'valor_divergente_reconciliacao')
+            raise ErroDominio(
+                'O Pix anterior diverge do valor da mensalidade. '
+                'Fale com a academia.', status=409)
+        linha = _linha_do_provedor(
+            referencia, do_provedor, cod_aluno,
+            pagamento.get("email") or email, valor, academia_id)
+        linha["criado_em"] = pagamento.get("criado_em")
+        try:
+            _adotar_pix_do_provedor(referencia, linha)
+        except Exception:
+            logger.exception(
+                'Falha ao adotar Pix reconciliado do aluno %s',
+                cod_aluno)
+            raise ErroDominio(
+                'Não foi possível registrar o Pix anterior. '
+                'Tente de novo em alguns minutos.', status=502)
+        resultado.append(linha)
+    return resultado
+
+
 def _auditar_divergencia_pix(academia_id, payment_id, motivo):
     """Pendencia de reconciliacao sem dado pessoal (B06)."""
     logger.warning(
@@ -331,6 +535,11 @@ def gerar_pix(contexto, cod_aluno, dados):
         raise ErroDominio('Não foi possível conferir o Pix atual. '
             'Tente de novo em alguns minutos.', status=502)
 
+    # H04: intencao orfa (crash/timeout) reconcilia com o
+    # provedor antes de qualquer decisao; fresca e concorrencia.
+    todos = _reconciliar_intencoes(
+        todos, cod_aluno, email, academia_id)
+
     def _da_competencia(pagamento):
         return (pix_mod.mesma_competencia(pagamento, competencia)
                 and pix_mod.centavos(pagamento.get('valor'))
@@ -397,20 +606,52 @@ def gerar_pix(contexto, cod_aluno, dados):
                 return existente[0], False
             raise
 
-    try:
-        intencao, criada = escritas_orm.registrar_intencao_pix(
-            registro_intencao, _intencao_supabase)
-    except Exception:
-        logger.exception(
-            'Falha ao registrar intencao Pix do aluno %s', cod_aluno)
-        raise ErroDominio('Não foi possível gerar o Pix agora. '
-            'Tente de novo em alguns minutos.', status=502)
-    if not criada:
+    intencao = criada = None
+    for _tentativa in range(2):
+        try:
+            intencao, criada = escritas_orm.registrar_intencao_pix(
+                registro_intencao, _intencao_supabase)
+        except Exception:
+            logger.exception(
+                'Falha ao registrar intencao Pix do aluno %s',
+                cod_aluno)
+            raise ErroDominio('Não foi possível gerar o Pix agora. '
+                'Tente de novo em alguns minutos.', status=502)
+        if criada:
+            break
         # Outra requisicao da mesma mensalidade esta gerando (ou
         # ja gerou): nunca um segundo QR.
         if pix_mod.eh_pendente(intencao.get('status')) \
                 and intencao.get('qr_code'):
             return Resultado(dados={'valor': valor, 'status': intencao.get('status') or 'pending', 'mp_payment_id': str(intencao.get('mp_payment_id')), 'qr_code': intencao['qr_code'], 'qr_code_base64': intencao.get('qr_code_base64') or ''})
+        if pix_mod.eh_aprovado(intencao.get('status')):
+            raise ErroDominio(
+                'Sua mensalidade já consta como paga. '
+                'Se precisar de ajuda, fale com a academia.')
+        if pix_mod.normalizar_status(intencao.get('status')) \
+                == pix_mod.STATUS_INTENCAO \
+                and pix_mod.intencao_expirada(intencao):
+            # Orfa que a leitura inicial nao viu: reconcilia e,
+            # se liberada, registra a intencao de novo uma vez.
+            reconciliadas = _reconciliar_intencoes(
+                [intencao], cod_aluno, email, academia_id)
+            if reconciliadas:
+                adotada = reconciliadas[0]
+                if pix_mod.eh_aprovado(adotada.get('status')):
+                    raise ErroDominio(
+                        'Sua mensalidade já consta como paga. '
+                        'Se precisar de ajuda, fale com a academia.')
+                if pix_mod.eh_pendente(adotada.get('status')) \
+                        and adotada.get('qr_code'):
+                    return Resultado(dados={'valor': valor, 'status': adotada.get('status') or 'pending', 'mp_payment_id': str(adotada.get('mp_payment_id')), 'qr_code': adotada['qr_code'], 'qr_code_base64': adotada.get('qr_code_base64') or ''})
+                raise ErroDominio(
+                    'A geração do Pix já está em andamento. '
+                    'Aguarde alguns segundos e tente de novo.',
+                    status=409)
+            continue
+        raise ErroDominio('A geração do Pix já está em andamento. '
+            'Aguarde alguns segundos e tente de novo.', status=409)
+    if not criada:
         raise ErroDominio('A geração do Pix já está em andamento. '
             'Aguarde alguns segundos e tente de novo.', status=409)
 
@@ -446,9 +687,35 @@ def gerar_pix(contexto, cod_aluno, dados):
         except ImportError:
             pagamento_response = base.sdk.payment().create(pagamento_data)
     except Exception:
+        # H04: timeout/rede e ambiguo -- o Pix pode ter nascido.
+        # Busca pela referencia: se nasceu, adota e devolve; se
+        # nao da para provar, a intencao fica e a proxima
+        # tentativa reconcilia apos o TTL. Nunca libera no escuro.
         logger.exception(
             'Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
-        pagamento_response = {}
+        estado_busca, do_provedor = _buscar_pix_no_provedor(
+            referencia)
+        if estado_busca == "encontrado":
+            linha = _linha_do_provedor(
+                referencia, do_provedor, cod_aluno, email, valor,
+                academia_id)
+            try:
+                _adotar_pix_do_provedor(referencia, linha)
+            except Exception:
+                logger.exception(
+                    'Falha ao adotar Pix apos timeout do aluno %s',
+                    cod_aluno)
+            if pix_mod.eh_aprovado(linha["status"]):
+                raise ErroDominio(
+                    'Sua mensalidade já consta como paga. '
+                    'Se precisar de ajuda, fale com a academia.')
+            if pix_mod.eh_pendente(linha["status"]) \
+                    and linha.get("qr_code"):
+                return Resultado(dados={'valor': valor, 'status': linha["status"], 'mp_payment_id': linha["mp_payment_id"], 'qr_code': linha["qr_code"], 'qr_code_base64': linha.get("qr_code_base64") or ''})
+        raise ErroDominio(
+            'Não foi possível confirmar a geração do Pix no '
+            'provedor. Aguarde alguns minutos e tente de novo; '
+            'não será gerado um segundo Pix.', status=502)
     pagamento = (pagamento_response or {}).get("response") or {}
     transacao = ((pagamento.get("point_of_interaction") or {})
                  .get("transaction_data") or {})
@@ -509,16 +776,47 @@ def gerar_pix(contexto, cod_aluno, dados):
                 'pagamento', None)
         return Resultado(dados={'valor': valor, 'status': status, 'mp_payment_id': mp_payment_id, 'qr_code': qr_code, 'qr_code_base64': qr_code_base64})
 
-    # Provedor recusou: libera a intencao para nova tentativa.
+    # H04: so recusa explicita do provedor (4xx, exceto
+    # 408/429) prova que o Pix nao nasceu e libera a intencao.
+    # Erro ambiguo busca pela referencia antes de qualquer
+    # liberacao; sem prova, a intencao fica para reconciliar.
+    resumo_status = resumir_erro_mp(pagamento_response)[
+        "http_status"]
     try:
-        escritas_orm.liberar_intencao_pix(
-            referencia,
-            lambda mp_intencao: tenant.filtrar_query_supabase(
-                base.supabase.table('pagamentos').delete()
-                .eq('mp_payment_id', mp_intencao)
-                .eq('status', pix_mod.STATUS_INTENCAO),
-                coluna_existe=leituras_orm.coluna_tenant_existe())
-            .execute())
+        http_status = int(resumo_status)
+    except (TypeError, ValueError):
+        http_status = None
+    recusa_explicita = (
+        http_status is not None and 400 <= http_status < 500
+        and http_status not in (408, 429))
+    if not recusa_explicita:
+        estado_busca, do_provedor = _buscar_pix_no_provedor(
+            referencia)
+        if estado_busca == "encontrado":
+            linha = _linha_do_provedor(
+                referencia, do_provedor, cod_aluno, email, valor,
+                academia_id)
+            try:
+                _adotar_pix_do_provedor(referencia, linha)
+            except Exception:
+                logger.exception(
+                    'Falha ao adotar Pix apos erro ambiguo do '
+                    'aluno %s', cod_aluno)
+            if pix_mod.eh_aprovado(linha["status"]):
+                raise ErroDominio(
+                    'Sua mensalidade já consta como paga. '
+                    'Se precisar de ajuda, fale com a academia.')
+            if pix_mod.eh_pendente(linha["status"]) \
+                    and linha.get("qr_code"):
+                return Resultado(dados={'valor': valor, 'status': linha["status"], 'mp_payment_id': linha["mp_payment_id"], 'qr_code': linha["qr_code"], 'qr_code_base64': linha.get("qr_code_base64") or ''})
+        if estado_busca != "ausente":
+            raise ErroDominio(
+                'Não foi possível confirmar a geração do Pix no '
+                'provedor. Aguarde alguns minutos e tente de '
+                'novo; não será gerado um segundo Pix.',
+                status=502)
+    try:
+        _liberar_intencao(referencia)
     except Exception:
         logger.exception(
             'Falha ao liberar intencao Pix do aluno %s', cod_aluno)

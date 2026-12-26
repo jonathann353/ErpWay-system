@@ -23,7 +23,10 @@ def conferencia_pos_importacao(academia, lote):
                 for a in ativos), Decimal("0"))
     hoje = timezone.localdate()
     vencimentos, dividas = 0, Decimal("0")
-    for item in lote.itens.all():
+    # So item criado neste lote conta divida/vencimento:
+    # reimportacao de registro existente nao duplica a divida.
+    for item in lote.itens.filter(
+            acao=ItemImportacao.Acao.CRIADO):
         dados = item.dados_iniciais or {}
         vencimento = dados.get("proximo_vencimento")
         if vencimento:
@@ -91,19 +94,25 @@ def desfazer_lote(academia, lote, ator, ator_rotulo=""):
     uso = alias()
     if lote.academia_id != academia.pk:
         raise ErroImportacao("Lote de outra academia.")
-    if lote.status == LoteImportacao.Status.DESFEITO:
-        raise ErroImportacao("Este lote ja foi desfeito.")
-    movimentos = _movimentacoes(academia, lote, uso)
-    if movimentos:
-        detalhe = ", ".join(
-            f"{nome}: {qtd}" for nome, qtd in movimentos.items())
-        raise ErroImportacao(
-            "Nao da para desfazer: registros do lote ja tem "
-            f"movimentacao propria ({detalhe}). Corrija registro "
-            "a registro, com auditoria.")
-    itens = list(lote.itens.filter(
-        acao=ItemImportacao.Acao.CRIADO))
     with transaction.atomic(using=uso):
+        # H05: trava o lote e confere movimentacao dentro da
+        # transacao; desfazer concorrente serializa e o segundo
+        # enxerga o lote ja desfeito.
+        lote = LoteImportacao.objects.using(uso).select_for_update(
+            ).filter(pk=lote.pk, academia=academia).first() or lote
+        if lote.status == LoteImportacao.Status.DESFEITO:
+            raise ErroImportacao("Este lote ja foi desfeito.")
+        movimentos = _movimentacoes(academia, lote, uso)
+        if movimentos:
+            detalhe = ", ".join(
+                f"{nome}: {qtd}"
+                for nome, qtd in movimentos.items())
+            raise ErroImportacao(
+                "Nao da para desfazer: registros do lote ja tem "
+                f"movimentacao propria ({detalhe}). Corrija "
+                "registro a registro, com auditoria.")
+        itens = list(lote.itens.filter(
+            acao=ItemImportacao.Acao.CRIADO))
         alunos = [i.cod_registro for i in itens
                   if i.entidade == "aluno"]
         instrutores = [i.cod_registro for i in itens

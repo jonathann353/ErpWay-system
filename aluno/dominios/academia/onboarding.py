@@ -10,7 +10,8 @@ admin validar, com autor e data em cada passo.
 
 import re
 
-from django.db import DatabaseError, connections, transaction
+from django.db import (
+    DatabaseError, IntegrityError, connections, transaction)
 from django.utils import timezone
 
 from ..academia import importacao
@@ -83,6 +84,34 @@ def obter_ou_criar(academia, papel, codigo):
     return conferencia
 
 
+def _travar_conferencia(academia, papel, codigo, uso):
+    """Conferencia travada para transicao (H06).
+
+    Toda transicao de estado passa por esta trava, sempre na
+    mesma ordem (conferencia, depois registro): validar x
+    sinalizar x completar serializam e cada um revalida o
+    estado que a trava enxerga, nunca o retrato de antes.
+    """
+    return ConferenciaCadastro.objects.using(
+        uso).select_for_update().filter(
+            academia=academia, papel=papel,
+            cod_registro=codigo).first()
+
+
+def _travar_registro(papel, codigo, academia, uso):
+    modelo, pk = ((AlunoEspelho, "cod_aluno") if papel == "aluno"
+                  else (InstrutorEspelho, "cod_instrutor"))
+    consulta = modelo.objects.using(uso).select_for_update(
+        ).filter(**{pk: codigo}, academia_id=academia.pk)
+    if papel == "instrutor" and not \
+            leituras_orm.coluna_sobrenome_instrutor_existe():
+        consulta = consulta.defer("sobrenome")
+    reg = consulta.first()
+    if papel == "instrutor":
+        leituras_orm.marcar_sobrenome_instrutor_ausente(reg)
+    return reg
+
+
 def _auditar(academia, ator, acao, conferencia, detalhes=None):
     AuditoriaPlataforma.objects.using(alias()).create(
         academia=academia, ator=ator,
@@ -116,10 +145,30 @@ def completar(academia, papel, codigo, dados, ator):
         raise ErroOnboarding(
             "Conferencia indisponivel (migration 0008 pendente) "
             "ou registro fora da academia.")
-    reg = registro(papel, codigo)
     uso = alias()
-    pendentes_confirmacao = list(conferencia.campos_pendentes or [])
     with transaction.atomic(using=uso):
+        # H06: trava conferencia e registro, nesta ordem, e
+        # decide sobre o estado travado -- completar nao corre
+        # com validar/sinalizar sobre retrato velho.
+        conferencia = _travar_conferencia(
+            academia, papel, codigo, uso) or conferencia
+        reg = _travar_registro(papel, codigo, academia, uso)
+        if reg is None:
+            raise ErroOnboarding(
+                "Registro fora da academia. Nada foi gravado.")
+        pendentes_confirmacao = list(
+            conferencia.campos_pendentes or [])
+        antes = (
+            reg.nome, getattr(reg, "sobrenome", None),
+            getattr(reg, "data_nascimento", None),
+            getattr(reg, "sexo", None),
+            getattr(reg, "documento", None),
+            getattr(reg, "num_confef", None),
+            getattr(reg, "funcao", None),
+            reg.telefone, reg.email,
+            conferencia.documento_pendente,
+            conferencia.telefone_pendente,
+            conferencia.email_pendente)
         nome = (dados.get("nome") or "").strip()
         if nome:
             reg.nome = nome[:100]
@@ -181,14 +230,21 @@ def completar(academia, papel, codigo, dados, ator):
                 reg.email = email
             if "email" not in pendentes_confirmacao:
                 pendentes_confirmacao.append("email")
-        if papel == "instrutor" and not \
-                leituras_orm.coluna_sobrenome_instrutor_existe():
-            # save() completo pediria a coluna pre-0010.
-            campos = [c.name for c in reg._meta.fields
-                      if c.name not in ("cod_instrutor", "sobrenome")]
-            reg.save(using=uso, update_fields=campos)
-        else:
-            reg.save(using=uso)
+        try:
+            with transaction.atomic(using=uso):
+                if papel == "instrutor" and not \
+                        leituras_orm.coluna_sobrenome_instrutor_existe():
+                    # save() completo pediria a coluna pre-0010.
+                    campos = [c.name for c in reg._meta.fields
+                              if c.name not in (
+                                  "cod_instrutor", "sobrenome")]
+                    reg.save(using=uso, update_fields=campos)
+                else:
+                    reg.save(using=uso)
+        except IntegrityError as exc:
+            raise ErroOnboarding(
+                "Ja existe aluno com este e-mail. Nada foi "
+                "gravado.") from exc
         faltantes = campos_faltantes(papel, reg)
         # Sensivel informado mas aguardando admin conta como
         # completado: a fila segue, a confirmacao e do admin.
@@ -202,13 +258,40 @@ def completar(academia, papel, codigo, dados, ator):
         restantes = [c for c in faltantes if c not in informados]
         conferencia.campos_pendentes = sorted(
             set(restantes) | set(pendentes_confirmacao))
-        if not restantes and conferencia.estado in (
-                ConferenciaCadastro.Estado.PENDENTE,
-                ConferenciaCadastro.Estado.SINALIZADO):
-            conferencia.estado = \
-                ConferenciaCadastro.Estado.COMPLETADO
+        depois = (
+            reg.nome, getattr(reg, "sobrenome", None),
+            getattr(reg, "data_nascimento", None),
+            getattr(reg, "sexo", None),
+            getattr(reg, "documento", None),
+            getattr(reg, "num_confef", None),
+            getattr(reg, "funcao", None),
+            reg.telefone, reg.email,
+            conferencia.documento_pendente,
+            conferencia.telefone_pendente,
+            conferencia.email_pendente)
+        mudou = depois != antes
+        Estado = ConferenciaCadastro.Estado
+        if conferencia.estado in (Estado.PENDENTE,
+                                  Estado.SINALIZADO) \
+                and not restantes:
+            conferencia.estado = Estado.COMPLETADO
             conferencia.completado_por = ator
             conferencia.completado_em = timezone.now()
+            conferencia.divergencia = ""
+        elif mudou and conferencia.estado in (
+                Estado.OK_INSTRUTOR, Estado.VALIDADO):
+            # H06: dado novo depois do OK/validacao reabre a
+            # fila; pendente sensivel nunca fica invisivel atras
+            # de um estado fechado.
+            conferencia.estado = (
+                Estado.COMPLETADO if not restantes
+                else Estado.PENDENTE)
+            conferencia.completado_por = ator
+            conferencia.completado_em = timezone.now()
+            conferencia.ok_por = None
+            conferencia.ok_em = None
+            conferencia.validado_por = None
+            conferencia.validado_em = None
             conferencia.divergencia = ""
         conferencia.save(using=uso)
         lgpd.registrar_consentimento(
@@ -227,45 +310,71 @@ def adiar_lembrete(academia, papel, codigo, ator):
     conferencia = obter_ou_criar(academia, papel, codigo)
     if conferencia is None:
         raise ErroOnboarding("Conferencia indisponivel.")
-    conferencia.lembrete_adiado_em = timezone.now()
-    conferencia.save(using=alias(),
-                     update_fields=["lembrete_adiado_em",
-                                    "atualizado_em"])
+    agora = timezone.now()
+    ConferenciaCadastro.objects.using(alias()).filter(
+        pk=conferencia.pk, academia=academia).update(
+            lembrete_adiado_em=agora, atualizado_em=agora)
+    conferencia.lembrete_adiado_em = agora
     return conferencia
 
 
 def ok_instrutor(academia, cod_aluno, cod_instrutor, ator):
-    conferencia = _conferencia_aluno(academia, cod_aluno)
-    aluno = registro("aluno", cod_aluno)
-    if aluno is None or aluno.cod_instrutor_id != cod_instrutor:
-        raise ErroOnboarding(
-            "Aluno nao esta vinculado a este instrutor.")
-    if conferencia.estado != ConferenciaCadastro.Estado.COMPLETADO:
-        raise ErroOnboarding(
-            "OK so depois de o aluno completar o cadastro.")
-    conferencia.estado = ConferenciaCadastro.Estado.OK_INSTRUTOR
-    conferencia.ok_por = ator
-    conferencia.ok_em = timezone.now()
-    conferencia.save(using=alias())
-    _auditar(academia, ator, "cadastro_ok_instrutor", conferencia,
-             {"cod_aluno": cod_aluno})
+    _conferencia_aluno(academia, cod_aluno)
+    uso = alias()
+    with transaction.atomic(using=uso):
+        conferencia = _travar_conferencia(
+            academia, "aluno", cod_aluno, uso)
+        aluno = _travar_registro(
+            "aluno", cod_aluno, academia, uso)
+        if aluno is None or aluno.cod_instrutor_id != cod_instrutor:
+            raise ErroOnboarding(
+                "Aluno nao esta vinculado a este instrutor.")
+        if conferencia is None or conferencia.estado != \
+                ConferenciaCadastro.Estado.COMPLETADO:
+            raise ErroOnboarding(
+                "OK so depois de o aluno completar o cadastro. "
+                "Confira o estado atual na fila.")
+        conferencia.estado = \
+            ConferenciaCadastro.Estado.OK_INSTRUTOR
+        conferencia.ok_por = ator
+        conferencia.ok_em = timezone.now()
+        conferencia.divergencia = ""
+        conferencia.save(using=uso)
+        _auditar(academia, ator, "cadastro_ok_instrutor",
+                 conferencia, {"cod_aluno": cod_aluno})
     return conferencia
 
 
 def sinalizar(academia, cod_aluno, cod_instrutor, divergencia,
               ator):
-    conferencia = _conferencia_aluno(academia, cod_aluno)
-    aluno = registro("aluno", cod_aluno)
-    if aluno is None or aluno.cod_instrutor_id != cod_instrutor:
-        raise ErroOnboarding(
-            "Aluno nao esta vinculado a este instrutor.")
     if not (divergencia or "").strip():
         raise ErroOnboarding("Descreva a divergencia.")
-    conferencia.estado = ConferenciaCadastro.Estado.SINALIZADO
-    conferencia.divergencia = divergencia.strip()[:1000]
-    conferencia.save(using=alias())
-    _auditar(academia, ator, "cadastro_sinalizado", conferencia,
-             {"cod_aluno": cod_aluno})
+    _conferencia_aluno(academia, cod_aluno)
+    uso = alias()
+    with transaction.atomic(using=uso):
+        conferencia = _travar_conferencia(
+            academia, "aluno", cod_aluno, uso)
+        aluno = _travar_registro(
+            "aluno", cod_aluno, academia, uso)
+        if aluno is None or aluno.cod_instrutor_id != cod_instrutor:
+            raise ErroOnboarding(
+                "Aluno nao esta vinculado a este instrutor.")
+        Estado = ConferenciaCadastro.Estado
+        if conferencia is None or conferencia.estado not in (
+                Estado.PENDENTE, Estado.COMPLETADO,
+                Estado.OK_INSTRUTOR):
+            # H06: validado nao volta para sinalizado e
+            # sinalizado ja esta com o admin.
+            raise ErroOnboarding(
+                "Este cadastro nao aceita nova divergencia "
+                "neste estado. Confira a fila atualizada.")
+        conferencia.estado = Estado.SINALIZADO
+        conferencia.divergencia = divergencia.strip()[:1000]
+        conferencia.ok_por = None
+        conferencia.ok_em = None
+        conferencia.save(using=uso)
+        _auditar(academia, ator, "cadastro_sinalizado",
+                 conferencia, {"cod_aluno": cod_aluno})
     return conferencia
 
 
@@ -279,28 +388,36 @@ def _conferencia_aluno(academia, cod_aluno):
 
 def validar_admin(academia, conferencia_id, ator):
     """Admin valida e aplica o sensivel pendente."""
-    conferencia = ConferenciaCadastro.objects.using(alias()).filter(
-        pk=conferencia_id, academia=academia).first()
-    if conferencia is None:
-        raise ErroOnboarding("Conferencia fora da academia.")
-    if conferencia.estado == ConferenciaCadastro.Estado.SINALIZADO:
-        raise ErroOnboarding(
-            "Divergencia sinalizada: resolva ou devolva antes "
-            "de validar.")
-    if conferencia.estado not in (
-            ConferenciaCadastro.Estado.OK_INSTRUTOR,
-            ConferenciaCadastro.Estado.COMPLETADO):
-        raise ErroOnboarding(
-            "So valida cadastro completado e com OK do instrutor "
-            "(aluno) ou completado (instrutor).")
-    if conferencia.papel == "aluno" and conferencia.estado != \
-            ConferenciaCadastro.Estado.OK_INSTRUTOR:
-        raise ErroOnboarding(
-            "Aluno precisa do OK do instrutor antes da validacao "
-            "do admin.")
     uso = alias()
     with transaction.atomic(using=uso):
-        reg = registro(conferencia.papel, conferencia.cod_registro)
+        # H06: trava conferencia e registro e revalida o estado
+        # travado; sinalizar concorrente ou nao entra, ou entra
+        # antes e esta validacao recusa com a causa.
+        conferencia = ConferenciaCadastro.objects.using(
+            uso).select_for_update().filter(
+                pk=conferencia_id, academia=academia).first()
+        if conferencia is None:
+            raise ErroOnboarding("Conferencia fora da academia.")
+        if conferencia.estado == \
+                ConferenciaCadastro.Estado.SINALIZADO:
+            raise ErroOnboarding(
+                "Divergencia sinalizada: resolva ou devolva "
+                "antes de validar.")
+        if conferencia.estado not in (
+                ConferenciaCadastro.Estado.OK_INSTRUTOR,
+                ConferenciaCadastro.Estado.COMPLETADO):
+            raise ErroOnboarding(
+                "So valida cadastro completado e com OK do "
+                "instrutor (aluno) ou completado (instrutor). "
+                "Confira o estado atual na fila.")
+        if conferencia.papel == "aluno" and conferencia.estado != \
+                ConferenciaCadastro.Estado.OK_INSTRUTOR:
+            raise ErroOnboarding(
+                "Aluno precisa do OK do instrutor antes da "
+                "validacao do admin.")
+        reg = _travar_registro(
+            conferencia.papel, conferencia.cod_registro,
+            academia, uso)
         if reg is None:
             raise ErroOnboarding("Registro nao encontrado.")
         if conferencia.documento_pendente:
@@ -324,14 +441,21 @@ def validar_admin(academia, conferencia_id, ator):
                 raise ErroOnboarding(
                     "E-mail pendente ja existe em outro aluno.")
             reg.email = conferencia.email_pendente
-        if conferencia.papel == "instrutor" and not \
-                leituras_orm.coluna_sobrenome_instrutor_existe():
-            # save() completo pediria a coluna pre-0010.
-            campos = [c.name for c in reg._meta.fields
-                      if c.name not in ("cod_instrutor", "sobrenome")]
-            reg.save(using=uso, update_fields=campos)
-        else:
-            reg.save(using=uso)
+        try:
+            with transaction.atomic(using=uso):
+                if conferencia.papel == "instrutor" and not \
+                        leituras_orm.coluna_sobrenome_instrutor_existe():
+                    # save() completo pediria a coluna pre-0010.
+                    campos = [c.name for c in reg._meta.fields
+                              if c.name not in (
+                                  "cod_instrutor", "sobrenome")]
+                    reg.save(using=uso, update_fields=campos)
+                else:
+                    reg.save(using=uso)
+        except IntegrityError as exc:
+            raise ErroOnboarding(
+                "E-mail ou CPF pendente ja existe em outro "
+                "aluno. Nada foi validado.") from exc
         conferencia.documento_pendente = ""
         conferencia.telefone_pendente = ""
         conferencia.email_pendente = ""
@@ -369,23 +493,32 @@ def validar_lote_admin(academia, ator):
 
 
 def resolver_ou_devolver(academia, conferencia_id, acao, ator):
-    conferencia = ConferenciaCadastro.objects.using(alias()).filter(
-        pk=conferencia_id, academia=academia).first()
-    if conferencia is None:
-        raise ErroOnboarding("Conferencia fora da academia.")
-    if conferencia.estado != ConferenciaCadastro.Estado.SINALIZADO:
-        raise ErroOnboarding("So divergencia sinalizada resolve "
-                             "ou devolve.")
-    if acao == "resolver":
-        # Resolvida pelo admin: volta para o instrutor dar o OK.
-        conferencia.estado = ConferenciaCadastro.Estado.COMPLETADO
-        conferencia.divergencia = ""
-    elif acao == "devolver":
-        conferencia.estado = ConferenciaCadastro.Estado.PENDENTE
-    else:
-        raise ErroOnboarding("Acao desconhecida.")
-    conferencia.save(using=alias())
-    _auditar(academia, ator, f"cadastro_{acao}", conferencia, {})
+    uso = alias()
+    with transaction.atomic(using=uso):
+        conferencia = ConferenciaCadastro.objects.using(
+            uso).select_for_update().filter(
+                pk=conferencia_id, academia=academia).first()
+        if conferencia is None:
+            raise ErroOnboarding("Conferencia fora da academia.")
+        if conferencia.estado != \
+                ConferenciaCadastro.Estado.SINALIZADO:
+            raise ErroOnboarding(
+                "So divergencia sinalizada resolve ou devolve. "
+                "Confira o estado atual na fila.")
+        if acao == "resolver":
+            # Resolvida pelo admin: volta para o instrutor dar
+            # o OK.
+            conferencia.estado = \
+                ConferenciaCadastro.Estado.COMPLETADO
+            conferencia.divergencia = ""
+        elif acao == "devolver":
+            conferencia.estado = \
+                ConferenciaCadastro.Estado.PENDENTE
+        else:
+            raise ErroOnboarding("Acao desconhecida.")
+        conferencia.save(using=uso)
+        _auditar(academia, ator, f"cadastro_{acao}", conferencia,
+                 {})
     return conferencia
 
 

@@ -10,7 +10,8 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
-from django.db import DatabaseError, connections, transaction
+from django.db import (
+    DatabaseError, IntegrityError, connections, transaction)
 from django.db.models import FloatField
 from django.db.models.functions import Cast
 from django.utils import timezone
@@ -26,6 +27,7 @@ from ....models_espelho import (
 )
 from ...core import schema
 from ....models_plataforma import (
+    Academia,
     AuditoriaPlataforma,
     ConferenciaCadastro,
     ItemImportacao,
@@ -107,4 +109,4 @@ def _texto(valor):
 def _digitos(valor):
     return re.sub(r"\D", "", _texto(valor))
 
-__all__ = ['csv', 'hashlib', 'io', 're', 'unicodedata', 'date', 'timedelta', 'Decimal', 'InvalidOperation', 'settings', 'DatabaseError', 'connections', 'transaction', 'FloatField', 'Cast', 'timezone', 'slugify', 'AlunoEspelho', 'AvaliacaoFisicaEspelho', 'InstrutorEspelho', 'PagamentoEspelho', 'PlanoEspelho', 'TreinoEspelho', 'AuditoriaPlataforma', 'ConferenciaCadastro', 'ItemImportacao', 'LoteImportacao', 'TAMANHO_MAXIMO', 'LINHAS_MAXIMAS', 'TABELAS_IMPORTACAO', 'COLUNAS', '_ALIASES', '_TIPOS', 'STATUS_ATIVO', 'STATUS_INATIVO']
+__all__ = ['csv', 'hashlib', 'io', 're', 'unicodedata', 'date', 'timedelta', 'Decimal', 'InvalidOperation', 'settings', 'DatabaseError', 'IntegrityError', 'connections', 'transaction', 'FloatField', 'Cast', 'timezone', 'slugify', 'AlunoEspelho', 'AvaliacaoFisicaEspelho', 'InstrutorEspelho', 'PagamentoEspelho', 'PlanoEspelho', 'TreinoEspelho', 'Academia', 'AuditoriaPlataforma', 'ConferenciaCadastro', 'ItemImportacao', 'LoteImportacao', 'TAMANHO_MAXIMO', 'LINHAS_MAXIMAS', 'TABELAS_IMPORTACAO', 'COLUNAS', '_ALIASES', '_TIPOS', 'STATUS_ATIVO', 'STATUS_INATIVO']
