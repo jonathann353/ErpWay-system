@@ -347,6 +347,11 @@ ERP_CONTROLADOR_NOME = os.environ.get(
     "ERP_CONTROLADOR_NOME", "ERP Way")
 ERP_PRIVACIDADE_VERSAO = os.environ.get(
     "ERP_PRIVACIDADE_VERSAO", "2026-12-23.1")
+# Prazo operacional de resposta a solicitacao do titular. E
+# configuracao do produto, nao promessa juridica: a revisao
+# legal antes da venda confirma prazo, canal e responsavel.
+ERP_LGPD_PRAZO_SOLICITACAO_DIAS = int(os.environ.get(
+    "ERP_LGPD_PRAZO_SOLICITACAO_DIAS", "15"))
 # Retencao (dias) do comando retencao_dados; expurgo so com
 # flag explicita, auditoria nunca e apagada pelo comando.
 ERP_RETENCAO_CONVITES_DIAS = int(os.environ.get(
@@ -355,3 +360,7 @@ ERP_RETENCAO_NOTIFICACOES_DIAS = int(os.environ.get(
     "ERP_RETENCAO_NOTIFICACOES_DIAS", "180"))
 ERP_RETENCAO_AUDITORIA_DIAS = int(os.environ.get(
     "ERP_RETENCAO_AUDITORIA_DIAS", "1825"))
+ERP_RETENCAO_SOLICITACOES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_SOLICITACOES_DIAS", "1825"))
+ERP_RETENCAO_IMPORTACOES_DIAS = int(os.environ.get(
+    "ERP_RETENCAO_IMPORTACOES_DIAS", "1825"))

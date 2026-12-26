@@ -173,6 +173,9 @@ def meus_dados(request):
                             cod_registro=codigo)[:10])
         except DatabaseError:
             solicitacoes, pendentes = [], []
+    for pedido in solicitacoes + pendentes:
+        pedido.prazo_resposta = lgpd.prazo_solicitacao(pedido)
+        pedido.prazo_vencido = lgpd.solicitacao_vencida(pedido)
     if request.method == "POST":
         acao = request.POST.get("acao")
         try:
@@ -217,7 +220,8 @@ def meus_dados(request):
                         'Solicitação de exclusão de dados',
                         f'Um {titular_papel} solicitou a exclusão '
                         'dos próprios dados. Decida em Privacidade '
-                        '/ Meus dados; nada foi apagado ainda.',
+                        '/ Meus dados dentro do prazo operacional; '
+                        'nada foi apagado ainda.',
                         titular_papel, codigo)
                 messages.success(request, (
                     "Solicitacao registrada. A administracao da "
@@ -234,18 +238,25 @@ def meus_dados(request):
                     aprovar=acao == "aprovar",
                     ator=_ator(request),
                     motivo=request.POST.get("motivo", ""))
-                if acao == "recusar":
-                    base._notificar(
-                        request,
-                        [(solicitacao.papel,
-                          solicitacao.cod_registro)],
-                        'lgpd_exclusao_recusada',
-                        'Solicitação de exclusão recusada',
-                        'A administração recusou sua solicitação '
-                        'de exclusão. Confira o motivo registrado '
-                        'em Meus dados.',
-                        solicitacao.papel,
-                        solicitacao.cod_registro)
+                base._notificar(
+                    request,
+                    [(solicitacao.papel,
+                      solicitacao.cod_registro)],
+                    'lgpd_exclusao_recusada'
+                    if acao == "recusar" else
+                    'lgpd_exclusao_concluida',
+                    'Solicitação de exclusão recusada'
+                    if acao == "recusar" else
+                    'Solicitação de exclusão concluída',
+                    'A administração recusou sua solicitação '
+                    'de exclusão. Confira o motivo registrado '
+                    'em Meus dados.'
+                    if acao == "recusar" else
+                    'Seus identificadores foram anonimizados. '
+                    'Histórico financeiro e auditoria retidos '
+                    'permanecem sem o seu nome.',
+                    solicitacao.papel,
+                    solicitacao.cod_registro)
                 messages.success(request, (
                     "Solicitacao aprovada e dados anonimizados; "
                     "historico financeiro e auditoria retidos."
@@ -262,6 +273,8 @@ def meus_dados(request):
         "solicitacoes": solicitacoes,
         "pendentes": pendentes,
         "lgpd_disponivel": lgpd.tabelas_disponiveis(),
+        "prazo_solicitacao_dias":
+            lgpd.prazo_solicitacao_dias(),
         **_contexto_legal(),
     })
 
@@ -276,6 +289,8 @@ def _download(conteudo, nome, tipo):
 
 @never_cache
 def exportar_meus_dados(request, formato):
+    if formato not in ("json", "csv"):
+        return _403(request)
     papel, codigo = _titular(request)
     if papel is None or not codigo:
         return _403(request)
@@ -298,6 +313,8 @@ def exportar_meus_dados(request, formato):
 
 @never_cache
 def exportar_academia(request, formato):
+    if formato not in ("json", "csv"):
+        return _403(request)
     if request.session.get("papel") != "admin":
         return _403(request)
     academia = _academia(request)

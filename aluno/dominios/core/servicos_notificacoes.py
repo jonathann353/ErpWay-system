@@ -94,6 +94,8 @@ ORIGENS = {
         'Decida a solicitação em Privacidade / Meus dados.'),
     'lgpd_exclusao_recusada': ('Privacidade',
         'Confira o motivo em Meus dados.'),
+    'lgpd_exclusao_concluida': ('Privacidade',
+        'Nenhuma ação necessária.'),
     'treino_vencendo': ('Treinos',
         'Fale com seu instrutor sobre a renovação do treino.'),
     'treino_vencido': ('Treinos',

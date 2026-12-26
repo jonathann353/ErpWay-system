@@ -1,68 +1,102 @@
-"""Retencao/expurgo (Fase 6): dry-run por padrao.
+"""Retencao/expurgo LGPD: dry-run por padrao.
 
-Lista candidatos a expurgo pelos prazos configuraveis
-(ERP_RETENCAO_*_DIAS) sem apagar nada. Exclusao somente com
---aplicar explicito, e mesmo assim nunca apaga auditoria,
-consentimento ou solicitacao do titular: esses sao prova e
-ficam retidos (contados no relatorio para revisao juridica).
-Saida so com contagens, sem dado pessoal.
+Lista candidatos pelos prazos configuraveis
+(ERP_RETENCAO_*_DIAS) sem apagar nada. Com --aplicar explicito,
+numa transacao so: apaga convites terminais e notificacoes
+lidas vencidos; limpa texto sensivel de conferencia validada,
+solicitacao decidida e lote de importacao antigos. Nunca apaga
+auditoria, consentimento ou solicitacao do titular: sao prova
+retida para revisao juridica, contados no relatorio. Saida so
+com contagens, sem dado pessoal.
 """
 
 from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from aluno.dominios.core import lgpd
 from aluno.models_espelho import NotificacaoEspelho
 from aluno.models_plataforma import (
     AuditoriaPlataforma,
+    ConferenciaCadastro,
     ConsentimentoTitular,
     ConviteAcademia,
     ConvitePrimeiroAcesso,
+    ItemImportacao,
+    LoteImportacao,
     SolicitacaoTitular,
 )
 
 
+def _dias(nome, padrao):
+    try:
+        return max(1, int(getattr(settings, nome, padrao)))
+    except (TypeError, ValueError):
+        return padrao
+
+
 class Command(BaseCommand):
     help = ("Candidatos a expurgo por retencao (dry-run; "
-            "--aplicar exclui convites/notificacoes vencidos)")
+            "--aplicar exclui/limpa os elegiveis)")
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--aplicar", action="store_true",
-            help="Exclui de verdade os candidatos elegiveis. "
-                 "Sem esta flag, nada e apagado.")
+            help="Aplica de verdade. Sem esta flag, nada muda.")
 
     def handle(self, *args, **opcoes):
         aplicar = opcoes["aplicar"]
         uso = lgpd.alias()
         agora = timezone.now()
-        limite_convites = agora - timedelta(
-            days=settings.ERP_RETENCAO_CONVITES_DIAS)
-        limite_notificacoes = agora - timedelta(
-            days=settings.ERP_RETENCAO_NOTIFICACOES_DIAS)
-        limite_auditoria = agora - timedelta(
-            days=settings.ERP_RETENCAO_AUDITORIA_DIAS)
+        limite_convites = agora - timedelta(days=_dias(
+            "ERP_RETENCAO_CONVITES_DIAS", 365))
+        limite_notificacoes = agora - timedelta(days=_dias(
+            "ERP_RETENCAO_NOTIFICACOES_DIAS", 180))
+        limite_auditoria = agora - timedelta(days=_dias(
+            "ERP_RETENCAO_AUDITORIA_DIAS", 1825))
+        limite_solicitacoes = agora - timedelta(days=_dias(
+            "ERP_RETENCAO_SOLICITACOES_DIAS", 1825))
+        limite_importacoes = agora - timedelta(days=_dias(
+            "ERP_RETENCAO_IMPORTACOES_DIAS", 1825))
 
+        terminais_academia = [
+            ConviteAcademia.Status.ACEITO,
+            ConviteAcademia.Status.EXPIRADO,
+            ConviteAcademia.Status.REVOGADO]
+        terminais_acesso = [
+            ConvitePrimeiroAcesso.Status.ACEITO,
+            ConvitePrimeiroAcesso.Status.EXPIRADO,
+            ConvitePrimeiroAcesso.Status.REVOGADO]
         convites_academia = ConviteAcademia.objects.using(
-            uso).filter(
-                status__in=[
-                    ConviteAcademia.Status.EXPIRADO,
-                    ConviteAcademia.Status.REVOGADO],
-                expira_em__lt=limite_convites)
+            uso).filter(status__in=terminais_academia,
+                        expira_em__lt=limite_convites)
         convites_acesso = ConvitePrimeiroAcesso.objects.using(
-            uso).filter(
-                status__in=[
-                    ConvitePrimeiroAcesso.Status.EXPIRADO,
-                    ConvitePrimeiroAcesso.Status.REVOGADO],
-                expira_em__lt=limite_convites)
+            uso).filter(status__in=terminais_acesso,
+                        expira_em__lt=limite_convites)
         notificacoes = NotificacaoEspelho.objects.using(
             uso).filter(lida=True,
                         criado_em__lt=limite_notificacoes)
         auditoria_antiga = AuditoriaPlataforma.objects.using(
             uso).filter(criado_em__lt=limite_auditoria)
+        conferencias = ConferenciaCadastro.objects.using(
+            uso).filter(
+                estado=ConferenciaCadastro.Estado.VALIDADO,
+                atualizado_em__lt=limite_convites).filter(
+                    Q(documento_pendente__gt="")
+                    | Q(telefone_pendente__gt="")
+                    | Q(email_pendente__gt="")
+                    | Q(divergencia__gt=""))
+        lotes = LoteImportacao.objects.using(uso).filter(
+            criado_em__lt=limite_importacoes).filter(
+                Q(nome_arquivo__gt="") | Q(ator_rotulo__gt="")
+                | ~Q(conferencia={}))
+        itens = ItemImportacao.objects.using(uso).filter(
+            lote__criado_em__lt=limite_importacoes).exclude(
+                dados_iniciais={})
 
         contagens = {
             "convites_academia_vencidos":
@@ -71,14 +105,36 @@ class Command(BaseCommand):
                 convites_acesso.count(),
             "notificacoes_lidas_antigas":
                 notificacoes.count(),
+            "conferencias_validadas_para_limpar":
+                conferencias.count(),
+            "lotes_importacao_para_limpar": lotes.count(),
+            "itens_importacao_para_limpar": itens.count(),
             "auditoria_alem_do_prazo_retida":
                 auditoria_antiga.count(),
         }
+        solicitacoes_antigas = None
         if lgpd.tabelas_disponiveis():
             contagens["consentimentos_retidos"] = \
                 ConsentimentoTitular.objects.using(uso).count()
             contagens["solicitacoes_titular_retidas"] = \
                 SolicitacaoTitular.objects.using(uso).count()
+            pendentes = SolicitacaoTitular.objects.using(
+                uso).filter(
+                    status=SolicitacaoTitular.Status.PENDENTE)
+            contagens["solicitacoes_pendentes_vencidas"] = sum(
+                1 for pedido in pendentes
+                if lgpd.solicitacao_vencida(pedido, agora))
+            solicitacoes_antigas = SolicitacaoTitular.objects.using(
+                uso).filter(
+                    status__in=[
+                        SolicitacaoTitular.Status.CONCLUIDA,
+                        SolicitacaoTitular.Status.RECUSADA],
+                    decidido_em__lt=limite_solicitacoes).filter(
+                        Q(motivo__gt="")
+                        | Q(decisao_motivo__gt="")
+                        | Q(solicitante__isnull=False))
+            contagens["solicitacoes_decididas_para_limpar"] = \
+                solicitacoes_antigas.count()
         else:
             self.stdout.write(
                 "Tabelas LGPD aguardam a migration 0009; "
@@ -88,17 +144,28 @@ class Command(BaseCommand):
 
         if not aplicar:
             self.stdout.write(
-                "Dry-run: nada foi apagado. Para expurgar os "
-                "candidatos elegiveis, rode de novo com "
-                "--aplicar (auditoria/consentimento/"
+                "Dry-run: nada foi apagado. Para aplicar, rode "
+                "de novo com --aplicar (auditoria/consentimento/"
                 "solicitacao nunca sao apagados aqui).")
             return
-        apagados = 0
-        for consulta in (convites_academia, convites_acesso,
-                         notificacoes):
-            total, _ = consulta.delete()
-            apagados += total
+        with transaction.atomic(using=uso):
+            apagados = 0
+            for consulta in (convites_academia, convites_acesso,
+                             notificacoes):
+                total, _ = consulta.delete()
+                apagados += total
+            limpos = conferencias.update(
+                documento_pendente="", telefone_pendente="",
+                email_pendente="", divergencia="",
+                campos_pendentes=[])
+            limpos += lotes.update(
+                nome_arquivo="", ator_rotulo="", conferencia={})
+            limpos += itens.update(dados_iniciais={})
+            if solicitacoes_antigas is not None:
+                limpos += solicitacoes_antigas.update(
+                    motivo="", decisao_motivo="", solicitante=None)
         self.stdout.write(
             f"Expurgo aplicado: {apagados} registro(s) "
-            "apagado(s). Auditoria, consentimento e "
-            "solicitacao do titular foram retidos.")
+            f"apagado(s), {limpos} limpo(s). Auditoria, "
+            "consentimento e solicitacao do titular foram "
+            "retidos.")
