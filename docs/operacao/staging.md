@@ -1,11 +1,22 @@
 # Staging e CI (H08/H09) — roteiro
 
-Staging é o ambiente igual ao de produção, mas de teste: mesmo
-blueprint (`render.yaml`), banco/Supabase/Redis próprios, Mercado
+Staging é o ambiente de teste: blueprint (`render.yaml`) somente
+com web + Key Value gratuitos, banco/Supabase próprios, Mercado
 Pago em credencial de teste e e-mail para caixa de teste. Serve
 para provar deploy, migration, login, convite e Pix **antes** de
-cliente real tocar. Nada aqui foi executado ainda: criar o serviço
-é ato manual do Jonathan no painel do Render.
+cliente real tocar. Produção fica fora deste blueprint de
+propósito: serviço pago declarado aqui faz o Render pedir cartão
+antes mesmo de o staging nascer. Nada aqui foi executado ainda:
+criar o serviço é ato manual do Jonathan no painel do Render.
+
+Limites honestos do plano free: o web dorme após 15 minutos sem
+tráfego e pode demorar para acordar; filesystem efêmero; uma
+instância; sem shell, sem one-off job e sem `preDeployCommand`
+(recurso pago). O Key Value free é só memória: reiniciar apaga
+cache/rate-limit, nunca dado do banco. SMTP nas portas usuais
+pode ser bloqueado no free, então convite por e-mail só fica
+provado com provedor compatível configurado. Staging free prova
+fluxo, não desempenho nem disponibilidade de produção.
 
 ## CI (GitHub Actions)
 
@@ -29,21 +40,39 @@ Regra: **CI vermelho não deploya**, nem staging nem produção.
    Session pooler. Nunca reaproveitar o banco de teste local nem
    o de produção.
 2. Render: New → Blueprint → este repositório. O blueprint cria
-   `erpway-staging` + `erpway-staging-redis` e também declara
-   `erpway-system` + `erpway-redis` (produção). Se ainda não for
-   hora da produção, suspender/ignorar os de produção no painel.
+   somente `erpway-staging` (web, `plan: free`) +
+   `erpway-staging-redis` (Key Value, `plan: free`). Se o painel
+   pedir cartão, parar: algum serviço pago voltou ao blueprint.
 3. Preencher no painel, só no staging: `DJANGO_SECRET_KEY` nova,
    `DJANGO_ALLOWED_HOSTS`/`DJANGO_CSRF_TRUSTED_ORIGINS` do domínio
    staging, `ERP_BASE_URL=https://<dominio-staging>`, `ERP_DB_*`
    do Supabase staging, `SUPABASE_*` staging, `MERCADO_PAGO_*` de
    **teste**, `ERP_PLATFORM_OWNER_USERNAMES`, chave 2FA nova,
-   SMTP de teste. `REDIS_URL` vem do serviço Redis do blueprint.
-4. Deploy manual do staging. O `preDeployCommand` roda
-   `python manage.py migrate aluno --database=erp` no banco
-   staging antes de o serviço novo receber tráfego.
-5. Criar o dono de staging pelo shell do serviço:
-   `python manage.py criar_dono_plataforma` e ativar o 2FA.
-6. Seed demo (fake, idempotente):
+   e-mail de teste. `REDIS_URL` vem do Key Value do blueprint.
+4. Migration é ritual manual, porque `preDeployCommand` é pago e
+   o free não tem shell/one-off job. Antes do primeiro deploy e
+   antes de publicar código que depende de schema novo: na
+   máquina local, numa sessão de terminal apontando `ERP_DB_*`
+   para o banco de **staging** (valores só no terminal/painel,
+   nunca no chat), com `ERP_AMBIENTE=staging`,
+   `ERP_BASE_URL=https://<dominio-staging>` e um `REDIS_URL`
+   presente só para o boot fail-closed, rodar
+   `python manage.py ritual_migrations` (simulação) e, conferido
+   o plano, `python manage.py ritual_migrations --aplicar`
+   digitando a frase exata. O ritual faz backup conferido fora
+   do repositório e aplica com `--database=erp`. Cenário `parar`
+   ou `pronto_registrar_internas` não entra na automação: parar
+   e seguir o roteiro manual de
+   `docs/fase1/aplicar-migrations.md`. Nunca rodar o ritual
+   apontando para produção por engano: conferir o host de
+   staging antes da frase de confirmação.
+5. Deploy manual do staging no painel
+   (`autoDeployTrigger: "off"`). O deploy não roda migration.
+6. Criar o dono de staging também é comando local contra o banco
+   de staging (sem shell no free), na mesma sessão de terminal
+   do passo 4: `python manage.py criar_dono_plataforma`, depois
+   ativar o 2FA pela tela do dono já no ar.
+7. Seed demo (fake, idempotente), idem local contra staging:
    `python manage.py seed_demo_staging` (simula) e depois com
    `--aplicar --confirmo "SEED DEMO STAGING"`. Recusa em produção.
 
@@ -60,12 +89,17 @@ compartilhado), páginas públicas, estático 200 e redirect
 HTTP→HTTPS. Manual, nesta ordem: login do dono com 2FA, convite
 de responsável recebido na caixa de teste com link https, aceite,
 login admin/instrutor/aluno, Pix de teste gerado e cancelado sem
-pagar, importação pequena alternando pedidos (prova Redis entre
-workers), restart do serviço mantendo a sessão (prova C01).
+pagar, importação pequena, restart do serviço mantendo a sessão
+(prova C01). No free há um worker só: Redis compartilhado entre
+workers só se prova em plano pago; aqui prova-se cache fora do
+processo e a perda dele ao reiniciar o Key Value, sem perder
+sessão nem dado do banco.
 
 ## Promover para produção
 
-Só com CI verde no commit, smoke de staging verde no mesmo commit
-e ritual de backup conferido do banco de produção. Deploy de
-produção é manual no painel (`autoDeploy: false` nos dois).
+Produção não está neste blueprint. Quando for a hora: blueprint
+e plano pagos próprios (web + Key Value persistente), CI verde no
+commit, smoke de staging verde no mesmo commit e ritual de
+backup conferido do banco de produção antes de qualquer
+migration. Deploy de produção manual no painel.
 Rollback: `docs/operacao/rollback.md`.

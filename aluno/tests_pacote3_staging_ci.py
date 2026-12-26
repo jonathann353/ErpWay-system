@@ -44,19 +44,31 @@ class CiEBlueprintTest(SimpleTestCase):
         self.assertEqual(len(modulos), esperado)
         self.assertIn("aluno.tests_pacote3_staging_ci", modulos)
 
-    def test_blueprint_staging_e_producao_separados(self):
+    def test_blueprint_so_staging_gratuito_sem_cartao(self):
         blueprint = (BASE_DIR / "render.yaml").read_text()
         for trecho in (
-                "name: erpway-staging", "name: erpway-system",
-                "name: erpway-staging-redis", "name: erpway-redis",
-                'value: "staging"', 'value: "producao"',
-                "autoDeploy: false", "DJANGO_TRUST_PROXY_HEADERS",
+                "name: erpway-staging",
+                "name: erpway-staging-redis",
+                "type: keyvalue",
+                "plan: free",
+                'value: "staging"',
+                'autoDeployTrigger: "off"',
+                "DJANGO_TRUST_PROXY_HEADERS",
                 "ERP_BASE_URL", "healthCheckPath: /healthz/",
-                "preDeployCommand: python manage.py migrate aluno "
-                "--database=erp",
-                "property: connectionString"):
+                "property: connectionString",
+                "persistenceMode: \"off\""):
             self.assertIn(trecho, blueprint)
-        self.assertEqual(blueprint.count("autoDeploy: false"), 2)
+        # Producao fora do blueprint: nada pago pode fazer o Render
+        # pedir cartao antes de o staging gratuito nascer.
+        self.assertEqual(blueprint.count("plan: free"), 2)
+        self.assertNotIn("plan: starter", blueprint)
+        self.assertNotIn("name: erpway-system", blueprint)
+        self.assertNotIn("name: erpway-redis\n", blueprint)
+        self.assertNotIn('value: "producao"', blueprint)
+        # preDeployCommand e recurso pago; migration do staging e
+        # ritual manual antes do deploy (docs/operacao/staging.md).
+        self.assertNotIn("preDeployCommand:", blueprint)
+        self.assertNotIn("autoDeploy: false", blueprint)
 
     def test_static_url_absoluta(self):
         self.assertEqual(settings.STATIC_URL, "/static/")

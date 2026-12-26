@@ -1,6 +1,6 @@
 # Rollback (H09) — runbook
 
-Deploy é manual e `autoDeploy` está desligado: rollback também é
+Deploy é manual e `autoDeployTrigger` está `off`: rollback também é
 ato manual, nesta ordem. Objetivo: voltar ao último commit bom
 sem perder dado.
 
