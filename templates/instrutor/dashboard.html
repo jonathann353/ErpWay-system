@@ -6,8 +6,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel do Instrutor | {{ academia_nome_sessao|default:"ERP Way" }}</title>
-  <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="https://cdn.tailwindcss.com/3.4.17" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
+    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -21,7 +21,7 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226a">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
 </head>
 <body class="way-preview">
@@ -223,9 +223,9 @@
 
 
 <!-- ===== Modal: todos os meus alunos (scroll interno) ===== -->
-<div id="modalTodosMeusAlunos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalTodosMeusAlunos" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-lg relative">
-    <button onclick="closeModal('modalTodosMeusAlunos')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="closeModal('modalTodosMeusAlunos')" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Meus alunos</p>
     <h3 class="text-2xl font-bold">Todos os meus alunos</h3>
     <p class="erp-muted">Só quem está vinculado a você.</p>
@@ -253,9 +253,9 @@
 </div>
 
 <!-- ===== Modal: treinos recentes (scroll interno) ===== -->
-<div id="modalTodosTreinosRecentes" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalTodosTreinosRecentes" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-lg relative">
-    <button onclick="closeModal('modalTodosTreinosRecentes')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="closeModal('modalTodosTreinosRecentes')" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Montar treino</p>
     <h3 class="text-2xl font-bold">Treinos recentes</h3>
     <div class="pv-scroll"><div class="pv-rows">
@@ -267,9 +267,9 @@
 </div>
 
 <!-- ===== Modal: avaliações recentes (scroll interno) ===== -->
-<div id="modalTodasAvaliacoes" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalTodasAvaliacoes" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-lg relative">
-    <button onclick="closeModal('modalTodasAvaliacoes')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="closeModal('modalTodasAvaliacoes')" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Evolução das avaliações</p>
     <h3 class="text-2xl font-bold">Avaliações recentes</h3>
     <div class="pv-scroll"><div class="pv-rows">
@@ -281,9 +281,9 @@
 </div>
 
 <!-- ===== Modal: perfil do instrutor ===== -->
-<div id="editProfileModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="editProfileModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-md relative">
-    <button onclick="closeModal('editProfileModal')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="closeModal('editProfileModal')" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Perfil</p>
     <h3 class="text-2xl font-bold">{{ instrutor_nome }}</h3>
     <p class="erp-muted">Instrutor · código {{ cod_instrutor }}</p>
@@ -294,9 +294,9 @@
 </div>
 
 <!-- ===== Modal: lista completa de alunos ===== -->
-<div id="alunosModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="alunosModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-5xl max-h-[90vh] overflow-y-auto relative">
-    <button id="closeAlunosModal" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button id="closeAlunosModal" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Alunos</p>
     <h3 class="text-2xl font-bold">Lista Completa de Alunos</h3>
     <div class="erp-search">
@@ -317,9 +317,9 @@
 </div>
 
 <!-- ===== Modal: ver aluno ===== -->
-<div id="verAlunoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="verAlunoModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-lg relative">
-    <button onclick="fecharVerAluno()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharVerAluno()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Aluno</p>
     <div class="flex items-center gap-4">
       <img id="verFoto" class="erp-avatar" src="" alt="">
@@ -337,9 +337,9 @@
 </div>
 
 <!-- ===== Modal: editar aluno ===== -->
-<div id="editarAlunoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="editarAlunoModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto relative">
-    <button onclick="fecharEditarAluno()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharEditarAluno()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Aluno</p>
     <h3 class="text-2xl font-bold">Editar Aluno</h3>
     <form id="formEditarAlunoInstrutor" class="grid gap-4" method="post" action="{% url 'editar_aluno' cod_aluno=0 %}">
@@ -358,9 +358,9 @@
 </div>
 
 <!-- ===== Modal: treinos do aluno ===== -->
-<div id="GerenciatreinoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="GerenciatreinoModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-3xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="fecharModalTreinos()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharModalTreinos()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Treinos</p>
     <h2 class="text-2xl font-bold" id="modalTitulo"></h2>
     <div id="modalConteudo" class="grid gap-4"></div>
@@ -368,9 +368,9 @@
 </div>
 
 <!-- ===== Modal: exercícios ===== -->
-<div id="modalExercicios" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalExercicios" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="fecharModalExercicios()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharModalExercicios()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Treino</p>
     <h2 class="text-2xl font-bold">Exercícios do Treino</h2>
     <ul id="listaExercicios" class="grid gap-3 text-sm"></ul>
@@ -381,9 +381,9 @@
 </div>
 
 <!-- ===== Modal: editar exercício ===== -->
-<div id="modalEditarExercicio" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalEditarExercicio" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="fecharModalEditarExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharModalEditarExercicio()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Treino</p>
     <h2 class="text-2xl font-bold">Editar exercício</h2>
     <form id="formEditarExercicio" class="grid gap-3">
@@ -405,9 +405,9 @@
 </div>
 
 <!-- ===== Modal: todos os alunos (treinos) ===== -->
-<div id="modalAlunos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="modalAlunos" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-4xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="fecharModalAlunos()" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
+    <button onclick="fecharModalAlunos()" class="pv-x" style="float:right" aria-label="Fechar">&times;</button>
     <p class="erp-eyebrow">Treinos</p>
     <h2 class="text-2xl font-bold">Todos os Alunos</h2>
     <div id="listaTodosAlunos" class="grid gap-3">
@@ -429,87 +429,132 @@
 </div>
 
 <!-- ===== Modal: novo treino ===== -->
-<div id="treinoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
-  <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="closeModal('treinoModal')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
-    <p class="erp-eyebrow">Treino</p>
-    <h3 class="text-2xl font-bold">Cadastrar Novo Treino</h3>
-    <form id="formTreino" class="grid gap-4">
-      {% csrf_token %}
-      <select name="cod_aluno" required class="erp-select">
-        <option value="">Selecione um aluno</option>
-        {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
-      </select>
-      <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
-      <input name="tipo_treino" type="text" placeholder="Tipo de Treino" required class="erp-input">
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div><label class="text-sm font-semibold">Data de início</label><input name="data_inicio" type="date" value="{{ hoje_iso }}" class="erp-input"></div>
-        <div><label class="text-sm font-semibold">Validade do treino</label><input name="data_final" type="date" class="erp-input" required></div>
+<div id="treinoModal" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="treinoModalTitulo">
+  <div class="erp-modal-card">
+    <div class="pv-mhead">
+      <div>
+        <p class="erp-eyebrow">Treino</p>
+        <h2 id="treinoModalTitulo">Cadastrar Novo Treino</h2>
+        <p>Salve o treino e, em seguida, adicione os exercícios já com aluno e treino preenchidos.</p>
       </div>
-      <select name="dia_semana" required class="erp-select">
-        <option value="">Selecione o dia da semana</option>
-        <option value="segunda">Segunda-feira</option>
-        <option value="terca">Terça-feira</option>
-        <option value="quarta">Quarta-feira</option>
-        <option value="quinta">Quinta-feira</option>
-        <option value="sexta">Sexta-feira</option>
-        <option value="sabado">Sábado</option>
-        <option value="domingo">Domingo</option>
-      </select>
-      <textarea name="objetivo" rows="2" class="erp-input" placeholder="Objetivo do treino"></textarea>
-      <input name="observacoes" type="text" class="erp-input" placeholder="Observações">
-      <div class="flex flex-wrap justify-between gap-2">
+      <button type="button" onclick="closeModal('treinoModal')" class="pv-x" aria-label="Fechar">✕</button>
+    </div>
+    <form id="formTreino">
+      {% csrf_token %}
+      <div class="pv-form-grid">
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="treino-aluno">Aluno</label>
+          <select id="treino-aluno" name="cod_aluno" required class="erp-select">
+            <option value="">Selecione um aluno</option>
+            {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
+          </select>
+        </div>
+        <input type="hidden" name="cod_instrutor" value="{{ cod_instrutor }}">
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="treino-tipo">Tipo de treino</label>
+          <input id="treino-tipo" name="tipo_treino" type="text" placeholder="Ex.: Peito e tríceps" required class="erp-input">
+        </div>
+        <div>
+          <label class="erp-muted" for="treino-inicio">Data de início</label>
+          <input id="treino-inicio" name="data_inicio" type="date" value="{{ hoje_iso }}" class="erp-input">
+        </div>
+        <div>
+          <label class="erp-muted" for="treino-validade">Validade do treino</label>
+          <input id="treino-validade" name="data_final" type="date" class="erp-input" required>
+        </div>
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="treino-dia">Dia da semana</label>
+          <select id="treino-dia" name="dia_semana" required class="erp-select">
+            <option value="">Selecione o dia da semana</option>
+            <option value="segunda">Segunda-feira</option>
+            <option value="terca">Terça-feira</option>
+            <option value="quarta">Quarta-feira</option>
+            <option value="quinta">Quinta-feira</option>
+            <option value="sexta">Sexta-feira</option>
+            <option value="sabado">Sábado</option>
+            <option value="domingo">Domingo</option>
+          </select>
+        </div>
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="treino-objetivo">Objetivo do treino</label>
+          <textarea id="treino-objetivo" name="objetivo" rows="2" class="erp-input" placeholder="Ex.: hipertrofia"></textarea>
+        </div>
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="treino-obs">Observações</label>
+          <input id="treino-obs" name="observacoes" type="text" class="erp-input" placeholder="Observações">
+        </div>
+      </div>
+      <div class="pv-mfoot">
         <button type="button" onclick="closeModal('treinoModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
+        <button type="button" onclick="abrirModalExercicioManualmente()" class="erp-btn erp-btn-ghost">Adicionar Exercícios</button>
         <button type="submit" class="erp-btn">Salvar Treino</button>
       </div>
-      <button type="button" onclick="abrirModalExercicioManualmente()" class="erp-btn erp-btn-ghost w-full">Adicionar Exercícios</button>
     </form>
   </div>
 </div>
 
 <!-- ===== Modal: exercícios do treino (cadastro) ===== -->
-<div id="exercicioModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
-  <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
-    <button onclick="closeModal('exercicioModal')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-3 right-3" aria-label="Fechar">&times;</button>
-    <p class="erp-eyebrow">Treino</p>
-    <h2 class="text-2xl font-bold">Adicionar Exercícios ao Treino</h2>
-    <form id="formExercicio" class="grid gap-4">
+<div id="exercicioModal" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exercicioModalTitulo">
+  <div class="erp-modal-card">
+    <div class="pv-mhead">
+      <div>
+        <p class="erp-eyebrow">Treino</p>
+        <h2 id="exercicioModalTitulo">Adicionar Exercícios ao Treino</h2>
+        <p>Escolha pelo catálogo ou digite manualmente. Séries, repetições, intervalo e carga ficam em cada exercício.</p>
+      </div>
+      <button type="button" onclick="closeModal('exercicioModal')" class="pv-x" aria-label="Fechar">✕</button>
+    </div>
+    <form id="formExercicio">
       {% csrf_token %}
       <input type="hidden" name="cod_aluno" id="codAlunoExercicio">
       <input type="hidden" name="cod_treino" id="codTreinoExercicio">
-      <div id="resumoTreinoExercicio" class="erp-panel hidden">
-        <p class="erp-muted text-sm">Aluno</p>
-        <p class="font-semibold" id="resumoAlunoNome"></p>
-        <p class="erp-muted text-sm mt-2">Treino</p>
-        <p class="font-semibold" id="resumoTreinoNome"></p>
+      <div id="resumoTreinoExercicio" class="pv-resumo-treino hidden">
+        <div><span>Aluno</span><strong id="resumoAlunoNome"></strong></div>
+        <div><span>Treino</span><strong id="resumoTreinoNome"></strong></div>
       </div>
-      <div id="selecaoManualExercicio" class="grid gap-4">
-        <select id="alunoExercicioSelect" class="erp-select" aria-label="Aluno" required>
-          <option value="">Selecione um aluno</option>
-          {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
-        </select>
-        <select id="treinosDropdown" class="erp-select" aria-label="Treino" required>
-          <option value="">Selecione um treino</option>
-        </select>
+      <div id="selecaoManualExercicio" class="pv-form-grid" style="margin-bottom:14px">
+        <div>
+          <label class="erp-muted" for="alunoExercicioSelect">Aluno</label>
+          <select id="alunoExercicioSelect" class="erp-select" required>
+            <option value="">Selecione um aluno</option>
+            {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="erp-muted" for="treinosDropdown">Treino</label>
+          <select id="treinosDropdown" class="erp-select" required>
+            <option value="">Selecione um treino</option>
+          </select>
+        </div>
       </div>
-      <input name="tipo_treino" type="text" placeholder="Tipo de treino" required class="erp-input">
-      <div>
-        <label class="text-sm font-semibold" for="buscaCatalogo">Catálogo Way de exercícios</label>
-        <input id="buscaCatalogo" type="text" placeholder="Buscar exercício do catálogo..." class="erp-input">
-        <p id="catalogoStatus" class="erp-muted text-sm mt-2">Carregando catálogo...</p>
-        <div id="catalogoResultados" class="pv-catgrid"></div>
+      <div class="pv-form-grid">
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="exercicio-tipo-treino">Tipo de treino</label>
+          <input id="exercicio-tipo-treino" name="tipo_treino" type="text" placeholder="Ex.: Peito e tríceps" required class="erp-input">
+        </div>
+        <div class="pv-campo-largo">
+          <label class="erp-muted" for="buscaCatalogo">Catálogo Way de exercícios</label>
+          <input id="buscaCatalogo" type="text" placeholder="Buscar exercício do catálogo..." class="erp-input">
+          <p id="catalogoStatus" class="erp-muted text-sm mt-2">Carregando catálogo...</p>
+          <div id="catalogoResultados" class="pv-catalogo-resultados"></div>
+        </div>
       </div>
-      <div id="exerciciosContainer" class="grid gap-3">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
-          <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
-          <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
-          <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
-          <input name="carga[]" type="number" step="0.5" min="0" placeholder="Carga (kg)" class="erp-input" aria-label="Carga em kg">
+      <div id="exerciciosContainer" style="margin-top:16px">
+        <div class="pv-exercicio-linha">
+          <div>
+            <label class="erp-muted">Exercício</label>
+            <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input" required>
+          </div>
+          <div class="pv-exercicio-campos">
+            <div><label class="erp-muted">Séries</label><input name="serie[]" type="number" min="1" placeholder="4" class="erp-input" required></div>
+            <div><label class="erp-muted">Repetições</label><input name="repeticao[]" type="number" min="1" placeholder="10" class="erp-input" required></div>
+            <div><label class="erp-muted">Intervalo</label><input name="intervalo[]" type="text" placeholder="60s" class="erp-input" required></div>
+            <div><label class="erp-muted">Carga (kg)</label><input name="carga[]" type="number" step="0.5" min="0" placeholder="0" class="erp-input"></div>
+          </div>
         </div>
       </div>
       <button type="button" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
-      <div class="flex justify-end gap-2">
+      <div class="pv-mfoot">
         <button type="button" onclick="closeModal('exercicioModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
         <button type="submit" class="erp-btn">Salvar Exercícios</button>
       </div>
@@ -518,7 +563,7 @@
 </div>
 
 <!-- ===== Modal: nova avaliação ===== -->
-<div id="avaliacaoModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center px-4 py-6">
+<div id="avaliacaoModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
     {% if mensagem_sucesso %}<div class="erp-chip bg-emerald-500/15 text-emerald-300">{{ mensagem_sucesso }}</div>{% endif %}
     {% if mensagem_erro %}<div class="erp-chip bg-red-500/15 text-red-300">{{ mensagem_erro }}</div>{% endif %}
@@ -972,15 +1017,21 @@
     function addExercicio() {
       const container = document.getElementById("exerciciosContainer");
       const div = document.createElement("div");
-      div.className = "grid grid-cols-2 sm:grid-cols-4 gap-2";
+      div.className = "pv-exercicio-linha";
       div.innerHTML = `
-    <input name="nome_exercicio[]" type="text" placeholder="Exercício" class="erp-input" required>
-    <input name="serie[]" type="number" placeholder="Séries" class="erp-input" required>
-    <input name="repeticao[]" type="number" placeholder="Repetições" class="erp-input" required>
-    <input name="intervalo[]" type="text" placeholder="Intervalo" class="erp-input" required>
-    <input name="carga[]" type="number" step="0.5" min="0" placeholder="Carga (kg)" class="erp-input" aria-label="Carga em kg">
-  `;
+        <div>
+          <label class="erp-muted">Exercício</label>
+          <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input" required>
+        </div>
+        <div class="pv-exercicio-campos">
+          <div><label class="erp-muted">Séries</label><input name="serie[]" type="number" min="1" placeholder="4" class="erp-input" required></div>
+          <div><label class="erp-muted">Repetições</label><input name="repeticao[]" type="number" min="1" placeholder="10" class="erp-input" required></div>
+          <div><label class="erp-muted">Intervalo</label><input name="intervalo[]" type="text" placeholder="60s" class="erp-input" required></div>
+          <div><label class="erp-muted">Carga (kg)</label><input name="carga[]" type="number" step="0.5" min="0" placeholder="0" class="erp-input"></div>
+        </div>`;
       container.appendChild(div);
+      div.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return div;
     }
 
     async function carregarTreinosDropdown(codAluno, selecionado = null) {
@@ -999,6 +1050,7 @@
 
       try {
         const response = await fetch(`/api/treinos/aluno/${codAluno}/`);
+        if (!response.ok) throw new Error('treinos');
         const treinos = await response.json();
         sessionStorage.setItem("lista_treinos", JSON.stringify(treinos));
 
@@ -1015,6 +1067,7 @@
           const treinoSelecionado = treinos.find(t => t.treino.cod_treino == selecionado);
           if (treinoSelecionado) {
             document.querySelector('#formExercicio input[name="tipo_treino"]').value = treinoSelecionado.treino.tipo_treino;
+            atualizarResumoExercicio(null, treinoSelecionado.treino.tipo_treino);
           }
         }
 
@@ -1032,14 +1085,33 @@
       const treinoSelecionado = treinos.find(t => t.treino.cod_treino === codSelecionado);
       if (treinoSelecionado) {
         document.querySelector('#formExercicio input[name="tipo_treino"]').value = treinoSelecionado.treino.tipo_treino;
+        atualizarResumoExercicio(null, treinoSelecionado.treino.tipo_treino);
+      } else {
+        atualizarResumoExercicio(null, '');
       }
     });
 
-    function mostrarResumoExercicio(nomeAluno, nomeTreino) {
-      document.getElementById('resumoAlunoNome').textContent = nomeAluno || '';
-      document.getElementById('resumoTreinoNome').textContent = nomeTreino || '';
+    function atualizarResumoExercicio(nomeAluno, nomeTreino) {
+      if (nomeAluno !== null && nomeAluno !== undefined) {
+        document.getElementById('resumoAlunoNome').textContent =
+          nomeAluno || 'Selecione um aluno';
+      }
+      if (nomeTreino !== null && nomeTreino !== undefined) {
+        document.getElementById('resumoTreinoNome').textContent =
+          nomeTreino || 'Selecione um treino';
+      }
       document.getElementById('resumoTreinoExercicio').classList.remove('hidden');
-      document.getElementById('selecaoManualExercicio').classList.add('hidden');
+    }
+    function selecaoManualExercicio(ativa) {
+      document.getElementById('selecaoManualExercicio')
+        .classList.toggle('hidden', !ativa);
+      ['alunoExercicioSelect', 'treinosDropdown'].forEach(function (id) {
+        document.getElementById(id).disabled = !ativa;
+      });
+    }
+    function mostrarResumoExercicio(nomeAluno, nomeTreino) {
+      atualizarResumoExercicio(nomeAluno, nomeTreino);
+      selecaoManualExercicio(false);
     }
     function abrirModalExercicio(codAluno, codTreino, tipoTreino, nomeAluno) {
       // Vindo do cadastro de treino: aluno e treino ja selecionados,
@@ -1052,8 +1124,13 @@
       openModal('exercicioModal');
     }
     function abrirCatalogoExercicio() {
-      document.getElementById('resumoTreinoExercicio').classList.add('hidden');
-      document.getElementById('selecaoManualExercicio').classList.remove('hidden');
+      selecaoManualExercicio(true);
+      const selectAluno = document.getElementById('alunoExercicioSelect');
+      atualizarResumoExercicio(
+        selectAluno.value
+          ? selectAluno.options[selectAluno.selectedIndex].text : '',
+        document.getElementById('codTreinoExercicio').value
+          ? document.getElementById('resumoTreinoNome').textContent : '');
       openModal('exercicioModal');
     }
     function abrirModalExercicioManualmente() {
@@ -1062,14 +1139,20 @@
         erpPopupErro("Selecione um aluno antes de adicionar exercícios.");
         return;
       }
-      document.getElementById('resumoTreinoExercicio').classList.add('hidden');
-      document.getElementById('selecaoManualExercicio').classList.remove('hidden');
+      selecaoManualExercicio(true);
+      const selectAlunoTreino = document.querySelector('#formTreino select[name="cod_aluno"]');
+      atualizarResumoExercicio(
+        selectAlunoTreino.options[selectAlunoTreino.selectedIndex].text, '');
       document.getElementById('alunoExercicioSelect').value = codAluno;
       closeModal('treinoModal');
       carregarTreinosDropdown(codAluno);
       openModal('exercicioModal');
     }
     document.getElementById('alunoExercicioSelect').addEventListener('change', function () {
+      document.getElementById('codAlunoExercicio').value = this.value;
+      document.getElementById('codTreinoExercicio').value = '';
+      atualizarResumoExercicio(
+        this.value ? this.options[this.selectedIndex].text : '', '');
       carregarTreinosDropdown(this.value);
     });
     // SUBMIT DO FORM DE TREINO
@@ -1108,6 +1191,8 @@
           form.reset();
           abrirModalExercicio(result.cod_aluno || payload.cod_aluno,
             result.cod_treino, result.tipo_treino || payload.tipo_treino, nomeAluno);
+        } else if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(result)) {
+          return;
         } else {
           erpPopupErro("Erro: " + (result.erro || result.message || "Erro ao salvar treino"));
         }
@@ -1161,6 +1246,8 @@
           erpPopupSucesso("Exercícios adicionados com sucesso!");
           closeModal('exercicioModal');
           form.reset();
+        } else if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(result)) {
+          return;
         } else {
           erpPopupErro("Erro: " + (result.erro || result.message || "erro desconhecido"));
         }
@@ -1204,7 +1291,6 @@
       const status = document.getElementById('catalogoStatus');
       if (!busca || !resultados) return;
       let catalogo = [];
-      const BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/';
       function escCatalogo(v) {
         return String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
       }
@@ -1216,10 +1302,10 @@
           return;
         }
         resultados.innerHTML = lista.map(ex => `
-          <button type="button" class="pv-cat" data-exercicio="${escCatalogo(ex.nome)}">
-            <img src="${BASE + escCatalogo(ex.gif)}" alt="${escCatalogo(ex.nome)}" loading="lazy" class="w-full rounded-xl">
-            <span class="block font-semibold mt-2">${escCatalogo(ex.nome)}</span>
-            <span class="erp-muted text-sm">${escCatalogo(ex.grupo)} · ${escCatalogo(ex.equipamento || '')}</span>
+          <button type="button" class="erp-btn erp-btn-ghost pv-catalogo-item" data-exercicio="${escCatalogo(ex.nome)}">
+            <img src="${escCatalogo(ex.gif_url)}" alt="" loading="lazy">
+            <span><b>${escCatalogo(ex.nome)}</b>
+            <small>${escCatalogo(ex.grupo)}${ex.equipamento ? ' · ' + escCatalogo(ex.equipamento) : ''}</small></span>
           </button>`).join('');
         resultados.querySelectorAll('[data-exercicio]').forEach(btn => {
           if (btn) btn.addEventListener('click', () => {
@@ -1230,9 +1316,9 @@
           });
         });
       }
-      fetch(BASE + 'catalogo.json')
+      fetch("{% url 'catalogo_exercicios' %}", { headers: { 'X-Requested-With': 'fetch' } })
         .then(r => { if (!r.ok) throw new Error('catalogo'); return r.json(); })
-        .then(dados => { catalogo = Array.isArray(dados) ? dados : []; status.textContent = catalogo.length + ' exercício(s) no catálogo Way. Toque em um para adicionar.'; renderCatalogo(''); })
+        .then(dados => { catalogo = (dados && dados.exercicios) || []; if (!catalogo.length) throw new Error('catalogo vazio'); status.textContent = catalogo.length + ' exercício(s) no catálogo Way. Toque em um para adicionar.'; renderCatalogo(''); })
         .catch(() => { status.textContent = 'Catálogo indisponível agora. Você ainda pode digitar o exercício manualmente.'; });
       busca.addEventListener('input', () => renderCatalogo(busca.value));
     })();
@@ -1270,46 +1356,6 @@
   });
 </script>
 
-<script>
-/* Fechar modal de tres jeitos em todos os modais: X, clique fora, Fechar/Cancelar (+ Escape). */
-(function(){
-  function fechar(m){ if(!m) return; m.classList.add('hidden'); m.classList.remove('flex'); }
-  window.closeModal=function(id){ fechar(document.getElementById(id)); };
-  window.openModal=function(id){ var m=document.getElementById(id); if(m){ m.classList.remove('hidden'); m.classList.add('flex'); } };
-  document.querySelectorAll('.erp-modal').forEach(function(m){
-    var card=m.querySelector('.erp-modal-card')||m.firstElementChild;
-    if(!card) return;
-    if(!card.querySelector('.pv-x,[aria-label="Fechar"]')){
-      var x=document.createElement('button'); x.type='button'; x.className='pv-x pv-x-auto';
-      x.setAttribute('aria-label','Fechar'); x.textContent='✕'; card.prepend(x);
-    }
-    var botoes=Array.prototype.slice.call(card.querySelectorAll('button'));
-    var temFechar=botoes.some(function(b){ return /^(fechar|cancelar)$/i.test((b.textContent||'').trim()); });
-    if(!temFechar){
-      var foot=document.createElement('div'); foot.className='pv-mfoot';
-      var b=document.createElement('button'); b.type='button';
-      b.className='erp-btn erp-btn-ghost'; b.textContent='Fechar';
-      foot.appendChild(b); card.appendChild(foot);
-    }
-  });
-  document.addEventListener('click',function(ev){
-    var modal=ev.target.closest ? ev.target.closest('.erp-modal') : null;
-    if(ev.target.classList && ev.target.classList.contains('erp-modal')){ fechar(ev.target); return; }
-    if(!modal) return;
-    var btn=ev.target.closest ? ev.target.closest('button') : null;
-    if(!btn) return;
-    var txt=(btn.textContent||'').trim();
-    if(btn.classList.contains('pv-x') || btn.getAttribute('aria-label')==='Fechar' || /^(fechar|cancelar)$/i.test(txt)){
-      fechar(modal);
-    }
-  });
-  document.addEventListener('keydown',function(ev){
-    if(ev.key!=='Escape') return;
-    var abertos=Array.prototype.slice.call(document.querySelectorAll('.erp-modal:not(.hidden)'));
-    if(abertos.length) fechar(abertos[abertos.length-1]);
-  });
-})();
-</script>
 
 <!-- ===== Modal: agenda completa do instrutor (scroll interno) ===== -->
 <div id="modalAgendaInstrutorCompleta" class="erp-modal hidden">

@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meu Perfil | {{ academia_nome_sessao|default:"ERP Way" }}</title>
-    <link rel="preconnect" href="https://cdn.tailwindcss.com"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="https://cdn.tailwindcss.com/3.4.17" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
+    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226a">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
     <style>
@@ -185,9 +185,9 @@
 </div>
 
 <!-- ===== Modal: todos os treinos ===== -->
-<div id="modalTreinos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalTreinos" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg max-h-[90vh] relative">
-        <button onclick="closeModal('modalTreinos')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button onclick="closeModal('modalTreinos')" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Treinos</p>
         <h2 class="erp-title mb-4">Todos os treinos</h2>
         {% if treinos %}
@@ -209,9 +209,9 @@
 
 <!-- ===== Modais: exercícios de cada treino ===== -->
 {% for treino in treinos %}
-<div id="modalTreino-{{ treino.cod_treino }}" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalTreino-{{ treino.cod_treino }}" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg max-h-[90vh] relative">
-        <button onclick="closeModal('modalTreino-{{ treino.cod_treino }}')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button onclick="closeModal('modalTreino-{{ treino.cod_treino }}')" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Treino</p>
         <h2 class="erp-title">{{ treino.tipo_treino }}</h2>
         <p class="erp-muted text-sm mt-1">{{ treino.data_inicio|date:"d/m/Y" }} → {{ treino.data_final|date:"d/m/Y" }}</p>
@@ -275,9 +275,9 @@
 </div>
 
 <!-- ===== Modal: histórico de avaliações ===== -->
-<div id="modalHistoricoAvaliacao" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalHistoricoAvaliacao" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-4xl max-h-[90vh] overflow-y-auto relative">
-        <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.add('hidden')" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button onclick="document.getElementById('modalHistoricoAvaliacao').classList.add('hidden')" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Acompanhamento físico</p>
         <h2 class="erp-title mb-6">Histórico de avaliações</h2>
 
@@ -308,9 +308,9 @@
 </div>
 
 <!-- ===== Modal: listar pagamentos ===== -->
-<div id="modalListarPagamentos" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalListarPagamentos" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg relative">
-        <button id="fecharModalListar" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button id="fecharModalListar" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Financeiro</p>
         <h3 class="erp-title mb-5">Pagamentos de {{ aluno.nome }}</h3>
 
@@ -333,9 +333,9 @@
 </div>
 
 <!-- ===== Modal: novo pagamento Pix ===== -->
-<div id="modalPagamento" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalPagamento" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg relative">
-        <button id="fecharModalPagamento" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button id="fecharModalPagamento" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Mensalidade</p>
         <h2 class="erp-title">Pagamento via Pix</h2>
         <p class="erp-muted mt-2 mb-6">Confira seus dados e gere o QR Code. O valor é o da mensalidade do seu plano.</p>
@@ -371,9 +371,9 @@
 </div>
 
 <!-- ===== Modal: QR Code Pix ===== -->
-<div id="modalQrCode" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="modalQrCode" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg relative text-center">
-        <button id="fecharModalQrCode" class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4" aria-label="Fechar">✕</button>
+        <button id="fecharModalQrCode" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Mensalidade</p>
         <h2 class="erp-title">Pagamento via Pix</h2>
 
@@ -393,7 +393,7 @@
 </div>
 
 <!-- ===== Modal: editar perfil ===== -->
-<div id="editProfileModal" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+<div id="editProfileModal" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-md">
         <div class="flex justify-between items-start gap-4">
             <div>
@@ -597,6 +597,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 body: new FormData(form)
             });
             const dados = await response.json();
+            if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(dados)) return;
             if (!response.ok || dados.error) {
                 throw new Error(dados.error || 'Erro ao criar pagamento.');
             }
@@ -644,6 +645,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'fetch' }
             });
             const dados = await response.json();
+            if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(dados)) return;
             if (!response.ok || dados.error) throw new Error(dados.error || 'Não foi possível cancelar o Pix.');
             erpPopupSucesso(dados.mensagem || 'Pix cancelado com sucesso!');
             setTimeout(function(){ window.location.reload(); }, 900);
@@ -721,7 +723,6 @@ document.addEventListener('DOMContentLoaded', function () {
   // GIF do catálogo próprio Way, casado pelo nome do exercício com
   // normalização e pontuação, sem casar movimento diferente.
   (function () {
-    var BASE = 'https://raw.githubusercontent.com/jonathann353/way-exercicios-catalogo/main/';
     var STOP = {de:1,da:1,do:1,das:1,dos:1,com:1,sem:1,na:1,no:1,nas:1,nos:1,em:1,e:1,a:1,o:1,barra:1,halteres:1,haltere:1,polia:1,cabo:1,maquina:1,banco:1,smith:1,guiado:1,livre:0};
     var DISC = ['reto','inclinado','declinado','sentado','deitado','frontal','lateral','curvada','curvado','alternada','alternado','unilateral','bilateral','livre','guiado'];
     function norm(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
@@ -755,15 +756,15 @@ document.addEventListener('DOMContentLoaded', function () {
         var alvo=img.getAttribute('data-gif-exercicio');
         var ranked=catalogo.map(function(i){return {i:i,s:score(alvo,i)};}).sort(function(a,b){return b.s-a.s;});
         if(ranked.length && ranked[0].s>=0.55 && (ranked.length===1 || ranked[0].s-ranked[1].s>=0.08)){
-          img.dataset.gifOk='1'; mostrar(img,BASE+ranked[0].i.gif,ranked[0].i.instrucoes||'');
+          img.dataset.gifOk='1'; mostrar(img,ranked[0].i.gif_url,ranked[0].i.instrucoes||'');
         }
       });
     }
     function carregar(){
       if(catalogo||carregando){aplicar();return;}
       carregando=true;
-      fetch(BASE+'catalogo.json',{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('catalogo');return r.json();})
-      .then(function(c){catalogo=(Array.isArray(c)?c:(c.exercicios||[])).filter(function(e){return e.nome&&e.gif;});aplicar();})
+      fetch("{% url 'catalogo_exercicios' %}",{headers:{'X-Requested-With':'fetch'}}).then(function(r){if(!r.ok)throw new Error('catalogo');return r.json();})
+      .then(function(c){catalogo=((c&&c.exercicios)||[]).filter(function(e){return e.nome&&e.gif_url;});aplicar();})
       .catch(function(){catalogo=null;})
       .finally(function(){carregando=false;});
     }
@@ -811,46 +812,6 @@ document.addEventListener('DOMContentLoaded', function () {
   })();
 </script>
 
-<script>
-/* Fechar modal de tres jeitos em todos os modais: X, clique fora, Fechar/Cancelar (+ Escape). */
-(function(){
-  function fechar(m){ if(!m) return; m.classList.add('hidden'); m.classList.remove('flex'); }
-  window.closeModal=function(id){ fechar(document.getElementById(id)); };
-  window.openModal=function(id){ var m=document.getElementById(id); if(m){ m.classList.remove('hidden'); m.classList.add('flex'); } };
-  document.querySelectorAll('.erp-modal').forEach(function(m){
-    var card=m.querySelector('.erp-modal-card')||m.firstElementChild;
-    if(!card) return;
-    if(!card.querySelector('.pv-x,[aria-label="Fechar"]')){
-      var x=document.createElement('button'); x.type='button'; x.className='pv-x pv-x-auto';
-      x.setAttribute('aria-label','Fechar'); x.textContent='✕'; card.prepend(x);
-    }
-    var botoes=Array.prototype.slice.call(card.querySelectorAll('button'));
-    var temFechar=botoes.some(function(b){ return /^(fechar|cancelar)$/i.test((b.textContent||'').trim()); });
-    if(!temFechar){
-      var foot=document.createElement('div'); foot.className='pv-mfoot';
-      var b=document.createElement('button'); b.type='button';
-      b.className='erp-btn erp-btn-ghost'; b.textContent='Fechar';
-      foot.appendChild(b); card.appendChild(foot);
-    }
-  });
-  document.addEventListener('click',function(ev){
-    var modal=ev.target.closest ? ev.target.closest('.erp-modal') : null;
-    if(ev.target.classList && ev.target.classList.contains('erp-modal')){ fechar(ev.target); return; }
-    if(!modal) return;
-    var btn=ev.target.closest ? ev.target.closest('button') : null;
-    if(!btn) return;
-    var txt=(btn.textContent||'').trim();
-    if(btn.classList.contains('pv-x') || btn.getAttribute('aria-label')==='Fechar' || /^(fechar|cancelar)$/i.test(txt)){
-      fechar(modal);
-    }
-  });
-  document.addEventListener('keydown',function(ev){
-    if(ev.key!=='Escape') return;
-    var abertos=Array.prototype.slice.call(document.querySelectorAll('.erp-modal:not(.hidden)'));
-    if(abertos.length) fechar(abertos[abertos.length-1]);
-  });
-})();
-</script>
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}

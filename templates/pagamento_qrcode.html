@@ -1,12 +1,8 @@
 <!-- Modal QRCode PIX -->
-<div id="modalQrCode" class="erp-modal fixed inset-0 z-50 hidden flex items-center justify-center p-4"
-  aria-hidden="true">
-  <div class="erp-modal-card w-full max-w-lg relative text-center">
-    <button id="fecharModalQrCode"
-      class="erp-btn erp-btn-ghost erp-btn-sm absolute top-4 right-4"
-      aria-label="Fechar" type="button">
-      ✕
-    </button>
+<div id="modalQrCode" class="erp-modal hidden" role="dialog" aria-modal="true" aria-label="Pagamento via Pix">
+  <div class="erp-modal-card text-center">
+    <button id="fecharModalQrCode" class="pv-x" style="float:right"
+      onclick="closeModal('modalQrCode')" aria-label="Fechar" type="button">✕</button>
 
     <p class="erp-eyebrow">Mensalidade</p>
     <h2 class="erp-title">Pagamento via Pix</h2>
@@ -32,6 +28,9 @@
     {% else %}
     <p class="erp-muted mt-6">Nenhum QRCode disponível.</p>
     {% endif %}
+    <div class="pv-mfoot">
+      <button type="button" onclick="closeModal('modalQrCode')" class="erp-btn erp-btn-ghost">Fechar</button>
+    </div>
   </div>
 </div>
 <script>

@@ -806,3 +806,47 @@ img.erp-avatar{object-fit:cover}
   .pv-exercicio-gif,.pv-exercicio-card .pv-gif-placeholder{width:100%}
   .pv-foto-perfil-img{width:80px;height:80px;border-radius:20px}
 }
+
+/* ===== Modais mobile/desktop sem depender de utilitario externo =====
+   O Tailwind Play via CDN era bloqueado no navegador (SRI + crossorigin
+   sem CORS no cdn.tailwindcss.com), entao .hidden interno, grades e
+   espacamentos sumiam e os campos empilhavam. O script passou a ser
+   servido daqui (static/vendor) e estas regras garantem o essencial
+   do modal mesmo se algum utilitario faltar. */
+.hidden{display:none!important}
+.erp-modal{padding:14px}
+.erp-modal-card{max-height:calc(100dvh - 28px);overscroll-behavior:contain;scroll-padding-top:76px;scroll-padding-bottom:96px;min-width:0}
+.erp-modal-card>*{min-width:0}
+.erp-modal-card img{max-width:100%}
+.erp-modal-card .pv-table-wrap{overflow-x:auto}
+.erp-modal-card>.pv-x{position:sticky;top:0;z-index:6;float:right;margin:0 0 8px 12px;background:var(--card,#1d1d22)}
+.erp-modal-card .pv-mhead{position:sticky;top:-24px;z-index:5;background:linear-gradient(180deg,var(--bg2,#141418) 82%,transparent);padding-top:24px;margin-top:-24px}
+.erp-modal-card .pv-mfoot{position:sticky;bottom:-24px;z-index:5;background:linear-gradient(0deg,var(--bg2,#141418) 84%,transparent);padding:14px 0 24px;margin-bottom:-24px}
+.erp-modal-card .pv-mfoot .erp-btn,.erp-modal-card .pv-mfoot .erp-btn-ghost{min-height:46px}
+.pv-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pv-form-grid>.pv-campo-largo{grid-column:1/-1}
+.pv-form-grid>div{min-width:0}
+.pv-resumo-treino{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;background:var(--card,#1d1d22);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 16px}
+.pv-resumo-treino span{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
+.pv-resumo-treino strong{display:block;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.pv-exercicio-linha{border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;background:rgba(255,255,255,.015)}
+.pv-exercicio-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.pv-exercicio-campos>div{min-width:0}
+.pv-catalogo-resultados{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.pv-catalogo-item{display:flex;gap:10px;align-items:center;text-align:left;width:100%;min-width:0}
+.pv-catalogo-item img{width:52px;height:52px;object-fit:cover;border-radius:12px;flex:none;background:var(--bg,#0c0c0e)}
+.pv-catalogo-item span{min-width:0}
+.pv-catalogo-item b{display:block;line-height:1.3}
+.pv-catalogo-item small{display:block;color:var(--mut);font-weight:650;margin-top:2px}
+@media(min-width:641px){.pv-exercicio-campos{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:560px){
+  .erp-modal{padding:10px}
+  .erp-modal-card{max-height:calc(100dvh - 20px);border-radius:22px;padding:20px 18px}
+  .erp-modal-card .pv-mhead{top:-20px;padding-top:20px;margin-top:-20px}
+  .erp-modal-card .pv-mfoot{bottom:-20px;padding-bottom:20px;margin-bottom:-20px}
+  .erp-modal-card .pv-mfoot .erp-btn,.erp-modal-card .pv-mfoot .erp-btn-ghost{flex:1 1 120px;justify-content:center}
+  .pv-form-grid{grid-template-columns:1fr}
+  .pv-form-grid.pv-form-grid-2col{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pv-resumo-treino{grid-template-columns:1fr}
+  .pv-catalogo-resultados{grid-template-columns:1fr}
+}

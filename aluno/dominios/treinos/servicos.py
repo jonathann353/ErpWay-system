@@ -169,14 +169,41 @@ def _catalogo_gifs():
                 continue
             if not isinstance(slug, str) or len(slug) > 160:
                 continue
-            validos.append({'nome': nome, 'gif': gif,
-                            'instrucoes': instrucoes, 'slug': slug})
+            item_valido = {'nome': nome, 'gif': gif,
+                           'instrucoes': instrucoes, 'slug': slug}
+            for campo in ('grupo', 'equipamento', 'nivel'):
+                valor = item.get(campo) or ''
+                item_valido[campo] = (
+                    valor[:80] if isinstance(valor, str) else '')
+            validos.append(item_valido)
         if validos:
             _catalogo_gif_cache.update(quando=agora, itens=validos)
         return validos
     except Exception:
         logger.exception('Falha ao buscar catalogo de GIFs')
         return _catalogo_gif_cache['itens']
+
+
+def catalogo_exercicios():
+    """Catalogo validado para a tela, com GIF no commit fixado.
+
+    A tela busca daqui (mesma origem): buscar raw.githubusercontent
+    direto do navegador era bloqueado pelo CSP connect-src 'self'
+    e o modal mostrava 'Catalogo indisponivel'. Lista vazia e o
+    sinal honesto de indisponivel; a tela mantem digitacao manual.
+    """
+    itens = []
+    for item in _catalogo_gifs():
+        itens.append({
+            'nome': item['nome'],
+            'slug': item.get('slug', ''),
+            'grupo': item.get('grupo', ''),
+            'equipamento': item.get('equipamento', ''),
+            'nivel': item.get('nivel', ''),
+            'instrucoes': item.get('instrucoes', ''),
+            'gif_url': CATALOGO_GIF_BASE + item['gif'].lstrip('/'),
+        })
+    return itens
 
 
 def _gif_relativo_valido(caminho):

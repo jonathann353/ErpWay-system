@@ -1,5 +1,6 @@
 <!-- pagamento_form.html -->
-<div class="erp-modal-card w-full max-w-lg relative">
+<div class="erp-modal-card">
+    <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalPagamento')" aria-label="Fechar">✕</button>
     <p class="erp-eyebrow">Mensalidade</p>
     <h2 class="erp-title">Pagamento via Pix</h2>
     <p class="erp-muted mt-2 mb-6">Preencha os dados do pagador e gere o QR Code para pagar pelo app do banco.</p>
@@ -27,7 +28,10 @@
         </div>
         <p class="erp-muted">O valor é o da mensalidade do seu plano.</p>
 
-        <button type="submit" class="erp-btn w-full">Gerar Pix</button>
+        <div class="pv-mfoot">
+            <button type="button" onclick="closeModal('modalPagamento')" class="erp-btn erp-btn-ghost">Cancelar</button>
+            <button type="submit" class="erp-btn">Gerar Pix</button>
+        </div>
     </form>
 </div>
 
@@ -43,16 +47,24 @@ document.getElementById('formPagamentoPix').addEventListener('submit', async fun
         method: "POST",
         headers: {
             "X-CSRFToken": csrfToken,
+            "X-Requested-With": "fetch",
         },
         body: formData,
     });
 
     const html = await response.text();
+    try {
+        const dados = JSON.parse(html);
+        if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(dados)) return;
+        if (dados.error && window.erpPopupErro) { erpPopupErro(dados.error); return; }
+    } catch (e) { /* HTML do QR Code, segue abaixo. */ }
 
-    // Exibe o QRCode dentro do modal
+    // Exibe o QRCode dentro do modal (ele nasce oculto no HTML)
     const modalQr = document.createElement("div");
     modalQr.innerHTML = html;
     document.body.appendChild(modalQr);
+    const qr = modalQr.querySelector('.erp-modal');
+    if (qr) { qr.classList.remove('hidden'); qr.classList.add('flex'); }
 
     // Esconde modal anterior
     document.getElementById('modalPagamento').classList.add('hidden');

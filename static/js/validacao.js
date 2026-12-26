@@ -147,6 +147,24 @@
   }
   window.erpValidarFormulario = validarFormulario;
 
+  /* A validacao vermelha e a nossa; o balao nativo do navegador
+     nao pode preemptar o submit antes dela. Servidor segue
+     autoridade. */
+  document.querySelectorAll("form").forEach(function (form) {
+    form.noValidate = true;
+  });
+
+  /* Step-up em fetch nunca vira so um toast sem saida: se o
+     servidor mandar a URL de confirmacao guiada, vai para ela e
+     volta para a tela de origem depois de confirmar. */
+  window.erpIrParaConfirmacao = function (dados) {
+    var url = dados && dados.step_up_url;
+    if (typeof url !== "string") return false;
+    if (url.indexOf("/confirmar-dispositivo/") !== 0) return false;
+    window.location.href = url;
+    return true;
+  };
+
   document.addEventListener("submit", function (evento) {
     var form = evento.target;
     if (!(form instanceof HTMLFormElement)) return;

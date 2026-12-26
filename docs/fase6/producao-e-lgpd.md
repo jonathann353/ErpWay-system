@@ -19,7 +19,9 @@ revisto, autorização explícita e
   (brotli só se a biblioteca estiver no ambiente). Sem manifesto
   de propósito: ambiente sem `collectstatic` (teste/local) não
   quebra a tag `static`.
-- **CDN fixado**: Tailwind Play em `3.4.17` e Chart.js em
+- **CDN fixado**: Tailwind Play `3.4.17` servido de
+  `static/vendor/` (o CDN dele nao manda CORS e o navegador
+  bloqueava o script com SRI) e Chart.js em
   `4.4.7` onde estavam sem versão. Font Awesome e Ionicons já
   eram fixados. Scripts de chat/rastreio de terceiro herdados
   (SendPulse/live-chat) removidos de `templates/base.html`.

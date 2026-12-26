@@ -84,12 +84,15 @@ MENSAGEM_SOMENTE_LEITURA = (
 # Pacote 8 (M07): CSP restritiva sem quebrar as telas. Scripts e
 # estilos inline das telas atuais exigem 'unsafe-inline'; o ganho
 # e fechar origem externa: so CDN pinadas com SRI, fontes Google
-# e GIF do catalogo. Tailwind Play compila no navegador e usa
+# e GIF do catalogo. O Tailwind Play e servido daqui
+# (static/vendor): o CDN dele nao manda CORS e o navegador
+# bloqueava o script com SRI + crossorigin, derrubando os
+# utilitarios dos modais. Ele compila no navegador e usa
 # Function, dai 'unsafe-eval' ate compilar o CSS no build.
 CSP_PADRAO = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
-    "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
+    "https://cdn.jsdelivr.net "
     "https://cdnjs.cloudflare.com; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
     "https://cdnjs.cloudflare.com; "
@@ -254,10 +257,12 @@ def _exigir_dispositivo(request, papel):
         return _resposta_step_up(
             request,
             'Confirme que é você para continuar neste dispositivo.')
+    # Cancelar o proprio Pix pendente nao e acao sensivel: a regra
+    # generica '/cancelar/' prendia o aluno num toast sem saida.
+    # Cancelar academia ja cai em '/dono/academias/' acima.
     sensivel = caminho.startswith(_SENSIVEIS_QUALQUER) or (
         request.method in _METODOS_ESCRITA and (
             caminho.startswith(_SENSIVEIS_POST)
-            or '/cancelar/' in caminho
             or caminho == '/meus-dados/'))
     if sensivel and not dispositivos.step_up_recente(request):
         return _resposta_step_up(

@@ -41,6 +41,18 @@ def _erro_json(erro):
     return JsonResponse(corpo, status=erro.status)
 
 
+def catalogo_exercicios(request):
+    """Catalogo Way para instrutor/aluno, mesma origem (CSP)."""
+    if request.session.get('papel') not in ('admin', 'instrutor', 'aluno'):
+        return JsonResponse(
+            {"message": "Acesso não autorizado."}, status=403)
+    if request.method != "GET":
+        return JsonResponse({"message": "Método não permitido."}, status=405)
+    itens = servicos.catalogo_exercicios()
+    return JsonResponse(
+        {"exercicios": itens, "disponivel": bool(itens)})
+
+
 def listar_treinos_do_aluno(request, cod_aluno):
     if not pode_ver_aluno(request, cod_aluno):
         return render(request, '403.html', status=403)

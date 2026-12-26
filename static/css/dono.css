@@ -348,3 +348,12 @@ input[type="checkbox"].campo-invalido,input[type="radio"].campo-invalido{accent-
 .logo-academia-preview{width:72px;height:72px;flex-basis:72px;font-size:28px}
 .logo-academia-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .logo-academia-form input[type="file"]{max-width:100%}
+
+/* Modais do dono: mesmo contrato das telas da academia. */
+.hidden{display:none!important}
+.modal-fundo{padding:14px}
+.modal{max-height:calc(100dvh - 28px);min-width:0}
+.modal-corpo{overscroll-behavior:contain;min-width:0}
+.campo{min-width:0}
+.modal img{max-width:100%}
+@media(max-width:560px){.modal-fundo{padding:10px}.modal{max-height:calc(100dvh - 20px)}}

@@ -1,10 +1,14 @@
 # Pacote 8 — endurecimento web (M05/M06/M07/B04/B05 parcial/M13)
 
-- CDN pinadas com SRI sha384 e crossorigin: Tailwind Play 3.4.17,
-  Chart.js 4.4.7, Font Awesome 6.4.0/5.15.1, Alpine 3.14.8 e
-  Highcharts 11.4.8 (antes `3.x.x` e sem versao). Fontes Google
-  seguem sem SRI porque o CSS varia por navegador; a CSP fecha
-  as origens permitidas.
+- CDN pinadas com SRI sha384 e crossorigin: Chart.js 4.4.7,
+  Font Awesome 6.4.0/5.15.1, Alpine 3.14.8 e Highcharts 11.4.8
+  (antes `3.x.x` e sem versao). Fontes Google seguem sem SRI
+  porque o CSS varia por navegador; a CSP fecha as origens
+  permitidas. O Tailwind Play 3.4.17 saiu do CDN em 2026-12-26:
+  o cdn.tailwindcss.com nao manda CORS, entao SRI + crossorigin
+  bloqueava o script e os utilitarios dos modais sumiam. Ele e
+  servido de `static/vendor/tailwind-3.4.17.js`, com o mesmo
+  SRI; ver `docs/modais-catalogo-pix.md`.
 - CSP em toda resposta (inclusive erro/redirect), CORP
   same-origin e X-Permitted-Cross-Domain-Policies none. Scripts e
   estilos inline atuais exigem `unsafe-inline` e o Tailwind Play
