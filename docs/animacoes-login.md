@@ -21,3 +21,14 @@
   do login fica oculta. CSS/JS próprios em
   `static/css/animacoes.css` e `static/js/animacoes.js`
   (CSP `self`, sem biblioteca externa).
+
+
+## Progresso real (2026-12-26)
+
+A animacao pos-login fica na tela enquanto a tela do papel e
+buscada e preparada atras dela: validacoes/banco/renderizacao
+no servidor e depois CSS/JS/imagens. A barra anda com essas
+etapas e a tela pronta substitui a animacao sem tela preta.
+Pular navega direto; falha de pre-carregamento avisa e abre o
+painel pela navegacao normal; sessao/dispositivo recusados
+voltam para quem decide, o servidor.

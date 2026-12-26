@@ -13,7 +13,9 @@
 .anim-desc{margin-top:.8rem;color:#a7a7ad;letter-spacing:.24em;text-transform:uppercase;font-size:.68rem;animation:anim-sobe .8s .7s both}
 .anim-linha{width:0;height:2px;margin-top:1.6rem;background:#ffd000;box-shadow:0 0 18px #ffd000;animation:anim-linha 1.4s .8s forwards}
 .anim-barra{width:min(300px,70vw);height:5px;margin-top:1.2rem;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;animation:anim-sobe .6s .9s both}
-.anim-barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#b8860b,#ffd000);border-radius:99px;animation:anim-carrega 1.9s .25s ease forwards}
+.anim-barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,#b8860b,#ffd000);border-radius:99px;transition:width .3s ease}
+.anim-etapa{margin-top:.65rem;color:#9a9aa1;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase}
+.anim-etapa b{color:#ffd000}
 .anim-pular{position:relative;z-index:3;margin-top:1.6rem;background:transparent;border:1px solid rgba(255,255,255,.25);color:#d8d8dc;border-radius:99px;padding:.55rem 1.2rem;font:inherit;font-size:.8rem;cursor:pointer;animation:anim-sobe .8s 1s both}
 .anim-pular:hover,.anim-pular:focus-visible{border-color:#ffd000;color:#ffd000;outline:none}
 .anim-saindo{opacity:0;transition:opacity .45s ease;pointer-events:none}
@@ -62,6 +64,5 @@
 }
 @media (prefers-reduced-motion:reduce){
   .anim-fundo *{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}
-  .anim-barra i{width:100%}
   .anim-linha{width:220px}
 }

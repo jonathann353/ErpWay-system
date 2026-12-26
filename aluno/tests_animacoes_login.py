@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
+from pathlib import Path
 from django.urls import reverse
 
 from .dominios.contas import animacao
@@ -181,3 +182,34 @@ class TelaAnimacaoTests(SimpleTestCase):
                 item.stop()
         self.assertNotContains(resposta, "exemplo.invalid")
         self.assertContains(resposta, 'href="/dashboard/"')
+
+
+class ProgressoRealTests(SimpleTestCase):
+    def test_login_sem_comentario_vazando_e_com_progresso(self):
+        resposta = self.client.get(reverse("login"))
+        self.assertNotContains(resposta, "{#")
+        self.assertContains(resposta, "data-anim-progresso")
+        self.assertContains(resposta, "data-anim-etapa")
+
+    def test_nenhum_template_com_comentario_multilinha(self):
+        base = Path(settings.BASE_DIR) / "templates"
+        vazando = []
+        for arquivo in base.rglob("*.html"):
+            for numero, linha in enumerate(
+                    arquivo.read_text(encoding="utf-8").splitlines(), 1):
+                if "{#" in linha and "#}" not in linha:
+                    vazando.append(f"{arquivo.name}:{numero}")
+        self.assertEqual(vazando, [])
+
+    def test_pos_login_progresso_e_preload_da_tela(self):
+        sessao(self.client, "aluno", cod_aluno=5,
+               animacao_destino="/perfil/5/")
+        resposta = self.client.get(reverse("bem_vindo"))
+        self.assertContains(resposta, "data-anim-progresso")
+        self.assertContains(resposta, "Validando a sessão")
+        self.assertContains(resposta, 'content="20;url=/perfil/5/"')
+        js = (Path(settings.BASE_DIR) / "static" / "js"
+              / "animacoes.js").read_text(encoding="utf-8")
+        self.assertIn("fetch(destino", js)
+        self.assertIn("preCarregarAtivos", js)
+        self.assertIn("document.write(htmlPronto)", js)

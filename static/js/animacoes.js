@@ -90,19 +90,96 @@
     });
   }
 
+  function progresso(raiz, pct, etapa) {
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+    var barra = raiz.querySelector("[data-anim-progresso]");
+    if (barra) {
+      barra.setAttribute("aria-valuenow", pct);
+      var preenchimento = barra.querySelector("i");
+      if (preenchimento) preenchimento.style.width = pct + "%";
+    }
+    var texto = raiz.querySelector("[data-anim-etapa]");
+    if (texto && etapa) {
+      texto.textContent = etapa + " ";
+      var b = document.createElement("b");
+      b.setAttribute("data-anim-pct", "");
+      b.textContent = pct + "%";
+      texto.appendChild(b);
+    } else {
+      var pctEl = raiz.querySelector("[data-anim-pct]");
+      if (pctEl) pctEl.textContent = pct + "%";
+    }
+    return pct;
+  }
+
+  function preCarregarAtivos(html, raiz) {
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    var urls = [];
+    doc.querySelectorAll(
+      "link[rel='stylesheet'][href], script[src], img[src]"
+    ).forEach(function (el) {
+      var url = el.getAttribute("href") || el.getAttribute("src");
+      if (url && urls.indexOf(url) < 0 && urls.length < 40) {
+        urls.push(url);
+      }
+    });
+    if (!urls.length) return Promise.resolve();
+    var feitos = 0;
+    return Promise.all(urls.map(function (url) {
+      return new Promise(function (resolver) {
+        var terminou = false;
+        function fim() {
+          if (terminou) return;
+          terminou = true;
+          feitos += 1;
+          progresso(raiz, 72 + (feitos / urls.length) * 23,
+                    "Preparando a sua tela…");
+          resolver();
+        }
+        var imagem = /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url);
+        if (imagem) {
+          var img = new Image();
+          img.onload = fim;
+          img.onerror = fim;
+          img.src = url;
+        } else {
+          var link = document.createElement("link");
+          link.rel = "preload";
+          link.as = /\.css(\?|$)/i.test(url) ? "style" : "script";
+          link.href = url;
+          link.onload = fim;
+          link.onerror = fim;
+          document.head.appendChild(link);
+        }
+        window.setTimeout(fim, 4000);
+      });
+    }));
+  }
+
   document.querySelectorAll("[data-animacao]").forEach(function (raiz) {
     particulas(raiz.querySelector("canvas"));
     contar(raiz);
     var destino = raiz.getAttribute("data-anim-destino") || "";
-    var espera = parseInt(raiz.getAttribute("data-anim-espera"), 10);
-    if (isNaN(espera)) espera = 2400;
-    if (reduzido) espera = Math.min(espera, 350);
+    var comecou = Date.now();
+    var minimo = reduzido ? 0 : (destino ? 1100 : 1400);
     var encerrado = false;
-    function encerrar() {
+    var htmlPronto = null;
+
+    function revelar() {
       if (encerrado) return;
       encerrado = true;
+      progresso(raiz, 100, "Pronto");
       raiz.classList.add("anim-saindo");
       window.setTimeout(function () {
+        if (destino && htmlPronto) {
+          try {
+            window.history.replaceState(null, "", destino);
+            document.open();
+            document.write(htmlPronto);
+            document.close();
+            return;
+          } catch (erro) { /* cai na navegacao normal */ }
+        }
         if (destino) {
           window.location.assign(destino);
         } else {
@@ -112,18 +189,115 @@
             campo.focus();
           }
         }
-      }, reduzido ? 30 : 460);
+      }, reduzido ? 30 : 300);
     }
-    var temporizador = window.setTimeout(encerrar, espera);
+
+    function quandoMinimo() {
+      var falta = minimo - (Date.now() - comecou);
+      if (falta > 0) {
+        window.setTimeout(revelar, falta);
+      } else {
+        revelar();
+      }
+    }
+
     function pular(evento) {
       if (evento.type === "keydown" &&
           ["Tab", "Shift", "Control", "Alt", "Meta"].indexOf(evento.key) >= 0) {
         return;
       }
-      window.clearTimeout(temporizador);
-      encerrar();
+      if (destino && !htmlPronto) {
+        evento.preventDefault();
+        encerrado = true;
+        window.location.assign(destino);
+        return;
+      }
+      quandoMinimo();
     }
     raiz.addEventListener("click", pular);
     document.addEventListener("keydown", pular);
+
+    if (!destino) {
+      /* Abertura do login: barra segue o carregamento da pagina. */
+      progresso(raiz, 35, "Carregando…");
+      var carregou = document.readyState === "complete";
+      if (!carregou) {
+        window.addEventListener("load", function () {
+          carregou = true;
+          progresso(raiz, 92, "Carregando…");
+          quandoMinimo();
+        });
+        window.setTimeout(function () {
+          if (!carregou) quandoMinimo();
+        }, 3000);
+      } else {
+        progresso(raiz, 92, "Carregando…");
+        quandoMinimo();
+      }
+      return;
+    }
+
+    /* Pos-login: a tela do papel e buscada e preparada atras da
+       animacao (validacoes, banco e renderizacao no servidor,
+       depois CSS/JS/imagens). A barra anda com essas etapas e
+       a animacao so sai com a tela pronta, sem tela preta. */
+    progresso(raiz, 8, "Validando a sessão e buscando seus dados…");
+    fetch(destino, {
+      credentials: "same-origin",
+      headers: { "Accept": "text/html" }
+    }).then(function (resposta) {
+      var urlFinal = new URL(resposta.url, window.location.href);
+      if (!resposta.ok || urlFinal.pathname !==
+          new URL(destino, window.location.href).pathname) {
+        /* Sessao/dispositivo/erro: quem decide e o servidor. */
+        encerrado = true;
+        window.location.assign(resposta.url || destino);
+        return null;
+      }
+      progresso(raiz, 30, "Montando o seu painel…");
+      var total = parseInt(
+        resposta.headers.get("content-length") || "0", 10);
+      if (!resposta.body || !resposta.body.getReader) {
+        return resposta.text();
+      }
+      var leitor = resposta.body.getReader();
+      var decodificador = new TextDecoder();
+      var recebido = 0;
+      var partes = [];
+      function ler() {
+        return leitor.read().then(function (trecho) {
+          if (trecho.done) return partes.join("");
+          recebido += trecho.value.length;
+          partes.push(decodificador.decode(
+            trecho.value, { stream: true }));
+          var fracao = total > 0
+            ? Math.min(recebido / total, 1)
+            : Math.min(recebido / 300000, 0.9);
+          progresso(raiz, 30 + fracao * 40,
+                    "Montando o seu painel…");
+          return ler();
+        });
+      }
+      return ler();
+    }).then(function (html) {
+      if (html === null || encerrado) return;
+      htmlPronto = html;
+      progresso(raiz, 72, "Preparando a sua tela…");
+      return preCarregarAtivos(html, raiz);
+    }).then(function () {
+      if (encerrado || !htmlPronto) return;
+      progresso(raiz, 97, "Quase lá…");
+      quandoMinimo();
+    }).catch(function () {
+      if (encerrado) return;
+      progresso(raiz, 72,
+        "Não foi possível pré-carregar; abrindo o painel…");
+      window.setTimeout(function () {
+        if (!encerrado) {
+          encerrado = true;
+          window.location.assign(destino);
+        }
+      }, 900);
+    });
   });
 })();

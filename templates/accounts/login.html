@@ -6,13 +6,10 @@
 <title>Login | Way Systems</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
-<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226b">
 </head>
 <body>
 {% if not error %}
-{# Abertura versao 1: particulas/aneis, logo e nome; o login
-   ja esta atras e surge quando a animacao sai. Erro de login
-   nao repete a animacao: a mensagem aparece de imediato. #}
 <div class="anim-fundo" data-animacao data-anim-espera="2100" role="status" aria-label="Carregando">
   <canvas aria-hidden="true"></canvas><div class="anim-veu"></div>
   <div class="anim-centro">
@@ -21,7 +18,8 @@
     <h1 class="anim-nome">Way Systems</h1>
     <p class="anim-desc">Sua academia, sob controle</p>
     <div class="anim-linha" aria-hidden="true"></div>
-    <div class="anim-barra" aria-hidden="true"><i></i></div>
+    <div class="anim-barra" data-anim-progresso role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    <p class="anim-etapa" data-anim-etapa>Carregando… <b data-anim-pct>0%</b></p>
     <button type="button" class="anim-pular">Pular</button>
   </div>
 </div>
@@ -64,6 +62,6 @@
 </main>
 {% include "rodape.html" %}
 {% include "feedback.html" %}
-<script src="{% static 'js/animacoes.js' %}?v=20261226"></script>
+<script src="{% static 'js/animacoes.js' %}?v=20261226b"></script>
 </body>
 </html>

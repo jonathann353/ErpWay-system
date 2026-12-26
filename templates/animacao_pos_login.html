@@ -6,8 +6,8 @@
 <title>Bem-vindo | {% if academia_nome_sessao %}{{ academia_nome_sessao }}{% else %}Way Systems{% endif %}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261225b">
-<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226">
-<meta http-equiv="refresh" content="5;url={{ destino }}">
+<link rel="stylesheet" href="{% static 'css/animacoes.css' %}?v=20261226b">
+<meta http-equiv="refresh" content="20;url={{ destino }}">
 </head>
 <body>
 <main class="anim-fundo" data-animacao data-anim-destino="{{ destino }}"
@@ -43,9 +43,11 @@
         <div class="anim-card"><b>{% if cards.presenca is not None %}<span data-anim-valor="{{ cards.presenca }}" data-anim-sufixo="%">0%</span>{% else %}—{% endif %}</b><span>Presença</span></div>
       </div>
     {% endif %}
+    <div class="anim-barra" data-anim-progresso role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    <p class="anim-etapa" data-anim-etapa>Validando a sessão e buscando seus dados… <b data-anim-pct>0%</b></p>
     <a class="anim-pular" href="{{ destino }}">Entrar agora</a>
   </div>
 </main>
-<script src="{% static 'js/animacoes.js' %}?v=20261226"></script>
+<script src="{% static 'js/animacoes.js' %}?v=20261226b"></script>
 </body>
 </html>
