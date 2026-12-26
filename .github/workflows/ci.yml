@@ -1,0 +1,61 @@
+name: CI
+
+# H09: nenhum segredo aqui. Os testes usam erpway.test_settings
+# (SQLite efemero e mocks); banco, e-mail e Pix reais nunca entram.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes, checks e dependencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-not-a-real-credential
+      DJANGO_DEBUG: "False"
+      DJANGO_ALLOWED_HOSTS: testserver,127.0.0.1,localhost
+      ERP_AMBIENTE: teste
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 com cache do pip
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias pinadas
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pip-audit
+
+      - name: Auditoria de dependencias
+        # Residuo conhecido do Pacote 2: Pillow 13.0.0,
+        # CVE-2026-137940, ainda sem versao corrigida publicada.
+        # Remover o --ignore-vuln assim que sair a correcao
+        # (docs/dependencias.md). Qualquer outra vulnerabilidade
+        # derruba o CI.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+
+      - name: Django check
+        run: python manage.py check --settings=erpway.test_settings
+
+      - name: Migrations sem mudanca pendente
+        run: >-
+          python manage.py makemigrations --check --dry-run
+          --settings=erpway.test_settings
+
+      - name: Suite completa (todos os modulos tests*.py)
+        run: python scripts/rodar_testes_completos.py
