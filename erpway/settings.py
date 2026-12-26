@@ -228,7 +228,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 # Fase 6: collectstatic comprime (gzip/brotli) e o WhiteNoise
@@ -292,6 +292,28 @@ EMAIL_USE_SSL = os.environ.get("ERP_EMAIL_USE_SSL", "0").strip().lower() \
 EMAIL_TIMEOUT = int(os.environ.get("ERP_EMAIL_TIMEOUT", "10"))
 DEFAULT_FROM_EMAIL = os.environ.get("ERP_EMAIL_FROM", "")
 ERP_BASE_URL = os.environ.get("ERP_BASE_URL", "").rstrip("/")
+
+# Ambiente declarado (H08): desenvolvimento (padrao), teste,
+# staging ou producao. Em staging/producao o boot falha fechado
+# sem Redis compartilhado (2 workers) e sem ERP_BASE_URL https:
+# melhor nao subir do que subir com rate limit por processo e
+# link de convite http atras do proxy. So nomes na mensagem,
+# nunca valores.
+ERP_AMBIENTE = os.environ.get(
+    "ERP_AMBIENTE", "desenvolvimento").strip().lower()
+if ERP_AMBIENTE in {"staging", "producao"}:
+    from django.core.exceptions import ImproperlyConfigured
+    _faltando = []
+    if not REDIS_URL:
+        _faltando.append("REDIS_URL")
+    if not ERP_BASE_URL.startswith("https://"):
+        _faltando.append("ERP_BASE_URL (https)")
+    if DEBUG:
+        _faltando.append("DJANGO_DEBUG=False")
+    if _faltando:
+        raise ImproperlyConfigured(
+            f"ERP_AMBIENTE={ERP_AMBIENTE} exige: "
+            + ", ".join(_faltando))
 
 
 # Logs operacionais sem payloads nem dados pessoais. O detalhe de uma

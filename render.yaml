@@ -1,13 +1,21 @@
-# ERP Way Systems no Render (Fase 6): arquivo revisavel.
-# Nada aqui executa deploy sozinho: o servico so nasce quando
-# alguem conectar o repositorio e aprovar no painel.
-# Variaveis entram pelo painel (sync: false = valor fora do git).
+# ERP Way Systems no Render: staging e producao SEPARADOS (H08/H09).
+# Nada aqui executa deploy sozinho: autoDeploy desligado nos dois;
+# deploy e ato manual no painel, depois do CI verde e do smoke.
+# Valores entram pelo painel (sync: false = fora do git). Staging
+# usa banco/Supabase/Mercado Pago de TESTE proprios, nunca os de
+# producao. O preDeployCommand aplica migrations no alias erp do
+# proprio ambiente antes de o servico novo receber trafego; em
+# producao, so depois do ritual de backup conferido
+# (docs/operacao/staging.md e docs/operacao/rollback.md).
 services:
   - type: web
-    name: erpway-system
+    name: erpway-staging
     runtime: python
     plan: starter
+    branch: main
+    autoDeploy: false
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate aluno --database=erp
     startCommand: gunicorn erpway.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     healthCheckPath: /healthz/
     envVars:
@@ -15,12 +23,22 @@ services:
         value: "3.12.0"
       - key: DJANGO_DEBUG
         value: "False"
-      # Segredos e integracoes: preencher no painel, nunca no git.
+      - key: ERP_AMBIENTE
+        value: "staging"
+      - key: DJANGO_TRUST_PROXY_HEADERS
+        value: "1"
+      - key: REDIS_URL
+        fromService:
+          name: erpway-staging-redis
+          type: redis
+          property: connectionString
       - key: DJANGO_SECRET_KEY
         sync: false
       - key: DJANGO_ALLOWED_HOSTS
         sync: false
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: ERP_BASE_URL
         sync: false
       - key: ERP_DB_HOST
         sync: false
@@ -46,7 +64,77 @@ services:
         sync: false
       - key: ERP_2FA_ENCRYPTION_KEY
         sync: false
+      - key: ERP_EMAIL_HOST
+        sync: false
+      - key: ERP_EMAIL_HOST_USER
+        sync: false
+      - key: ERP_EMAIL_HOST_PASSWORD
+        sync: false
+      - key: ERP_EMAIL_FROM
+        sync: false
+      - key: ERP_PRIVACIDADE_CONTATO_EMAIL
+        sync: false
+      - key: ERP_CONTROLADOR_NOME
+        sync: false
+  - type: redis
+    name: erpway-staging-redis
+    plan: starter
+    ipAllowList: []
+  - type: web
+    name: erpway-system
+    runtime: python
+    plan: starter
+    branch: main
+    autoDeploy: false
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate aluno --database=erp
+    startCommand: gunicorn erpway.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: ERP_AMBIENTE
+        value: "producao"
+      - key: DJANGO_TRUST_PROXY_HEADERS
+        value: "1"
       - key: REDIS_URL
+        fromService:
+          name: erpway-redis
+          type: redis
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: ERP_BASE_URL
+        sync: false
+      - key: ERP_DB_HOST
+        sync: false
+      - key: ERP_DB_NAME
+        sync: false
+      - key: ERP_DB_USER
+        sync: false
+      - key: ERP_DB_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: MERCADO_PAGO_ACCESS_TOKEN
+        sync: false
+      - key: MERCADO_PAGO_PUBLIC_KEY
+        sync: false
+      - key: MERCADO_PAGO_WEBHOOK_SECRET
+        sync: false
+      - key: MERCADO_PAGO_NOTIFICATION_URL
+        sync: false
+      - key: ERP_PLATFORM_OWNER_USERNAMES
+        sync: false
+      - key: ERP_2FA_ENCRYPTION_KEY
         sync: false
       - key: ERP_EMAIL_HOST
         sync: false
@@ -60,3 +148,7 @@ services:
         sync: false
       - key: ERP_CONTROLADOR_NOME
         sync: false
+  - type: redis
+    name: erpway-redis
+    plan: starter
+    ipAllowList: []

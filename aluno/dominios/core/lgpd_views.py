@@ -46,9 +46,15 @@ def termos(request):
 @require_GET
 @never_cache
 def healthz(request):
-    """Saude leve, sem dado sensivel: app e banco configurado."""
+    """Saude leve, sem dado sensivel: app, ambiente e banco.
+
+    Em staging/producao, banco nao configurado e erro (503), nao
+    sucesso: health check verde sem banco esconde deploy quebrado
+    (M08). Em desenvolvimento/teste, segue informativo.
+    """
     banco = "nao_configurado"
     status_http = 200
+    ambiente = getattr(settings, "ERP_AMBIENTE", "desenvolvimento")
     alias_banco = "erp" if "erp" in settings.DATABASES else None
     if alias_banco:
         try:
@@ -60,9 +66,13 @@ def healthz(request):
         except Exception:
             banco = "erro"
             status_http = 503
+    elif ambiente in {"staging", "producao"}:
+        status_http = 503
     return JsonResponse(
         {"status": "ok" if status_http == 200 else "erro",
-         "app": "ok", "banco": banco},
+         "app": "ok", "banco": banco, "ambiente": ambiente,
+         "cache_compartilhado": bool(
+             getattr(settings, "CACHE_COMPARTILHADO", False))},
         status=status_http)
 
 
