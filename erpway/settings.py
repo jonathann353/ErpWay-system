@@ -87,6 +87,13 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = _env_bool(
 # cookie assinado com aviso em log, sem quebrar o login.
 SESSION_ENGINE = "erpway.session_backend"
 
+# Pacote 8: tetos de corpo/upload. Importacao aceita 2 MB e
+# foto/logo 5 MB; acima disso o Django recusa antes da view.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
+DATA_UPLOAD_MAX_NUMBER_FILES = 4
+
 # Cache compartilhado (B07): com REDIS_URL no ambiente, trava de
 # forca bruta e rate limits valem para todos os workers. Sem
 # Redis, o cache e por processo (declarado): producao com varios
@@ -136,6 +143,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'aluno.dominios.core.middleware.CabecalhosSegurancaMiddleware',
     # Fase 6: estaticos de producao servidos pelo app com
     # compressao e cache, sem servidor separado.
     'whitenoise.middleware.WhiteNoiseMiddleware',

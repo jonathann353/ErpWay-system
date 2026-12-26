@@ -272,6 +272,13 @@ def alternar_implantacao(usuario, ip, academia_id, item):
     return Resultado(mensagem=f"Implantação de {academia.nome} atualizada e refletida "
         "na lista e na auditoria.")
 
+def _celula_csv_segura(valor):
+    texto = "" if valor is None else str(valor)
+    if texto.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + texto
+    return texto
+
+
 def linhas_csv(usuario, ip, filtrados, filtros):
     linhas = [[
         "Academia", "Slug", "Documento", "Responsavel", "Email",
@@ -279,13 +286,13 @@ def linhas_csv(usuario, ip, filtrados, filtros):
         "Modulos ativos"]]
     for resumo in filtrados:
         academia = resumo["academia"]
-        linhas.append([
+        linhas.append([_celula_csv_segura(celula) for celula in [
             academia.nome, academia.slug, academia.documento,
             academia.nome_responsavel, academia.email_responsavel,
             academia.telefone, academia.plano_saas,
             resumo["status_rotulo"], resumo["convite_rotulo"],
             f"{resumo['implantacao_feitos']}/5",
-            ", ".join(resumo["modulos_ativos"])])
+            ", ".join(resumo["modulos_ativos"])]])
     with transaction.atomic(using=_alias()):
         _auditar(ip, usuario, "exportacao_csv", None,
                  {"filtros": filtros, "linhas": len(filtrados)})

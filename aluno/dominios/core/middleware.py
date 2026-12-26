@@ -81,6 +81,48 @@ MENSAGEM_SOMENTE_LEITURA = (
     'cobrar ou operar até a assinatura ser ativada.')
 
 
+# Pacote 8 (M07): CSP restritiva sem quebrar as telas. Scripts e
+# estilos inline das telas atuais exigem 'unsafe-inline'; o ganho
+# e fechar origem externa: so CDN pinadas com SRI, fontes Google
+# e GIF do catalogo. Tailwind Play compila no navegador e usa
+# Function, dai 'unsafe-eval' ate compilar o CSS no build.
+CSP_PADRAO = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+    "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
+    "https://cdnjs.cloudflare.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
+    "https://cdnjs.cloudflare.com; "
+    "font-src 'self' data: https://fonts.gstatic.com "
+    "https://cdnjs.cloudflare.com; "
+    "img-src 'self' data: blob: https://raw.githubusercontent.com "
+    "https:; "
+    "connect-src 'self'; media-src 'self' data: blob:; "
+    "worker-src 'self' blob:; object-src 'none'; "
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
+
+
+class CabecalhosSegurancaMiddleware:
+    """CSP/CORP em toda resposta, inclusive erro e redirect."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        resposta = self.get_response(request)
+        from django.conf import settings
+        resposta.headers.setdefault(
+            'Content-Security-Policy',
+            getattr(settings, 'ERP_CONTENT_SECURITY_POLICY', '')
+            or CSP_PADRAO)
+        resposta.headers.setdefault(
+            'Cross-Origin-Resource-Policy', 'same-origin')
+        resposta.headers.setdefault(
+            'X-Permitted-Cross-Domain-Policies', 'none')
+        return resposta
+
+
 class SimpleUserMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

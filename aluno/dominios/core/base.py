@@ -278,7 +278,7 @@ def _completar(registro, linha, campos):
 
 def _foto_url(registro):
     foto = limpar_none(registro.get('foto_url') or registro.get('foto') or registro.get('url_foto'))
-    return foto if foto.startswith(('http://', 'https://', '/')) else ''
+    return foto if foto.startswith(('https://', '/')) and not foto.startswith('//') else ''
 
 
 def so_admin(request):

@@ -38,7 +38,8 @@ def ler_arquivo(arquivo):
     recusado levantam ``ErroImportacao`` antes de qualquer
     validacao de conteudo.
     """
-    conteudo = arquivo.read()
+    # M06: le com teto, nunca o arquivo inteiro sem limite.
+    conteudo = arquivo.read(TAMANHO_MAXIMO + 1)
     if len(conteudo) > TAMANHO_MAXIMO:
         raise ErroImportacao(
             "Arquivo maior que 2 MB. Divida a planilha e tente "
@@ -94,14 +95,46 @@ def _ler_csv(conteudo):
                             delimiter=delimitador)
     if not leitor.fieldnames:
         raise ErroImportacao("CSV sem cabecalho.")
+    if len(leitor.fieldnames) > 64:
+        raise ErroImportacao("CSV com colunas demais.")
     linhas = []
     for numero, bruta in enumerate(leitor, start=2):
         if not any(_texto(v) for v in (bruta or {}).values()):
             continue
+        if any(len(_texto(v)) > 2000
+               for v in (bruta or {}).values()):
+            raise ErroImportacao(
+                "Celula grande demais na planilha.")
         linhas.append(_normalizar_linha(bruta, numero))
+        if len(linhas) > LINHAS_MAXIMAS:
+            break
     return linhas
 
+def _conferir_zip_xlsx(conteudo):
+    """Teto de descompactacao: XLSX e um ZIP (zip bomb)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(conteudo)) as pacote:
+            infos = pacote.infolist()
+    except Exception as erro:
+        raise ErroImportacao(
+            "Nao foi possivel abrir o XLSX.") from erro
+    if len(infos) > 200:
+        raise ErroImportacao("XLSX com arquivos demais.")
+    total = sum(info.file_size for info in infos)
+    if total > 20 * 1024 * 1024:
+        raise ErroImportacao(
+            "XLSX descompactado grande demais. Divida a "
+            "planilha e tente de novo.")
+    for info in infos:
+        if info.compress_size and \
+                info.file_size / info.compress_size > 200:
+            raise ErroImportacao(
+                "XLSX com compressao suspeita recusado.")
+
+
 def _ler_xlsx(conteudo):
+    _conferir_zip_xlsx(conteudo)
     try:
         from openpyxl import load_workbook
     except ImportError as erro:

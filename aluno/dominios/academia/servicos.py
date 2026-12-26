@@ -9,6 +9,7 @@ e redirects de antes.
 """
 
 import logging
+from decimal import Decimal, InvalidOperation
 
 from dateutil import parser
 from django.core.exceptions import ValidationError
@@ -877,8 +878,8 @@ def dados_dashboard():
 
     # --- Pagamentos reais (tabela pagamentos) ---
     pagamentos_recentes = []
-    faturamento_aprovado = 0
-    faturamento_pendente = 0
+    faturamento_aprovado = Decimal('0')
+    faturamento_pendente = Decimal('0')
     qtd_aprovados = 0
     qtd_pendentes = 0
     try:
@@ -888,8 +889,13 @@ def dados_dashboard():
         todos_pagamentos = resp_pag or []
         pagamentos_recentes = todos_pagamentos[:50]
         for pag in todos_pagamentos:
-            valor_pag = float(pag.get('valor') or 0)
-            status_pag = str(pag.get('status') or '').lower()
+            try:
+                valor_pag = Decimal(str(pag.get('valor') or 0))
+            except InvalidOperation:
+                continue
+            if not valor_pag.is_finite() or valor_pag < 0:
+                continue
+            status_pag = str(pag.get('status') or '').strip().lower()
             if status_pag in ('approved', 'aprovado'):
                 faturamento_aprovado += valor_pag
                 qtd_aprovados += 1
@@ -900,7 +906,18 @@ def dados_dashboard():
         pagamentos_recentes = []
 
     soma_valores = faturamento_aprovado
-    ultimo_valor_pago = float(pagamentos_recentes[0].get('valor') or 0) if pagamentos_recentes else 0
+    # Ultimo pago e o aprovado mais recente, nunca um pendente
+    # que por acaso esta no topo da lista (M13).
+    ultimo_valor_pago = Decimal('0')
+    for pag in pagamentos_recentes:
+        if str(pag.get('status') or '').strip().lower() in (
+                'approved', 'aprovado'):
+            try:
+                ultimo_valor_pago = Decimal(
+                    str(pag.get('valor') or 0))
+            except InvalidOperation:
+                ultimo_valor_pago = Decimal('0')
+            break
 
     # --- Carga de alunos por instrutor ---
     carga = {}
