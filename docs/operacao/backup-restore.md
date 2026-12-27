@@ -33,7 +33,7 @@ python manage.py ensaio_restore <backup.dump> --aplicar  # frase exata
   de novo imediatamente antes de restaurar). `pg_restore` roda
   sem `--clean`, em transação única e com `--exit-on-error`,
   depois da frase exata `RESTAURAR EM BANCO DESCARTAVEL`.
-  Pós-checagem: cenário `ja_aplicadas`, 15 de 15 tabelas
+  Pós-checagem: cenário `ja_aplicadas`, 17 de 17 tabelas
   `plataforma_*`, contagens agregadas sem dado pessoal, RPO
   (idade do dump) e RTO (restore + pós-checagem).
 
@@ -104,7 +104,7 @@ comando falhar, porque o `;` separa as partes.
    ```
 
    Digite a frase exata quando pedir. Sucesso: pós-checagem
-   `ja_aplicadas`, 15 de 15 `plataforma_*`, contagens de
+   `ja_aplicadas`, 17 de 17 `plataforma_*`, contagens de
    usuários/academias/alunos/instrutores/planos/pagamentos,
    RPO e RTO.
 

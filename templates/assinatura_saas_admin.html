@@ -1,0 +1,91 @@
+{% if assinatura_saas %}
+<div id="modalAssinatura" class="erp-modal hidden">
+    <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalAssinatura')" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Assinatura do sistema</p>
+        <h2 class="erp-title">Sua assinatura</h2>
+        {% if not assinatura_saas.disponivel %}
+        <p class="erp-muted">A cobrança da assinatura aguarda a migration 0017 ser aplicada. Nada é cobrado até lá.</p>
+        {% elif not assinatura_saas.assinatura %}
+        <p class="erp-muted">Assinatura ainda não configurada pelo dono da plataforma.</p>
+        {% else %}
+        {% with a=assinatura_saas.assinatura %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+            <article class="erp-kpi-card"><p class="valor">{{ a.plano_saas }}</p><p class="rotulo">R$ {{ a.valor_mensal|floatformat:2 }}/mês · {{ a.situacao_rotulo }}</p></article>
+            <article class="erp-kpi-card"><p class="valor">{% if a.periodo_termina_em %}{{ a.periodo_termina_em|date:"d/m/Y" }}{% else %}—{% endif %}</p><p class="rotulo">pago até · carência de {{ a.carencia_dias }} dia(s)</p></article>
+        </div>
+        {% if assinatura_saas.pendente %}
+        {% with c=assinatura_saas.pendente %}
+        <p class="erp-muted">Cobrança pendente: <b>{{ c.get_tipo_display }}</b> de R$ {{ c.valor|floatformat:2 }}, vencimento {{ c.vencimento|date:"d/m/Y" }}.</p>
+        <form id="formAssinaturaPix" data-url="{% url 'assinatura_pix' c.id %}">
+            {% csrf_token %}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">
+                <div><label class="erp-muted">CPF/CNPJ do pagador</label>
+                <input name="documento" inputmode="numeric" required class="erp-input" placeholder="Só números"></div>
+                <div><label class="erp-muted">E-mail do pagador</label>
+                <input name="email" type="email" class="erp-input" placeholder="E-mail para o Pix"></div>
+            </div>
+            <button type="submit" class="erp-btn">Gerar Pix da assinatura</button>
+        </form>
+        <div id="assinaturaPixResultado" class="my-4" hidden>
+            <img id="assinaturaPixQr" alt="QR Code Pix da assinatura" style="max-width:220px;width:100%;border-radius:12px">
+            <label class="erp-muted">Pix copia e cola</label>
+            <textarea id="assinaturaPixCodigo" readonly rows="3" class="erp-input"></textarea>
+            <p class="erp-muted" id="assinaturaPixValor"></p>
+        </div>
+        <p class="erp-muted" id="assinaturaPixErro" role="alert"></p>
+        {% endwith %}
+        {% else %}
+        <p class="erp-muted">Nenhuma cobrança pendente no momento.</p>
+        {% endif %}
+        <div class="erp-table-wrap pv-scroll">
+            <table class="erp-table" style="table-layout:fixed;width:100%">
+                <thead><tr><th>Cobrança</th><th>Valor</th><th>Status</th><th>Vencimento</th></tr></thead>
+                <tbody>
+                {% for c in assinatura_saas.cobrancas %}
+                    <tr><td>{{ c.get_tipo_display }} {{ c.competencia }}</td><td>R$ {{ c.valor|floatformat:2 }}</td>
+                    <td><span class="erp-chip {% if c.status == 'paga' %}ativo{% elif c.status == 'pendente' %}{% else %}inativo{% endif %}">{{ c.get_status_display }}</span></td>
+                    <td>{{ c.vencimento|date:"d/m/y" }}</td></tr>
+                {% empty %}<tr><td colspan="4" class="erp-muted">Nenhuma cobrança gerada ainda.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endwith %}
+        {% endif %}
+        <div class="flex justify-end gap-4 mt-4">
+            <button type="button" onclick="closeModal('modalAssinatura')" class="erp-btn-ghost">Fechar</button>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+  var form = document.getElementById('formAssinaturaPix');
+  if (!form) return;
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var erro = document.getElementById('assinaturaPixErro');
+    erro.textContent = '';
+    fetch(form.dataset.url, {
+      method: 'POST',
+      headers: {'X-Requested-With': 'fetch'},
+      body: new FormData(form)
+    }).then(function (r) {
+      return r.json().then(function (dados) {
+        if (!r.ok) throw new Error(dados.error || 'Não foi possível gerar o Pix.');
+        return dados;
+      });
+    }).then(function (dados) {
+      var caixa = document.getElementById('assinaturaPixResultado');
+      caixa.hidden = false;
+      if (dados.qr_code_base64) {
+        document.getElementById('assinaturaPixQr').src =
+          'data:image/png;base64,' + dados.qr_code_base64;
+      }
+      document.getElementById('assinaturaPixCodigo').value = dados.qr_code || '';
+      document.getElementById('assinaturaPixValor').textContent =
+        'Valor: R$ ' + dados.valor_fmt + '. Depois de pagar, a confirmação é automática.';
+    }).catch(function (e) { erro.textContent = e.message; });
+  });
+})();
+</script>
+{% endif %}

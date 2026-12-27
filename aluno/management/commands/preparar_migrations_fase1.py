@@ -78,6 +78,7 @@ MIGRATIONS_ALUNO = (
     "0014_sessoes_postgresql",
     "0015_totp_sem_reuso",
     "0016_pacote7_dispositivo_integridade",
+    "0017_cobranca_saas",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -92,6 +93,7 @@ MIGRATIONS_ATE_0012 = MIGRATIONS_ALUNO[:12]
 MIGRATIONS_ATE_0013 = MIGRATIONS_ALUNO[:13]
 MIGRATIONS_ATE_0014 = MIGRATIONS_ALUNO[:14]
 MIGRATIONS_ATE_0015 = MIGRATIONS_ALUNO[:15]
+MIGRATIONS_ATE_0016 = MIGRATIONS_ALUNO[:16]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -118,6 +120,8 @@ TABELAS_PLATAFORMA = (
     "plataforma_solicitacao_titular",
     "plataforma_imagem",
     "plataforma_dispositivo_confiavel",
+    "plataforma_assinatura_saas",
+    "plataforma_cobranca_saas",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
@@ -131,6 +135,8 @@ TABELAS_0009 = TABELAS_PLATAFORMA[11:13]
 TABELA_IMAGEM = TABELAS_PLATAFORMA[13]
 TABELA_DISPOSITIVO = TABELAS_PLATAFORMA[14]
 TABELAS_ATE_0013 = TABELAS_PLATAFORMA[:14]
+TABELAS_ATE_0016 = TABELAS_PLATAFORMA[:15]
+TABELAS_0017 = TABELAS_PLATAFORMA[15:]
 TABELAS_ATE_0012 = TABELAS_PLATAFORMA[:13]
 TABELAS_ATE_0008 = TABELAS_PLATAFORMA[:11]
 TABELAS_DOMINIO_TENANT = (
@@ -213,7 +219,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0015),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0016),
+            set(MIGRATIONS_ATE_0015),
             set(MIGRATIONS_ATE_0014), set(MIGRATIONS_ATE_0013),
             set(MIGRATIONS_ATE_0012),
             set(MIGRATIONS_ATE_0011),
@@ -229,7 +236,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0015),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0016),
+            set(MIGRATIONS_ATE_0015),
             set(MIGRATIONS_ATE_0014), set(MIGRATIONS_ATE_0013)):
         return "parar", [
             "plataforma_imagem ja existe sem a 0013 registrada; "
@@ -291,6 +299,19 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 "0016 registrada, mas plataforma_dispositivo_"
                 "confiavel sem familia_hash"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0016):
+        if {t for t in TABELAS_ATE_0016 if t in tabelas} != \
+                set(TABELAS_ATE_0016) or any(
+                    t in tabelas for t in TABELAS_0017):
+            return "parar", [
+                "0001-0016 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0017"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0016 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0017", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0015):
         if {t for t in TABELAS_ATE_0013 if t in tabelas} != \

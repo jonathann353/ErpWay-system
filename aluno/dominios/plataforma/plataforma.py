@@ -48,14 +48,37 @@ MODULOS_IMPLEMENTADOS = frozenset({
     "relatorios_pdf",
 })
 
-# Limite de alunos ativos por plano SaaS (tabela proposta em
-# 2026-12-23, ainda nao confirmada como preco/cobranca: aqui e so
-# limite operacional configuravel neste unico lugar).
+# Limite de alunos ativos por plano SaaS.
 LIMITES_ALUNOS_ATIVOS_PLANO = {
     "Essencial": 100,
     "Profissional": 300,
     "Premium": 700,
 }
+
+# Tabela comercial fechada por Jonathan em 2026-12-27 apos estudo
+# de mercado. E o padrao de venda: o dono pode ajustar o valor de
+# uma academia especifica na assinatura dela, sem mudar a tabela.
+PRECOS_PLANO_SAAS = {
+    "Essencial": {"mensalidade": "149.00", "implantacao": "499.00"},
+    "Profissional": {"mensalidade": "249.00", "implantacao": "799.00"},
+    "Premium": {"mensalidade": "449.00", "implantacao": "1199.00"},
+}
+
+# Atraso da mensalidade do sistema: carencia antes de a academia
+# entrar em somente leitura (mesma regra do trial vencido).
+CARENCIA_COBRANCA_SAAS_DIAS = 7
+
+
+def precos_plano_saas(plano_saas):
+    """(mensalidade, implantacao) Decimal do plano, ou (None, None)."""
+    from decimal import Decimal
+
+    precos = PRECOS_PLANO_SAAS.get(
+        (plano_saas or "").strip().title())
+    if not precos:
+        return None, None
+    return (Decimal(precos["mensalidade"]),
+            Decimal(precos["implantacao"]))
 
 
 def modulo_implementado(nome):

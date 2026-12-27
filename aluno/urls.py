@@ -8,6 +8,7 @@ from .dominios.core import base as core_base
 from .dominios.core import dispositivo_views, imagens_views, lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
 from .dominios.plataforma import academias as plataforma_academias
+from .dominios.plataforma import views_assinatura
 from .dominios.plataforma import views_dono as plataforma_views
 from .dominios.treinos import views as treinos_views
 
@@ -29,6 +30,8 @@ urlpatterns = [
          lgpd_views.exportar_academia,
          name='exportar_academia'),
     path('dashboard/', views_admin.dashboard, name='dashboard'),
+    path('assinatura/cobranca/<int:cobranca_id>/pix/',
+         views_assinatura.assinatura_pix, name='assinatura_pix'),
     path('Aluno/', views_admin.Aluno, name='aluno'),
     # path('instrutor/', views.instrutor_view, name='instrutor'),
     # path('salvar-treino/', views.salvar_treino, name='salvar_treino'),
@@ -126,5 +129,6 @@ urlpatterns = [
     path('dono/academias/<int:academia_id>/implantacao/<str:item>/', plataforma_academias.academia_implantacao, name='dono_academia_implantacao'),
     path('dono/academias/<int:academia_id>/revogar-admin/', plataforma_academias.academia_revogar_admin, name='dono_academia_revogar_admin'),
     path('dono/academias/<int:academia_id>/logo/', plataforma_academias.academia_logo, name='dono_academia_logo'),
+    path('dono/academias/<int:academia_id>/assinatura/<str:acao>/', plataforma_academias.academia_assinatura, name='dono_academia_assinatura'),
 
 ]

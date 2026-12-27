@@ -12,7 +12,7 @@ Travas: backup conferido antes; destino diferente da origem
 de producao recusado; schema public provado vazio na simulacao,
 antes da frase e de novo imediatamente antes do pg_restore;
 pg_restore sem --clean, transacao unica e --exit-on-error;
-pos-checagem ja_aplicadas, 15 de 15 plataforma_* e contagens
+pos-checagem ja_aplicadas, 17 de 17 plataforma_* e contagens
 agregadas sem dado pessoal. Mede RPO (idade do dump) e RTO
 (restore + pos-checagem). Saida segura para colar no chat.
 """

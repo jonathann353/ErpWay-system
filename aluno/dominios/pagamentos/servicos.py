@@ -861,6 +861,14 @@ def processar_webhook(contexto, corpo, headers):
         status = pix_mod.normalizar_status(resposta.get('status'))
         if not status:
             raise ErroDominio("Status não encontrado", status=400)
+        # Cobranca SaaS (mensalidade do sistema) usa o mesmo
+        # webhook, separada pela referencia; nao e mensalidade
+        # de aluno e nunca cai no fluxo abaixo.
+        from ..plataforma import cobranca_saas
+        resultado_saas = cobranca_saas.processar_webhook(
+            resposta, payment_id)
+        if resultado_saas is not None:
+            return resultado_saas
         pag = leituras_orm.pagamento_por_mp_payment_id(
             payment_id,
             lambda: (base.supabase.table('pagamentos').select('*')

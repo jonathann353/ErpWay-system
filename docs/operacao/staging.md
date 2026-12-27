@@ -59,7 +59,7 @@ Regra: **CI vermelho não deploya**, nem staging nem produção.
    digitando a frase exata `CRIAR BANCO DO ZERO`. Ele cria as 9
    tabelas vivas base sem dado, roda `migrate --database=erp`
    (apps internos + aluno 0001–0016 na ordem), liga RLS sem
-   policy e pós-checa `ja_aplicadas` com 15 de 15
+   policy e pós-checa `ja_aplicadas` com 17 de 17
    `plataforma_*`. Qualquer objeto já existente no `public`
    recusa o comando inteiro: banco com estrutura ou dado nunca
    é tocado pelo bootstrap. Se a pós-checagem não fechar, não

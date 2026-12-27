@@ -393,6 +393,7 @@
       <button class="aba" type="button" data-aba-alvo="configuracao">Configuração</button>
       <button class="aba" type="button" data-aba-alvo="modulos">Módulos</button>
       <button class="aba" type="button" data-aba-alvo="convite">Responsável e convite</button>
+      <button class="aba" type="button" data-aba-alvo="assinatura">Assinatura</button>
       <button class="aba" type="button" data-aba-alvo="status">Status</button>
     </div>
     <div class="modal-corpo">
@@ -581,6 +582,52 @@
         <p class="nota">Ao aceitar pelo link do e-mail, o responsável cria o usuário e a senha, encontra a academia pronta e assume a administração dela como admin. Você gerencia daqui, sem entrar como a academia. Trocar o responsável ou o e-mail invalida o convite atual, revoga o acesso do admin anterior, cria um novo convite e tenta enviar de novo.</p>
       </section>
 
+
+      <section class="painel-aba" data-painel="assinatura">
+        {% with s=resumo.assinatura_saas %}
+        {% if not s.disponivel %}
+        <p class="intro-aba">A cobrança da assinatura aguarda a migration 0017 ser aplicada no ritual de migrations. Nada é cobrado até lá.</p>
+        {% else %}
+        <p class="intro-aba">Mensalidade do sistema desta academia. Tabela: Essencial R$ 149, Profissional R$ 249, Premium R$ 449; implantação R$ 499/799/1.199. O valor pode ser ajustado só para esta academia. Atraso tem 7 dias de carência; depois, somente leitura.</p>
+        {% if s.assinatura %}
+        <p class="nota">{{ s.assinatura.plano_saas }} · R$ {{ s.assinatura.valor_mensal|floatformat:2 }}/mês · {{ s.assinatura.situacao_rotulo }}{% if s.assinatura.periodo_termina_em %} · pago até {{ s.assinatura.periodo_termina_em|date:"d/m/Y" }}{% endif %}{% if s.assinatura.implantacao_paga_em %} · implantação paga{% endif %}</p>
+        {% endif %}
+        <form method="post" action="{% url 'dono_academia_assinatura' academia.id 'salvar' %}">
+          {% csrf_token %}
+          <div class="grade-campos">
+            <div class="campo"><label>Plano SaaS</label>
+              <select name="plano_saas">{% for plano in planos %}<option value="{{ plano }}" {% if s.assinatura and s.assinatura.plano_saas == plano or not s.assinatura and academia.plano_saas == plano %}selected{% endif %}>{{ plano }}</option>{% endfor %}</select></div>
+            <div class="campo"><label>Mensalidade (R$)</label>
+              <input name="valor_mensal" type="number" step="0.01" min="0.01" value="{% if s.assinatura %}{{ s.assinatura.valor_mensal }}{% endif %}" placeholder="Padrão do plano"></div>
+            <div class="campo"><label>Implantação (R$)</label>
+              <input name="valor_implantacao" type="number" step="0.01" min="0" value="{% if s.assinatura %}{{ s.assinatura.valor_implantacao }}{% endif %}" placeholder="Padrão do plano"></div>
+            <div class="campo"><label>Dia de vencimento (1 a 28)</label>
+              <input name="dia_vencimento" type="number" min="1" max="28" value="{% if s.assinatura %}{{ s.assinatura.dia_vencimento }}{% else %}10{% endif %}"></div>
+          </div>
+          <button class="btn btn-primario btn-pequeno" type="submit">Salvar assinatura</button>
+        </form>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <form method="post" action="{% url 'dono_academia_assinatura' academia.id 'gerar_mensalidade' %}">{% csrf_token %}<button class="btn btn-pequeno" type="submit">Gerar mensalidade</button></form>
+          <form method="post" action="{% url 'dono_academia_assinatura' academia.id 'gerar_implantacao' %}">{% csrf_token %}<button class="btn btn-pequeno" type="submit">Gerar implantação</button></form>
+        </div>
+        <div class="lista-todas" style="margin-top:14px">
+          {% for c in s.cobrancas %}
+          <div class="checklist-item">
+            <span><b>{{ c.get_tipo_display }} {{ c.competencia }}</b>
+            <span class="meta">R$ {{ c.valor|floatformat:2 }} · {{ c.get_status_display }} · vencimento {{ c.vencimento|date:"d/m/Y" }}{% if c.pago_em %} · paga em {{ c.pago_em|date:"d/m/Y" }}{% endif %}{% if c.baixa_manual_motivo %} · baixa manual: {{ c.baixa_manual_motivo }}{% endif %}</span></span>
+            {% if c.status == "pendente" %}
+            <form method="post" action="{% url 'dono_academia_assinatura' academia.id 'baixa_manual' %}" style="display:flex;gap:6px">
+              {% csrf_token %}<input type="hidden" name="cobranca_id" value="{{ c.id }}">
+              <input name="motivo" required maxlength="300" placeholder="Motivo da baixa" aria-label="Motivo da baixa manual">
+              <button class="btn btn-pequeno" type="submit">Baixa manual</button>
+            </form>
+            {% endif %}
+          </div>
+          {% empty %}<p class="vazio">Nenhuma cobrança gerada ainda.</p>{% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+      </section>
       <section class="painel-aba" data-painel="status">
         <div class="status-atual">
           <span><b>Status atual</b>

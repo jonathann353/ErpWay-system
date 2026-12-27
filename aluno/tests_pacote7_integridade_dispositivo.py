@@ -220,9 +220,8 @@ class DonoStepUpTests(TestCase):
 
 class MigrationPrecheckTests(SimpleTestCase):
     def test_0016_no_precheck(self):
-        self.assertEqual(
-            MIGRATIONS_ALUNO[-1],
-            "0016_pacote7_dispositivo_integridade")
+        self.assertIn(
+            "0016_pacote7_dispositivo_integridade", MIGRATIONS_ALUNO)
         self.assertIn(
             "plataforma_dispositivo_confiavel", TABELAS_PLATAFORMA)
 

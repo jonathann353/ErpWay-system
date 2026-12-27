@@ -435,6 +435,6 @@ compostas, nascendo `NOT VALID`). Com `0014`/`0015` pendentes,
 o cenário `pronto_0014` aplica as três no mesmo ritual:
 simulação, backup conferido, frase
 `APLICAR MIGRATIONS 0014 0015 0016` e pós-checagem em
-`ja_aplicadas` (15 de 15 tabelas `plataforma_*`). Depois,
+`ja_aplicadas` (17 de 17 tabelas `plataforma_*`). Depois,
 reiniciar o servidor e fazer login de novo (sessões antigas
 não migram para o PostgreSQL).

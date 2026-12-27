@@ -30,6 +30,7 @@ def estado_academia(request):
         "pix_manual_ativo": bool(
             getattr(request, "pix_manual_ativo", False)),
     }
+    contexto.update(_assinatura_da_sessao(request, academia))
     contexto.update(_imagens_da_sessao(request, academia))
     contexto.update(_modal_completar_cadastro(request, academia))
     return contexto
@@ -130,5 +131,18 @@ def _modal_completar_cadastro(request, academia):
             "completar_erro": erro,
             "completar_campos_invalidos": campos_invalidos,
         }
+    except Exception:
+        return {}
+
+
+def _assinatura_da_sessao(request, academia):
+    """Assinatura SaaS so para o admin da propria academia."""
+    sessao = getattr(request, "session", {}) or {}
+    if sessao.get("papel") != "admin" or academia is None \
+            or not getattr(academia, "pk", None):
+        return {}
+    try:
+        from ..plataforma import cobranca_saas
+        return {"assinatura_saas": cobranca_saas.resumo(academia)}
     except Exception:
         return {}

@@ -245,3 +245,45 @@ def academia_logo(request, academia_id):
     except imagens.ErroImagem as erro:
         messages.error(request, str(erro))
     return redirect(destino)
+
+
+@require_POST
+def academia_assinatura(request, academia_id, acao):
+    """Assinatura SaaS no modal da academia (aba Assinatura).
+
+    O dono salva plano/valores, gera cobrança e dá baixa manual
+    com motivo, tudo auditado, sem entrar na academia.
+    """
+    from django.shortcuts import redirect
+    from django.urls import reverse
+
+    from . import cobranca_saas
+
+    usuario, recusa = _gate(request)
+    if recusa is not None:
+        return recusa
+    academia = get_object_or_404(Academia, pk=academia_id)
+    destino = (
+        f"{reverse('dono_dashboard')}?abrir={academia.pk}"
+        "&aba=assinatura")
+    try:
+        if acao == "salvar":
+            resultado = cobranca_saas.salvar_assinatura(
+                academia, request.POST, usuario)
+        elif acao in ("gerar_mensalidade", "gerar_implantacao"):
+            tipo = ("mensalidade" if acao == "gerar_mensalidade"
+                    else "implantacao")
+            resultado = cobranca_saas.gerar_cobranca(
+                academia, tipo, usuario)
+        elif acao == "baixa_manual":
+            resultado = cobranca_saas.baixa_manual(
+                academia, request.POST.get("cobranca_id"), usuario,
+                request.POST.get("motivo"))
+        else:
+            messages.error(request, "Ação de assinatura desconhecida.")
+            return redirect(destino)
+    except ErroDominio as erro:
+        messages.error(request, erro.mensagem)
+        return redirect(destino)
+    messages.success(request, resultado.mensagem)
+    return redirect(destino)

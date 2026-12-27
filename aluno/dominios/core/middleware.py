@@ -55,6 +55,7 @@ _LIVRES_BLOQUEIO = ('/logout/', '/confirmar-dispositivo/',
 # livres -- sair, marcar notificacao como lida e o webhook que
 # reconcilia pagamento ja gerado (sem sessao de academia).
 _LIVRES_SOMENTE_LEITURA = ('/logout/', '/notificacoes/lidas/',
+                           '/assinatura/',
                            '/webhook/', '/convite/', '/dono/',
                            '/meus-dados/')
 _METODOS_ESCRITA = ('POST', 'PUT', 'PATCH', 'DELETE')
@@ -76,9 +77,10 @@ _MODULOS_SNAPSHOT = (
     'pix_manual', 'aulas_experimentais', 'notificacoes',
     'relatorios_pdf')
 MENSAGEM_SOMENTE_LEITURA = (
-    'Período de teste encerrado: a academia está somente leitura. '
-    'Você pode consultar os dados, mas não cadastrar, editar, '
-    'cobrar ou operar até a assinatura ser ativada.')
+    'A academia está somente leitura (trial encerrado ou '
+    'mensalidade do sistema vencida). Você pode consultar os '
+    'dados, mas não cadastrar, editar, cobrar ou operar até a '
+    'assinatura ser regularizada.')
 
 
 # Pacote 8 (M07): CSP restritiva sem quebrar as telas. Scripts e

@@ -106,8 +106,34 @@ class Academia(models.Model):
 
     @property
     def somente_leitura(self):
-        """Decisao de Jonathan: trial vencido le, nao opera."""
-        return self.trial_vencido
+        """Trial vencido ou mensalidade do sistema vencida alem
+        da carencia: le, nao opera (decisao de Jonathan)."""
+        if self.trial_vencido:
+            return True
+        assinatura = self.assinatura_saas_segura()
+        return bool(assinatura and assinatura.somente_leitura)
+
+    def assinatura_saas_segura(self):
+        """Assinatura SaaS ou None; pre-0017 devolve None.
+
+        Sem a tabela, nenhuma tela quebra e nenhuma academia e
+        bloqueada por uma cobranca que ainda nao existe.
+        """
+        if not self.pk:
+            return None
+        if hasattr(self, "_assinatura_saas_cache"):
+            return self._assinatura_saas_cache
+        from django.db import DatabaseError, transaction
+
+        alias = self._state.db or "default"
+        try:
+            with transaction.atomic(using=alias):
+                assinatura = (AssinaturaSaaS.objects.using(alias)
+                              .filter(academia_id=self.pk).first())
+        except DatabaseError:
+            assinatura = None
+        self._assinatura_saas_cache = assinatura
+        return assinatura
 
     @property
     def status_efetivo_rotulo(self):
@@ -1072,3 +1098,158 @@ class DispositivoConfiavel(models.Model):
 
     def __str__(self):
         return f"Dispositivo {self.rotulo or self.papel} ({self.papel})"
+
+
+class AssinaturaSaaS(models.Model):
+    """Assinatura do sistema cobrada da academia (migration 0017).
+
+    Uma por academia. O valor nasce da tabela do plano
+    (``plataforma.PRECOS_PLANO_SAAS``) e o dono pode ajustar por
+    academia. ``periodo_termina_em`` e ate quando a mensalidade
+    esta paga; vencido alem da carencia, a academia entra em
+    somente leitura, igual ao trial vencido.
+    """
+
+    class Status(models.TextChoices):
+        ATIVA = "ativa", "Ativa"
+        CANCELADA = "cancelada", "Cancelada"
+
+    academia = models.OneToOneField(
+        Academia, on_delete=models.CASCADE,
+        related_name="assinatura_saas")
+    plano_saas = models.CharField(max_length=60)
+    valor_mensal = models.DecimalField(max_digits=10, decimal_places=2)
+    valor_implantacao = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0)
+    implantacao_paga_em = models.DateTimeField(null=True, blank=True)
+    dia_vencimento = models.PositiveSmallIntegerField(default=10)
+    periodo_termina_em = models.DateTimeField(null=True, blank=True)
+    carencia_dias = models.PositiveSmallIntegerField(
+        default=plataforma.CARENCIA_COBRANCA_SAAS_DIAS)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.ATIVA)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_assinatura_saas"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(dia_vencimento__gte=1,
+                                   dia_vencimento__lte=28),
+                name="assinatura_saas_dia_vencimento"),
+            models.CheckConstraint(
+                condition=models.Q(valor_mensal__gt=0),
+                name="assinatura_saas_valor_positivo"),
+            models.CheckConstraint(
+                condition=models.Q(valor_implantacao__gte=0),
+                name="assinatura_saas_implantacao_nao_negativa"),
+        ]
+
+    def __str__(self):
+        return f"Assinatura {self.plano_saas} de {self.academia}"
+
+    def em_carencia_em(self, agora=None):
+        agora = agora or timezone.now()
+        return bool(
+            self.status == self.Status.ATIVA
+            and self.periodo_termina_em is not None
+            and self.periodo_termina_em < agora
+            <= self.periodo_termina_em
+            + timedelta(days=self.carencia_dias))
+
+    def somente_leitura_em(self, agora=None):
+        agora = agora or timezone.now()
+        return bool(
+            self.status == self.Status.ATIVA
+            and self.periodo_termina_em is not None
+            and agora > self.periodo_termina_em
+            + timedelta(days=self.carencia_dias))
+
+    @property
+    def somente_leitura(self):
+        return self.somente_leitura_em()
+
+    @property
+    def situacao_rotulo(self):
+        if self.status == self.Status.CANCELADA:
+            return "Cancelada"
+        if self.periodo_termina_em is None:
+            return "Sem período pago"
+        if self.somente_leitura:
+            return "Vencida (somente leitura)"
+        if self.em_carencia_em():
+            return "Em carência"
+        return "Em dia"
+
+
+class CobrancaSaaS(models.Model):
+    """Uma cobrança da assinatura: mensalidade ou implantação.
+
+    A referência externa é determinística e única; o webhook do
+    Mercado Pago confirma pelo provedor e a baixa é idempotente:
+    repetir a confirmação não estende o período duas vezes.
+    """
+
+    class Tipo(models.TextChoices):
+        MENSALIDADE = "mensalidade", "Mensalidade"
+        IMPLANTACAO = "implantacao", "Implantação"
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        PAGA = "paga", "Paga"
+        CANCELADA = "cancelada", "Cancelada"
+        EXPIRADA = "expirada", "Expirada"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="cobrancas_saas")
+    assinatura = models.ForeignKey(
+        AssinaturaSaaS, on_delete=models.CASCADE,
+        related_name="cobrancas")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    competencia = models.CharField(max_length=6, blank=True)
+    valor = models.DecimalField(max_digits=10, decimal_places=2)
+    vencimento = models.DateField()
+    periodo_inicio = models.DateTimeField(null=True, blank=True)
+    periodo_fim = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices,
+        default=Status.PENDENTE)
+    referencia_externa = models.CharField(max_length=80, unique=True)
+    mp_payment_id = models.CharField(
+        max_length=80, null=True, blank=True, unique=True)
+    qr_code = models.TextField(blank=True)
+    qr_code_base64 = models.TextField(blank=True)
+    pago_em = models.DateTimeField(null=True, blank=True)
+    baixa_manual_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="baixas_saas")
+    baixa_manual_motivo = models.CharField(max_length=300, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_cobranca_saas"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "status"],
+                         name="cobranca_saas_acad_status_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(valor__gt=0),
+                name="cobranca_saas_valor_positivo"),
+            models.UniqueConstraint(
+                fields=["assinatura", "tipo", "competencia"],
+                condition=models.Q(status="pendente"),
+                name="cobranca_saas_pendente_unica"),
+        ]
+
+    def __str__(self):
+        return (f"Cobrança {self.tipo} {self.competencia} "
+                f"de {self.academia} ({self.status})")

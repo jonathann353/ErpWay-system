@@ -313,6 +313,15 @@ def _checklist(academia, modulos, convite, agora, motivo_envio=""):
     return itens, feitos
 
 
+def _resumo_assinatura(academia):
+    try:
+        from . import cobranca_saas
+        return cobranca_saas.resumo(academia)
+    except Exception:
+        return {"disponivel": False, "assinatura": None,
+                "cobrancas": [], "pendente": None}
+
+
 def _resumo_academia(academia, agora, motivo_codigo=""):
     modulos = modulos_pagamento_efetivos(academia)
     convite = _convite_atual(academia)
@@ -342,6 +351,7 @@ def _resumo_academia(academia, agora, motivo_codigo=""):
         "uso_alunos_ativos": academia.uso_alunos_ativos(),
         "limite_alunos_ativos": academia.limite_alunos_ativos,
         "status_rotulo": academia.status_efetivo_rotulo,
+        "assinatura_saas": _resumo_assinatura(academia),
     }
 
 
