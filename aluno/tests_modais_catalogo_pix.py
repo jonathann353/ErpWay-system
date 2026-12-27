@@ -22,22 +22,21 @@ from aluno.dominios.treinos import servicos as treinos_servicos
 from aluno.tests import FakeSupabase, sessao
 
 BASE = Path(settings.BASE_DIR)
-HASH_TAILWIND = (
-    "sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K")
-
-
 class TailwindLocalTest(SimpleTestCase):
-    def test_script_local_confere_com_o_sri_dos_templates(self):
-        arquivo = BASE / "static/vendor/tailwind-3.4.17.js"
-        digest = "sha384-" + base64.b64encode(
-            hashlib.sha384(arquivo.read_bytes()).digest()).decode()
-        self.assertEqual(digest, HASH_TAILWIND)
+    def test_css_compilado_nas_telas_sem_play(self):
+        # Tailwind compilado no build: nada de Play no navegador
+        # (era ele que exigia unsafe-eval na CSP).
+        css = (BASE / "static/css/tailwind.css").read_text()
+        for utilitario in (".hidden{", ".flex{", ".grid{"):
+            self.assertIn(utilitario, css)
+        self.assertFalse(
+            (BASE / "static/vendor/tailwind-3.4.17.js").exists())
         for nome in ("aluno/dashboard.html", "aluno/perfil.html",
                      "instrutor/dashboard.html",
                      "dashboard_pagamentos.html"):
             texto = (BASE / "templates" / nome).read_text()
-            self.assertIn("vendor/tailwind-3.4.17.js", texto, nome)
-            self.assertIn(HASH_TAILWIND, texto, nome)
+            self.assertIn("css/tailwind.css", texto, nome)
+            self.assertNotIn("tailwind-3.4.17.js", texto, nome)
             self.assertNotIn("cdn.tailwindcss.com", texto, nome)
 
     def test_csp_sem_cdn_do_tailwind_e_connect_so_proprio(self):

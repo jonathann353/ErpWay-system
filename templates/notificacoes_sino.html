@@ -22,7 +22,7 @@ era isso que quebrava marcar como lida em silencio.{% endcomment %}
   <span>Há dados novos nesta página.</span>
   <button type="button" onclick="location.reload()">Atualizar agora</button>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   var ultimoId = 0, primeira = true, disponivel = true, itens = [];
   function csrf() {

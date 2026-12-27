@@ -29,6 +29,7 @@ def estado_academia(request):
             request, "trial_termina_em", None),
         "pix_manual_ativo": bool(
             getattr(request, "pix_manual_ativo", False)),
+        "csp_nonce": getattr(request, "csp_nonce", ""),
     }
     contexto.update(_assinatura_da_sessao(request, academia))
     contexto.update(_imagens_da_sessao(request, academia))

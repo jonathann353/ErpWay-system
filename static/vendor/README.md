@@ -1,9 +1,6 @@
 # Vendor
 
-`tailwind-3.4.17.js` é o Tailwind Play 3.4.17 (licença MIT,
-Tailwind Labs), servido daqui porque o CDN oficial não envia
-CORS e o navegador bloqueava o script com SRI + crossorigin,
-derrubando os utilitários dos modais. O arquivo é o original,
-sem alteração, conferido pelo SRI nos templates. Atualizar é
-trocar o arquivo e o SRI juntos, com teste em
-`aluno/tests_modais_catalogo_pix.py`.
+Sem arquivos vendorizados no momento. O Tailwind Play saiu em
+2026-12-27: o CSS e compilado no build para
+`static/css/tailwind.css` (regenerar com `npm install &&
+npm run css`), o que permitiu remover `unsafe-eval` da CSP.

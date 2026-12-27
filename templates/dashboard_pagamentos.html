@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pagamentos | {{ academia_nome_sessao|default:"ERP Way" }}</title>
-    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
-    <style>
+    <style nonce="{{ csp_nonce }}">
         /* O modal é aberto/fechado alternando a classe .hidden (JS existente). */
         .erp-modal.hidden { display: none !important; }
     </style>

@@ -37,5 +37,6 @@ Mapeamento em 27/12/2026 sobre a main `eeb0b29` e fechamento em código.
 - Backup agendado/PITR e deploy de produção (orçamento).
 - Revisão jurídica de privacidade/termos/contrato.
 - Domínio e marca INPI (adiados por orçamento).
-- Tailwind compilado para remover `unsafe-inline/eval` da CSP;
+- Tailwind compilado e CSP sem `unsafe-eval` fechados em
+  2026-12-27 (nonce nos blocos; `unsafe-inline` so em atributos);
   performance/a11y finas (B06/B07) como melhoria contínua.

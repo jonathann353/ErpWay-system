@@ -7,7 +7,7 @@
 <title>Importação e conferência | {{ academia_nome_sessao|default:"ERP Way" }}</title>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
-<style>.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:420px}</style>
+<style nonce="{{ csp_nonce }}">.erp-modal.hidden{display:none!important}.imp-table{width:100%;border-collapse:collapse}.imp-table th,.imp-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line,#333);font-size:14px}.imp-scroll{overflow:auto;max-height:420px}</style>
 </head>
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
@@ -128,7 +128,7 @@
   <a href="#fila">Conferência</a>
   <button type="button" onclick="abrirNotificacoes()">Notificações</button>
 </nav>
-<script>
+<script nonce="{{ csp_nonce }}">
 function abrirDesfazer(id){document.getElementById('loteDesfazer').value=id;var m=document.getElementById('modalDesfazer');m.classList.remove('hidden');m.classList.add('flex');}
 function fecharDesfazer(){var m=document.getElementById('modalDesfazer');m.classList.remove('flex');m.classList.add('hidden');}
 document.getElementById('modalDesfazer').addEventListener('click',function(e){if(e.target===this)fecharDesfazer();});

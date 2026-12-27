@@ -23,7 +23,7 @@ admin (modal próprio na dashboard dele, abrirConversaoAula).{% endcomment %}
         </form>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function(){
   var dados=[];
   try{ dados=JSON.parse(document.getElementById('aulas-experimentais-dados').textContent)||[]; }catch(e){ dados=[]; }

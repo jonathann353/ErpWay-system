@@ -83,21 +83,24 @@ MENSAGEM_SOMENTE_LEITURA = (
     'assinatura ser regularizada.')
 
 
-# Pacote 8 (M07): CSP restritiva sem quebrar as telas. Scripts e
-# estilos inline das telas atuais exigem 'unsafe-inline'; o ganho
-# e fechar origem externa: so CDN pinadas com SRI, fontes Google
-# e GIF do catalogo. O Tailwind Play e servido daqui
-# (static/vendor): o CDN dele nao manda CORS e o navegador
-# bloqueava o script com SRI + crossorigin, derrubando os
-# utilitarios dos modais. Ele compila no navegador e usa
-# Function, dai 'unsafe-eval' ate compilar o CSS no build.
-CSP_PADRAO = (
+# Pacote 8 (M07) + Tailwind compilado: CSP sem 'unsafe-eval'.
+# O CSS do Tailwind e compilado no build (static/css/tailwind.css,
+# regenerar com npm run css); o Alpine saiu das abas do admin
+# (avaliava expressao com Function). Blocos <script>/<style>
+# inline levam nonce por requisicao; 'unsafe-inline' resta so
+# nos atributos (onclick/style= das telas atuais), via
+# script-src-attr/style-src-attr, sem liberar bloco injetado.
+CSP_MODELO = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+    "script-src 'self' 'nonce-{nonce}' "
     "https://cdn.jsdelivr.net "
     "https://cdnjs.cloudflare.com; "
+    "script-src-attr 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
     "https://cdnjs.cloudflare.com; "
+    "style-src-elem 'self' 'nonce-{nonce}' "
+    "https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
+    "style-src-attr 'unsafe-inline'; "
     "font-src 'self' data: https://fonts.gstatic.com "
     "https://cdnjs.cloudflare.com; "
     "img-src 'self' data: blob: https://raw.githubusercontent.com "
@@ -106,6 +109,13 @@ CSP_PADRAO = (
     "worker-src 'self' blob:; object-src 'none'; "
     "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
+# Compatibilidade com testes/imports antigos: modelo sem nonce
+# aplicado (nunca vai para a resposta assim).
+CSP_PADRAO = CSP_MODELO
+
+
+def _csp_com_nonce(nonce):
+    return CSP_MODELO.format(nonce=nonce)
 
 
 class CabecalhosSegurancaMiddleware:
@@ -115,12 +125,14 @@ class CabecalhosSegurancaMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        import secrets
+        request.csp_nonce = secrets.token_urlsafe(16)
         resposta = self.get_response(request)
         from django.conf import settings
         resposta.headers.setdefault(
             'Content-Security-Policy',
             getattr(settings, 'ERP_CONTENT_SECURITY_POLICY', '')
-            or CSP_PADRAO)
+            or _csp_com_nonce(request.csp_nonce))
         resposta.headers.setdefault(
             'Cross-Origin-Resource-Policy', 'same-origin')
         resposta.headers.setdefault(

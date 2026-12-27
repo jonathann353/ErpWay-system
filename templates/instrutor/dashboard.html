@@ -7,20 +7,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel do Instrutor | {{ academia_nome_sessao|default:"ERP Way" }}</title>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            primary: {50:'#fffbeb',100:'#fef3c7',200:'#fde68a',300:'#fcd34d',400:'#ffd000',500:'#ffd000',600:'#e6bc00',700:'#b45309',800:'#92400e',900:'#78350f'}
-          }
-        }
-      }
-    }
-  </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
   <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
 </head>
@@ -653,7 +642,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
     const btn = document.getElementById('btnAlertas');
     const dropdown = document.getElementById('dropdownAlertas');
     if (btn) btn.addEventListener('click', (e) => {
@@ -670,7 +659,7 @@
     }
 
   </script>
-<script>
+<script nonce="{{ csp_nonce }}">
             const openModalBtn = document.getElementById('openAlunosModal');
             const closeModalBtn = document.getElementById('closeAlunosModal');
             const modal = document.getElementById('alunosModal');
@@ -854,7 +843,7 @@
             }
 
           </script>
-<script>
+<script nonce="{{ csp_nonce }}">
             let exerciciosPorTreino = {};
             let codAlunoAtual = null;
             let nomeAlunoAtual = null;
@@ -1060,7 +1049,7 @@
               });
             });
           </script>
-<script>
+<script nonce="{{ csp_nonce }}">
     function renumerarExercicios() {
       const cards = document.querySelectorAll(
         '#exerciciosContainer .pv-exercicio-linha');
@@ -1351,7 +1340,7 @@
     });
 
   </script>
-<script>
+<script nonce="{{ csp_nonce }}">
     function calcularIMC() {
       const peso = parseFloat(document.getElementById('peso').value);
       const altura = parseFloat(document.getElementById('altura').value);
@@ -1365,7 +1354,7 @@
     }
 
   </script>
-<script>
+<script nonce="{{ csp_nonce }}">
     // Barras da semana (dados reais do instrutor)
     document.addEventListener('DOMContentLoaded', function () {
       var labels = JSON.parse(document.getElementById('treinos-semana-labels').textContent);
@@ -1494,7 +1483,7 @@
     });
   </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
   // Paginação padrão dos cards (Meus alunos, Montar treino): 3 por página,
   // com Anterior/Próxima e Ver todos/Mostrar menos na mesma página.
   document.querySelectorAll('[data-paginate]').forEach(function (box) {

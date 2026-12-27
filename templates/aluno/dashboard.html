@@ -6,15 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css" integrity="sha384-vp86vTRFVJgpjF9jiIGPEEqYqlDwgyBgEF109VFjmqGmIY/Y4HV4d3Gp2irVfcrp" crossorigin="anonymous">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js" integrity="sha384-X9kJyAubVxnP0hcA+AMMs21U445qsnqhnUF8EBlEpP3a42Kh/JwWjlv2ZcvGfphb" crossorigin="anonymous"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/highcharts@11.4.8/highcharts.js" integrity="sha384-XxsZMNol0nU0LnC2cYsyhRNbfyK7CPmF7WrlFvZDdlCKn9hzVkXsHxCHVaKwkl76" crossorigin="anonymous"></script>
 </head>
 <body class="way-preview">
-<div x-data="{ sidebarOpen: false }" class="pv-wrap pv-layout">
+<div class="pv-wrap pv-layout">
 
     <aside class="pv-side" aria-label="Menu lateral">
       <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
@@ -50,22 +49,18 @@
 
         <div class="pv-grid2">
             <section class="erp-panel" aria-label="Alunos e instrutores">
-                <div x-data="{
-                        openTab: 1,
-                        activeClasses: 'border-b-2 border-blue-600 text-blue-700',
-                        inactiveClasses: 'text-gray-500 hover:text-gray-700'
-                    }">
+                <div>
                     <div class="erp-panel-head">
-                        <div><h2 x-text="openTab === 1 ? 'Alunos' : 'Instrutores'">Alunos</h2><p class="sub" x-text="openTab === 1 ? 'Gestão de todos os alunos. Ações abrem modal aqui.' : 'Gestão de toda a equipe. Ações abrem modal aqui.'">Gestão de todos os alunos. Ações abrem modal aqui.</p></div>
-                        {% if alunos|length > 3 %}<button type="button" x-show="openTab === 1" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosAlunos'); renderTodosAlunos();">Ver todos</button>{% endif %}
-                        {% if instrutores|length > 3 %}<button type="button" x-show="openTab === 2" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosInstrutores'); renderTodosInstrutores();">Ver todos</button>{% endif %}
+                        <div><h2 id="tituloAbaPessoas">Alunos</h2><p class="sub" id="subtituloAbaPessoas">Gestão de todos os alunos. Ações abrem modal aqui.</p></div>
+                        {% if alunos|length > 3 %}<button type="button" id="verTodosAlunos" class="erp-btn erp-btn-ghost erp-btn-sm" onclick="openModal('modalTodosAlunos'); renderTodosAlunos();">Ver todos</button>{% endif %}
+                        {% if instrutores|length > 3 %}<button type="button" id="verTodosInstrutores" class="erp-btn erp-btn-ghost erp-btn-sm hidden" onclick="openModal('modalTodosInstrutores'); renderTodosInstrutores();">Ver todos</button>{% endif %}
                     </div>
                     <div class="pv-seg" role="tablist" aria-label="Alunos ou instrutores">
-                        <button type="button" id="tabAlunos" class="on" @click="openTab = 1; renderStudentsTable(); document.getElementById('tabAlunos').classList.add('on'); document.getElementById('tabInstrutores').classList.remove('on');">Alunos</button>
-                        <button type="button" id="tabInstrutores" @click="openTab = 2; renderInstructorsTable(); document.getElementById('tabInstrutores').classList.add('on'); document.getElementById('tabAlunos').classList.remove('on');">Instrutores</button>
+                        <button type="button" id="tabAlunos" class="on" onclick="trocarAbaPessoas(1)">Alunos</button>
+                        <button type="button" id="tabInstrutores" onclick="trocarAbaPessoas(2)">Instrutores</button>
                     </div>
 
-                    <div x-show="openTab === 1">
+                    <div id="painelAbaAlunos">
                         <div class="pv-filters">
                             <div class="pv-field"><label for="searchInputStudents">Buscar por nome</label>
                                 <input type="search" id="searchInputStudents" class="erp-input" placeholder="Ex.: Maria"></div>
@@ -91,7 +86,7 @@
                         </div>
                     </div>
 
-                    <div x-show="openTab === 2">
+                    <div id="painelAbaInstrutores" class="hidden">
                         <div class="pv-filters" style="grid-template-columns:1fr">
                             <div class="pv-field"><label for="searchInputInstructors">Buscar instrutor</label>
                                 <input type="search" id="searchInputInstructors" class="erp-input"
@@ -365,7 +360,7 @@
         </form>
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce }}">
 window.abrirConversaoAula=function(aula){
   var partes=(aula.nome||'').trim().split(/\s+/);
   document.getElementById('conv-nome').value=partes.shift()||'';
@@ -736,9 +731,9 @@ window.abrirConversaoAula=function(aula){
 </div>
 <script src="{% static 'js/mobile.js' %}?v=20261224n" defer></script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
                     </script>
-<script>
+<script nonce="{{ csp_nonce }}">
     function limpaNone(v) {
       const s = String(v ?? '').trim();
       return /^(none|null|undefined)$/i.test(s) ? '' : s;
@@ -970,6 +965,22 @@ window.abrirConversaoAula=function(aula){
     const statusFilterStudents = document.getElementById('statusFilterStudents');
 
 
+    function trocarAbaPessoas(aba) {
+        const alunos = aba === 1;
+        document.getElementById('painelAbaAlunos').classList.toggle('hidden', !alunos);
+        document.getElementById('painelAbaInstrutores').classList.toggle('hidden', alunos);
+        document.getElementById('tabAlunos').classList.toggle('on', alunos);
+        document.getElementById('tabInstrutores').classList.toggle('on', !alunos);
+        document.getElementById('tituloAbaPessoas').textContent = alunos ? 'Alunos' : 'Instrutores';
+        document.getElementById('subtituloAbaPessoas').textContent = alunos
+            ? 'Gestão de todos os alunos. Ações abrem modal aqui.'
+            : 'Gestão de toda a equipe. Ações abrem modal aqui.';
+        const verAlunos = document.getElementById('verTodosAlunos');
+        if (verAlunos) verAlunos.classList.toggle('hidden', !alunos);
+        const verInstrutores = document.getElementById('verTodosInstrutores');
+        if (verInstrutores) verInstrutores.classList.toggle('hidden', alunos);
+        if (alunos) renderStudentsTable(); else renderInstructorsTable();
+    }
     function renderStudentsTable() {
         const start = (currentStudentPage - 1) * itemsPerPage;
         const paginatedStudents = filteredStudents.slice(start, start + itemsPerPage);
@@ -1093,7 +1104,7 @@ clearStudentFilters.addEventListener('click', () => {
         // Instructors table will be rendered when its tab is clicked
     });
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
 document.querySelectorAll('#fatSeg button').forEach(function(b){b.addEventListener('click',function(){
   document.querySelectorAll('#fatSeg button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');
   document.querySelectorAll('[data-fat-status]').forEach(function(r){r.style.display=(!b.dataset.fat||r.dataset.fatStatus===b.dataset.fat)?'':'none';});
@@ -1101,7 +1112,7 @@ document.querySelectorAll('#fatSeg button').forEach(function(b){b.addEventListen
 </script>
 
 {% if convite_reabrir %}{{ convite_reabrir|json_script:"convite-reabrir" }}
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     const dados = JSON.parse(document.getElementById('convite-reabrir').textContent);
     abrirConvite(dados.papel, dados.codigo, dados.nome, dados.email, dados.mensagem);

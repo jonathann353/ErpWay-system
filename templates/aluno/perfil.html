@@ -6,12 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meu Perfil | {{ academia_nome_sessao|default:"ERP Way" }}</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
-    <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
     <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
-    <style>
+    <style nonce="{{ csp_nonce }}">
         /* Os modais são abertos/fechados alternando a classe .hidden (JS existente):
            garante que ela vença o display do .erp-modal/.erp-panel. */
         .erp-modal.hidden, #dropdownProfile.hidden { display: none !important; }
@@ -460,7 +460,7 @@
 {{ grafico_pesos|json_script:"grafico-pesos" }}
 {{ grafico_imcs|json_script:"grafico-imcs" }}
 
-<script>
+<script nonce="{{ csp_nonce }}">
 
 
     function toggleDropdown() {
@@ -469,7 +469,7 @@
     }
 </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function () {
     if (typeof Chart === 'undefined') return;
     const labels = JSON.parse(document.getElementById('grafico-labels').textContent);
@@ -552,7 +552,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
     const btnListarPagamentos = document.getElementById('btnListarPagamentos');
     const modalListarPagamentos = document.getElementById('modalListarPagamentos');
     const fecharModalListar = document.getElementById('fecharModalListar');
@@ -664,7 +664,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
     // Initialize event listeners
     document.addEventListener('DOMContentLoaded', function () {
         // Profile image upload
@@ -688,7 +688,7 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 
-<script>
+<script nonce="{{ csp_nonce }}">
   // Paginação padrão dos cards (treinos e exercícios): Anterior/Próxima
   // e Ver todos/Mostrar menos na mesma página.
   document.querySelectorAll('[data-paginate]').forEach(function (box) {
@@ -720,7 +720,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
   // GIF do catálogo próprio Way, casado pelo nome do exercício com
   // normalização e pontuação, sem casar movimento diferente.
   (function () {
@@ -783,7 +783,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 </script>
 
-<script>
+<script nonce="{{ csp_nonce }}">
   // GIF ampliado (lightbox) + progresso no card Seu treino.
   (function(){
     var lb=document.getElementById('modalGifAmpliado');

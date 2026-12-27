@@ -1,0 +1,12 @@
+{
+  "name": "erpway-system",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build do CSS compilado (Tailwind) do ERP Way Systems",
+  "scripts": {
+    "css": "tailwindcss -c tailwind.config.js -i static/css/tailwind.entrada.css -o static/css/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
