@@ -704,18 +704,26 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
                 "Banco direto cobra Pix pela chave da academia; "
                 "boleto/recorrência usam a API do banco/PSP "
                 "conectada em Financeiro.", status=403)
+        from ...models_plataforma import Academia
+        academia = Academia.objects.using(_alias()).filter(
+            pk=academia_id).first()
+        # txid curto e unico: referencia longa truncada perderia
+        # a parte aleatoria e repetiria entre geracoes.
+        txid = "WG" + uuid.uuid4().hex[:23].upper()
         qr = adaptadores.br_code_pix(
             config.chave_pix,
-            config.nome_recebedor or "Academia",
-            config.cidade_recebedor or "Porto Alegre",
-            aluno["valor"], referencia)
+            config.nome_recebedor or (academia.nome if academia else ""),
+            config.cidade_recebedor,
+            aluno["valor"], txid)
+        qr_base64 = adaptadores.qr_png_base64(qr)
         cobranca = _registrar_cobranca(
             contexto, cod_aluno, metodo, aluno["valor"],
-            vencimento, referencia, {"id": referencia},
-            qr_code=qr)
+            vencimento, referencia, {"id": txid},
+            qr_code=qr, qr_base64=qr_base64)
         return Resultado(dados={
             "cobranca_id": cobranca.pk, "qr_code": qr,
-            "gateway": gateway},
+            "qr_code_base64": qr_base64, "valor": aluno["valor"],
+            "status": "pending", "gateway": gateway},
             mensagem="Pix gerado direto na chave da academia. "
                      "A baixa acontece na conferência da academia.")
     token, _segredo, _origem = gateway_mod.credenciais(academia_id)

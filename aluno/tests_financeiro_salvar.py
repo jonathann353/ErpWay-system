@@ -53,7 +53,8 @@ class SalvarFinanceiroTests(TestCase):
     def test_so_chave_pix_banco_direto(self):
         config = self._salvar(
             gateway="banco_direto",
-            chave_pix="academia@teste.com")
+            chave_pix="academia@teste.com",
+            cidade_recebedor="Porto Alegre")
         self.assertEqual(config.gateway, "banco_direto")
         self.assertEqual(config.chave_pix, "academia@teste.com")
 
@@ -61,7 +62,10 @@ class SalvarFinanceiroTests(TestCase):
         for gateway in ("mercadopago", "asaas", "pagbank",
                         "pagarme", "stripe", "banco_direto"):
             with self.subTest(gateway=gateway):
-                config = self._salvar(gateway=gateway)
+                extra = ({"chave_pix": "academia@teste.com",
+                          "cidade_recebedor": "Porto Alegre"}
+                         if gateway == "banco_direto" else {})
+                config = self._salvar(gateway=gateway, **extra)
                 self.assertEqual(config.gateway, gateway)
 
     def test_salvar_sem_mexer_em_nada(self):

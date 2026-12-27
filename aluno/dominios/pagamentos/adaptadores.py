@@ -83,20 +83,75 @@ def _ascii(texto, limite):
         or "ACADEMIA"
 
 
+def normalizar_chave_pix(chave):
+    """Chave Pix nos formatos que o DICT aceita, ou recusa clara."""
+    chave = re.sub(r"\s+", "", str(chave or ""))
+    digitos = re.sub(r"\D", "", chave)
+    if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", chave):
+        return chave.lower()
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", chave):
+        return chave.lower()
+    if chave.startswith("+") and re.fullmatch(r"\+55\d{10,11}", chave):
+        return chave
+    if len(digitos) in (11, 14) and re.fullmatch(r"[\d.\-/]+", chave):
+        return digitos
+    raise ErroDominio(
+        "Confira a chave Pix da academia em Financeiro: use CPF/CNPJ, "
+        "e-mail, telefone com +55 ou chave aleatória.", status=400)
+
+
 def br_code_pix(chave, nome, cidade, valor, txid):
-    """Payload Pix copia-e-cola (EMV/BR Code) direto na chave."""
-    conta = _tlv("00", "br.gov.bcb.pix") + _tlv("01", chave.strip())
+    """Payload Pix copia-e-cola (EMV/BR Code) direto na chave.
+
+    Nome/cidade sao os reais do recebedor: sem eles recusa, nunca
+    inventa (banco do aluno confere com o titular da chave).
+    """
+    chave = normalizar_chave_pix(chave)
+    if len(chave) > 77:
+        raise ErroDominio("Chave Pix longa demais para o QR Code.",
+                          status=400)
+    nome_limpo = _ascii(nome, 25)
+    cidade_limpa = _ascii(cidade, 15)
+    if nome_limpo == "ACADEMIA" and not (nome or "").strip():
+        raise ErroDominio(
+            "Pix aguarda a academia informar o nome do recebedor "
+            "em Financeiro.", status=403)
+    if not (cidade or "").strip():
+        raise ErroDominio(
+            "Pix aguarda a academia informar a cidade do recebedor "
+            "em Financeiro.", status=403)
+    try:
+        valor_decimal = Decimal(str(valor)).quantize(Decimal("0.01"))
+    except Exception:
+        valor_decimal = Decimal("0")
+    if valor_decimal <= 0:
+        raise ErroDominio("Valor do Pix não definido.", status=400)
+    conta = _tlv("00", "br.gov.bcb.pix") + _tlv("01", chave)
     txid_limpo = re.sub(r"[^A-Za-z0-9]", "", txid or "")[:25] or "***"
     payload = (
         _tlv("00", "01") + _tlv("26", conta)
         + _tlv("52", "0000") + _tlv("53", "986")
-        + _tlv("54", f"{Decimal(str(valor)):.2f}")
+        + _tlv("54", f"{valor_decimal:.2f}")
         + _tlv("58", "BR")
-        + _tlv("59", _ascii(nome, 25))
-        + _tlv("60", _ascii(cidade, 15))
+        + _tlv("59", nome_limpo)
+        + _tlv("60", cidade_limpa)
         + _tlv("62", _tlv("05", txid_limpo))
         + "6304")
     return payload + _crc16(payload)
+
+
+def qr_png_base64(payload):
+    """Imagem QR do mesmo payload copia-e-cola, sem divergencia."""
+    import io
+
+    import segno
+
+    buffer = io.BytesIO()
+    segno.make(payload, error="m").save(
+        buffer, kind="png", scale=6, border=2,
+        dark="#111827", light="#ffffff")
+    return base64.b64encode(buffer.getvalue()).decode()
 
 
 # -- Clientes por gateway -----------------------------------------

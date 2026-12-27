@@ -517,6 +517,22 @@ def gerar_pix(contexto, cod_aluno, dados):
     # Payload minimo valido do Pix (POST /v1/payments): normaliza
     # pagador e falha com mensagem clara sem chamar o provedor.
     linha_aluno_pix = base._linha('aluno', 'cod_aluno', cod_aluno)
+    academia_id = contexto.academia_id or \
+        linha_aluno_pix.get('academia_id')
+    gateway_mod.exigir_metodo(academia_id, 'pix_manual')
+    # Gateway escolhido pela academia manda tambem neste botao:
+    # banco direto/outros nunca caem no Mercado Pago legado.
+    if gateway_mod.gateway_da_academia(academia_id) != 'mercadopago':
+        from . import servicos_metodos
+        resultado = servicos_metodos.cobrar_via_gateway(
+            contexto, cod_aluno, {'metodo': 'pix_manual'})
+        return Resultado(dados={
+            'valor': float(valor), 'status': 'pending',
+            'mp_payment_id': '',
+            'qr_code': resultado.dados.get('qr_code', ''),
+            'qr_code_base64':
+                resultado.dados.get('qr_code_base64', '')},
+            mensagem=resultado.mensagem)
     email = (email or linha_aluno_pix.get('email') or '').strip().lower()
     nome = (nome or nome_completo(linha_aluno_pix.get('nome'),
                                   linha_aluno_pix.get('sobrenome'))
@@ -540,9 +556,6 @@ def gerar_pix(contexto, cod_aluno, dados):
 
     # B06: estado atual da mensalidade decide antes do provedor.
     # Leitura sem confirmacao nao gera QR novo (fail-closed).
-    academia_id = contexto.academia_id or \
-        linha_aluno_pix.get('academia_id')
-    gateway_mod.exigir_metodo(academia_id, 'pix_manual')
     competencia = pix_mod.competencia_atual()
     try:
         todos = _pagamentos_do_aluno(cod_aluno)

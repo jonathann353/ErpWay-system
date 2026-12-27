@@ -315,6 +315,20 @@ def salvar_configuracao(academia, dados, ator=None):
     from ..plataforma.dois_fatores import cifrar_segredo
     from ...models_plataforma import GatewayAcademia
 
+    if (dados.get("gateway") or "mercadopago") == "banco_direto":
+        from .adaptadores import normalizar_chave_pix
+        dados = {**dados,
+                 "chave_pix": normalizar_chave_pix(
+                     dados.get("chave_pix")),
+                 "nome_recebedor": (
+                     dados.get("nome_recebedor") or academia.nome),
+                 "cidade_recebedor": (
+                     dados.get("cidade_recebedor") or "").strip()}
+        if not dados["cidade_recebedor"]:
+            raise ErroDominio(
+                "Banco direto: informe a cidade do recebedor da "
+                "chave Pix para o QR Code ser aceito pelo banco "
+                "do aluno.", status=400)
     config = _config(academia.pk)
     if config is None:
         config, _criada = GatewayAcademia.objects.using(_alias()) \

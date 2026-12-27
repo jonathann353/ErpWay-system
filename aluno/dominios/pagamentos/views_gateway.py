@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
 from ..core.base import so_admin
+from ..core.servicos import ErroDominio
 from . import gateway as gateway_mod
 
 
@@ -47,6 +48,9 @@ def financeiro_gateway(request):
         ator = _ator(request)
         try:
             gateway_mod.salvar_configuracao(academia, dados, ator)
+        except ErroDominio as erro:
+            messages.error(request, erro.mensagem)
+            return redirect("financeiro_gateway")
         except DatabaseError:
             messages.error(
                 request,

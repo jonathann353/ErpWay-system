@@ -185,7 +185,10 @@ document.querySelector("[data-confirmar]")?.addEventListener("click",async()=>{
       const c=await enviar("/pagamento/"+COD_ALUNO+"/gateway/",dados);
       if(c.url){ location.href=c.url; return; }
       const alvo=document.querySelector("[data-pix-resultado]")||document.querySelector("[data-boleto-resultado]");
-      if(alvo) alvo.textContent=(c.qr_code?("Pix copia e cola: "+c.qr_code):"")+(c.boleto_url?(" Boleto: "+c.boleto_url):"");
+      if(alvo){ alvo.textContent=(c.qr_code?("Pix copia e cola: "+c.qr_code):"")+(c.boleto_url?(" Boleto: "+c.boleto_url):"");
+        if(c.qr_code_base64){const img=document.createElement("img");
+          img.src="data:image/png;base64,"+c.qr_code_base64;
+          img.alt="QR Code Pix"; img.style.maxWidth="220px"; img.style.display="block"; alvo.appendChild(img);} }
       return;
     }
     if(metodo==="cartao_salvo"){ aviso("Cartão salvo já está ativo: a cobrança é automática no vencimento."); return; }
