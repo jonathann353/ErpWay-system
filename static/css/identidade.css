@@ -919,3 +919,53 @@ img.erp-avatar{object-fit:cover}
 .pv-catalogo-resultados{grid-auto-rows:122px;max-height:calc(3*122px + 2*10px + 16px)}
 body.way-preview .erp-modal-card .pv-catalogo-item{align-items:flex-start;justify-content:flex-start;text-align:left}
 .pv-catalogo-item img{margin:0;align-self:flex-start}
+
+
+/* ===== Cabecalho da pessoa + card de foto nos modais =====
+   Foto e nome maiores, papel/data secundarios. O bloco inteiro
+   e botao (alvo de toque/foco) e abre os dados da pessoa. */
+.pv-quem-botao{display:flex;align-items:center;gap:13px;background:transparent;border:1px solid transparent;color:inherit;font:inherit;text-align:left;padding:7px 10px 7px 7px;border-radius:20px;cursor:pointer;min-height:72px;min-width:0}
+.pv-quem-botao:hover{border-color:var(--line);background:rgba(255,255,255,.035)}
+.pv-quem-botao:focus-visible{outline:2px solid var(--y);outline-offset:2px}
+.pv-who .pv-avatar{width:64px;height:64px;border-radius:20px;font-size:23px;box-shadow:0 10px 26px rgba(0,0,0,.32)}
+.pv-who .pv-quem-texto{min-width:0}
+.pv-who b{font-family:Sora,sans-serif;font-size:19px;line-height:1.2;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.pv-who span{font-size:12.5px;line-height:1.35;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.pv-side-user .pv-quem-botao{flex:1 1 auto;padding:4px;min-height:58px;border-radius:16px}
+.pv-side-user .pv-avatar{width:50px;height:50px;border-radius:16px;font-size:19px}
+.pv-side-user b{font-size:15px}
+.pv-side-user span{font-size:11.5px}
+.pv-pessoa-card{display:flex;align-items:center;gap:18px;background:radial-gradient(420px 180px at 0% 0%,rgba(255,208,0,.16),transparent 62%),var(--card2,#1d1d22);border:1px solid var(--line);border-radius:22px;padding:18px;margin:14px 0 18px;min-width:0}
+.pv-pessoa-foto{width:96px;height:96px;border-radius:26px;object-fit:cover;flex:none;background:linear-gradient(140deg,var(--y),#b8860b);color:var(--yink);border:1px solid rgba(255,208,0,.45);box-shadow:0 14px 34px rgba(0,0,0,.34)}
+span.pv-pessoa-foto{display:grid;place-items:center;font-family:Sora,sans-serif;font-weight:800;font-size:36px}
+.pv-pessoa-card-texto{min-width:0;flex:1}
+.pv-pessoa-card-texto h2,.pv-pessoa-card-texto h3{margin:2px 0 4px;font-size:25px;line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
+.pv-pessoa-card-texto p{margin:0;color:var(--mut);font-weight:650;line-height:1.45;overflow-wrap:anywhere}
+.pv-pessoa-resumo{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.pv-pessoa-resumo span{font-size:11.5px;font-weight:800;border:1px solid var(--line);background:rgba(0,0,0,.22);color:var(--ink);border-radius:999px;padding:4px 10px}
+.pv-dados-grade{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.pv-dado{background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:15px;padding:12px 14px;min-width:0}
+.pv-dado dt{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
+.pv-dado dd{margin:0;font-weight:750;overflow-wrap:anywhere}
+.pv-modal-acoes{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:16px}
+.pv-ver-pessoa{display:flex;align-items:center;gap:18px;background:radial-gradient(420px 180px at 0% 0%,rgba(255,208,0,.16),transparent 62%),var(--card2,#1d1d22);border:1px solid var(--line);border-radius:22px;padding:18px;margin:14px 0 18px;min-width:0}
+.pv-ver-foto{width:96px;height:96px;border-radius:26px;flex:none;object-fit:cover}
+span.pv-ver-foto{display:grid;place-items:center;background:linear-gradient(140deg,var(--y),#b8860b);color:var(--yink);font-family:Sora,sans-serif;font-weight:800;font-size:36px;border:1px solid rgba(255,208,0,.45)}
+.pv-ver-pessoa .erp-title{font-size:25px;line-height:1.15;overflow-wrap:anywhere}
+@media(max-width:1023px){
+  body.way-preview .pv-who{gap:7px;padding:7px}
+  body.way-preview .pv-quem-botao{gap:11px;padding:5px 8px 5px 5px;min-height:66px;border-radius:18px}
+  body.way-preview .pv-who .pv-avatar{width:56px;height:56px;border-radius:18px;font-size:21px}
+  body.way-preview .pv-who b{font-size:17px;max-width:148px}
+  body.way-preview .pv-who span{font-size:11.5px;max-width:160px}
+}
+@media(max-width:560px){
+  .pv-pessoa-card,.pv-ver-pessoa{gap:14px;padding:14px;border-radius:20px}
+  .pv-pessoa-foto,.pv-ver-foto{width:80px;height:80px;border-radius:22px}
+  span.pv-pessoa-foto,span.pv-ver-foto{font-size:30px}
+  .pv-pessoa-card-texto h2,.pv-pessoa-card-texto h3,.pv-ver-pessoa .erp-title{font-size:21px}
+  .pv-dados-grade{grid-template-columns:1fr}
+  .pv-modal-acoes .erp-btn,.pv-modal-acoes .erp-btn-ghost{flex:1 1 130px;justify-content:center}
+}
+.pv-pessoa-foto[hidden],.pv-ver-foto[hidden]{display:none!important}
+.pv-pessoa-card,.pv-ver-pessoa{clear:both}

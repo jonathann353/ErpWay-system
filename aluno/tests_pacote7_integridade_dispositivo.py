@@ -160,7 +160,10 @@ class DispositivoTests(TestCase):
             reverse("confirmar_dispositivo"),
             {"senha": "senha-teste-p7", "next": "/dashboard/"})
         self.assertEqual(certa.status_code, 302)
-        self.assertEqual(certa.url, "/dashboard/")
+        self.assertEqual(certa.url, reverse("bem_vindo"))
+        self.assertEqual(
+            self.client.session["animacao_destino"], "/dashboard/")
+        self.assertNotIn(b"data-animacao", errada.content)
         self.assertEqual(len(mail.outbox), 1)
         self.assertNotIn("senha-teste", mail.outbox[0].body)
         sessao_atual = self.client.cookies["sessionid"].value
@@ -210,8 +213,9 @@ class DonoStepUpTests(TestCase):
             reverse("confirmar_dispositivo"),
             {"codigo": codigo, "next": "/dono/"})
         self.assertEqual(certa.status_code, 302)
-        self.assertEqual(certa.url, "/dono/")
-        self.assertEqual(certa.url, "/dono/")
+        self.assertEqual(certa.url, reverse("bem_vindo"))
+        self.assertEqual(
+            self.client.session["animacao_destino"], "/dono/")
 
 
 class MigrationPrecheckTests(SimpleTestCase):

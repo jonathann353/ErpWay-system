@@ -156,6 +156,7 @@ class SimpleUserMiddleware:
                 # Dono so navega na propria area. Os logins ficam
                 # acessiveis para trocar de conta com flush no POST.
                 if not (caminho.startswith('/dono/')
+                        or caminho.startswith('/bem-vindo/')
                         or caminho.startswith('/confirmar-dispositivo/')
                         or caminho.startswith(('/static/', '/favicon.ico',
                                                '/privacidade/',

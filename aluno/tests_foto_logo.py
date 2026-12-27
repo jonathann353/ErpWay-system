@@ -479,7 +479,7 @@ class MenuMaisTests(SimpleTestCase):
             self.assertIn(
                 '<div class="pv-mais-topo"><h2>Mais opções</h2>',
                 tela, caminho)
-            self.assertIn("identidade.css' %}?v=20261226b", tela)
+            self.assertIn("identidade.css' %}?v=20261226c", tela)
         for caminho in (raiz / "templates").rglob("*.html"):
             self.assertNotIn(
                 "identidade.css' %}?v=20261225\"",

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard Principal | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226b">
+    <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.1/css/all.min.css" integrity="sha384-vp86vTRFVJgpjF9jiIGPEEqYqlDwgyBgEF109VFjmqGmIY/Y4HV4d3Gp2irVfcrp" crossorigin="anonymous">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://cdn.jsdelivr.net">
     <script src="{% static 'vendor/tailwind-3.4.17.js' %}" integrity="sha384-igm5BeiBt36UU4gqwWS7imYmelpTsZlQ45FZf+XBn9MuJbn4nQr7yx1yFydocC/K" crossorigin="anonymous"></script>
@@ -19,7 +19,7 @@
     <aside class="pv-side" aria-label="Menu lateral">
       <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
       <nav class="pv-side-nav"><a class="pv-side-item ativo" href="{% url 'dashboard' %}"><i class="fas fa-home" aria-hidden="true"></i>Início</a><button type="button" class="pv-side-item" onclick="document.getElementById('tabAlunos').click();document.getElementById('tabAlunos').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-users" aria-hidden="true"></i>Alunos</button><button type="button" class="pv-side-item" onclick="document.getElementById('tabInstrutores').click();document.getElementById('tabInstrutores').scrollIntoView({behavior:'smooth',block:'center'})"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>Instrutores</button><button type="button" class="pv-side-item" onclick="openModal('modalPlanos')"><i class="fas fa-layer-group" aria-hidden="true"></i>Planos</button><button type="button" class="pv-side-item" onclick="openModal('modalFaturamento')"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento</button><button type="button" class="pv-side-item" onclick="openModal('modalAgendarAula')"><i class="fas fa-calendar-alt" aria-hidden="true"></i>Agenda</button><button type="button" class="pv-side-item" onclick="openModal('modalRelatorio')"><i class="fas fa-file-alt" aria-hidden="true"></i>Relatório</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Privacidade</a><a class="pv-side-item" href="{% url 'importacao' %}"><i class="fas fa-file-import" aria-hidden="true"></i>Importação</a></nav>
-      <div class="pv-side-user"><div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</div><div class="grow"><b>{{ user.username }}</b><span>Administrador</span></div>
+      <div class="pv-side-user"><button type="button" class="pv-quem-botao" onclick="openModal('modalMeusDadosCabecalho')" aria-label="Abrir meus dados"><span class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</span><span class="grow pv-quem-texto"><b>{{ user.username }}</b><span>Administrador</span></span></button>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
     <main class="erp-page">
@@ -29,7 +29,7 @@
                 <h1>Gestão da academia</h1>
                 <p>Tudo se resolve aqui, em modal, sem entrar no perfil de aluno ou instrutor como se fosse a pessoa.</p>
             </div>
-            <div class="pv-who">{% include "notificacoes_sino.html" %}<div class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</div><div><b>{{ user.username }}</b><span>Administrador</span></div>
+            <div class="pv-who">{% include "notificacoes_sino.html" %}<button type="button" class="pv-quem-botao" onclick="openModal('modalMeusDadosCabecalho')" aria-label="Abrir meus dados"><span class="pv-avatar">{% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto">{% else %}{{ user.username|first|upper }}{% endif %}</span><span class="pv-quem-texto"><b>{{ user.username }}</b><span>Administrador{% if academia_nome_sessao %} · {{ academia_nome_sessao }}{% endif %}</span></span></button>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
         </header>
         {% include "trial_somente_leitura.html" %}
@@ -531,12 +531,30 @@ window.abrirConversaoAula=function(aula){
     </div>
 </div>
 
+<!-- ===== Modal: meus dados do administrador ===== -->
+<div id="modalMeusDadosCabecalho" class="erp-modal hidden">
+    <div class="erp-modal-card">
+        <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalMeusDadosCabecalho')" aria-label="Fechar">✕</button>
+        <p class="erp-eyebrow">Meus dados</p>
+        <div class="pv-pessoa-card">
+            {% if minha_foto_url %}<img class="pv-pessoa-foto" src="{{ minha_foto_url }}" alt="Foto de {{ user.username }}">{% else %}<span class="pv-pessoa-foto" aria-hidden="true">{{ user.username|first|upper }}</span>{% endif %}
+            <div class="pv-pessoa-card-texto"><h2>{{ user.username }}</h2><p>Administrador{% if academia_nome_sessao %} · {{ academia_nome_sessao }}{% endif %}</p></div>
+        </div>
+        <dl class="pv-dados-grade">
+            <div class="pv-dado"><dt>Usuário</dt><dd>{{ user.username }}</dd></div>
+            <div class="pv-dado"><dt>Papel</dt><dd>Administrador da academia</dd></div>
+        </dl>
+        <p class="erp-muted">Foto, exportação e privacidade ficam em Meus dados.</p>
+        <div class="pv-modal-acoes"><button type="button" onclick="closeModal('modalMeusDadosCabecalho')" class="erp-btn erp-btn-ghost">Fechar</button><a class="erp-btn" href="{% url 'meus_dados' %}">Foto e privacidade</a></div>
+    </div>
+</div>
+
 <!-- ===== Modal: ver aluno (leitura/gestão, sem impersonação) ===== -->
 <div id="modalVerAluno" class="erp-modal hidden">
     <div class="erp-modal-card">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalVerAluno')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Aluno</p>
-        <div class="pv-ver-pessoa"><img id="verAlunoFoto" class="erp-avatar pv-ver-foto" src="" alt="" hidden><h2 class="erp-title" id="verAlunoNome"></h2></div>
+        <div class="pv-ver-pessoa"><img id="verAlunoFoto" class="pv-ver-foto" src="" alt="" hidden><span id="verAlunoFotoInicial" class="pv-ver-foto" aria-hidden="true">A</span><div class="pv-pessoa-card-texto"><h2 class="erp-title" id="verAlunoNome"></h2><p>Aluno</p><div class="pv-pessoa-resumo"><span id="verAlunoStatusResumo"></span></div></div></div>
         <dl class="grid grid-cols-2 gap-4 text-sm" style="margin-top:16px">
             <div><dt class="erp-muted">Email</dt><dd class="font-bold" id="verAlunoEmail"></dd></div>
             <div><dt class="erp-muted">Telefone</dt><dd class="font-bold" id="verAlunoTelefone"></dd></div>
@@ -556,6 +574,7 @@ window.abrirConversaoAula=function(aula){
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalEditarAluno')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Aluno</p>
         <h2 class="erp-title">Editar aluno</h2>
+        <div class="pv-pessoa-card"><img id="editarAlunoFoto" class="pv-pessoa-foto" src="" alt="" hidden><span id="editarAlunoFotoInicial" class="pv-pessoa-foto" aria-hidden="true">A</span><div class="pv-pessoa-card-texto"><h3 id="editarAlunoNomeResumo"></h3><p id="editarAlunoEmailResumo"></p><div class="pv-pessoa-resumo"><span id="editarAlunoStatusResumo"></span></div></div></div>
         <form id="formEditarAluno" method="post">
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -610,7 +629,7 @@ window.abrirConversaoAula=function(aula){
     <div class="erp-modal-card">
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalVerInstrutor')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Instrutor</p>
-        <div class="pv-ver-pessoa"><img id="verInstrutorFoto" class="erp-avatar pv-ver-foto" src="" alt="" hidden><h2 class="erp-title" id="verInstrutorNome"></h2></div>
+        <div class="pv-ver-pessoa"><img id="verInstrutorFoto" class="pv-ver-foto" src="" alt="" hidden><span id="verInstrutorFotoInicial" class="pv-ver-foto" aria-hidden="true">I</span><div class="pv-pessoa-card-texto"><h2 class="erp-title" id="verInstrutorNome"></h2><p>Instrutor</p><div class="pv-pessoa-resumo"><span id="verInstrutorStatusResumo"></span></div></div></div>
         <dl class="grid grid-cols-2 gap-4 text-sm" style="margin-top:16px">
             <div><dt class="erp-muted">Email</dt><dd class="font-bold" id="verInstrutorEmail"></dd></div>
             <div><dt class="erp-muted">Telefone</dt><dd class="font-bold" id="verInstrutorTelefone"></dd></div>
@@ -631,6 +650,7 @@ window.abrirConversaoAula=function(aula){
         <button type="button" class="pv-x" style="float:right" onclick="closeModal('modalEditarInstrutor')" aria-label="Fechar">✕</button>
         <p class="erp-eyebrow">Instrutor</p>
         <h2 class="erp-title">Editar instrutor</h2>
+        <div class="pv-pessoa-card"><img id="editarInstrutorFoto" class="pv-pessoa-foto" src="" alt="" hidden><span id="editarInstrutorFotoInicial" class="pv-pessoa-foto" aria-hidden="true">I</span><div class="pv-pessoa-card-texto"><h3 id="editarInstrutorNomeResumo"></h3><p id="editarInstrutorEmailResumo"></p><div class="pv-pessoa-resumo"><span id="editarInstrutorStatusResumo"></span></div></div></div>
         <form id="formEditarInstrutor" method="post">
             {% csrf_token %}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -845,6 +865,16 @@ window.abrirConversaoAula=function(aula){
         else { erro.textContent = ''; erro.style.display = 'none'; }
         openModal('modalConvitePrimeiroAcesso');
     }
+    function preencherCardPessoa(prefixo, nome, email, status, foto) {
+        preencher(prefixo + 'NomeResumo', nome);
+        preencher(prefixo + 'EmailResumo', email);
+        preencher(prefixo + 'StatusResumo', status || 'Sem status');
+        const img = document.getElementById(prefixo + 'Foto');
+        const inicial = document.getElementById(prefixo + 'FotoInicial');
+        if (inicial) inicial.textContent = (nome || '?').trim().charAt(0).toUpperCase();
+        if (img && foto) { img.src = foto; img.hidden = false; if (inicial) inicial.hidden = true; }
+        else if (img) { img.removeAttribute('src'); img.hidden = true; if (inicial) inicial.hidden = false; }
+    }
     document.addEventListener('click', function (ev) {
         const btnAluno = ev.target.closest('[data-acao-aluno]');
         if (btnAluno) {
@@ -853,8 +883,7 @@ window.abrirConversaoAula=function(aula){
             const nomeCompleto = nomeCompletoDe(aluno.nome, aluno.sobrenome);
             if (btnAluno.dataset.acaoAluno === 'ver') {
                 preencher('verAlunoNome', nomeCompleto);
-                const fotoAluno = document.getElementById('verAlunoFoto');
-                if (aluno.foto_url) { fotoAluno.src = aluno.foto_url; fotoAluno.hidden = false; } else { fotoAluno.removeAttribute('src'); fotoAluno.hidden = true; }
+                preencherCardPessoa('verAluno', nomeCompleto, aluno.email, aluno.status, aluno.foto_url);
                 preencher('verAlunoEmail', aluno.email);
                 preencher('verAlunoTelefone', aluno.telefone);
                 preencher('verAlunoCpf', aluno.cpf);
@@ -863,6 +892,7 @@ window.abrirConversaoAula=function(aula){
                 openModal('modalVerAluno');
             } else if (btnAluno.dataset.acaoAluno === 'editar') {
                 document.getElementById('formEditarAluno').action = urlComCodigo(URLS_ADMIN.editarAluno, aluno.cod_aluno);
+                preencherCardPessoa('editarAluno', nomeCompleto, aluno.email, aluno.status, aluno.foto_url);
                 valorCampo('ed-aluno-nome', limpaNone(aluno.nome));
                 valorCampo('ed-aluno-sobrenome', limpaNone(aluno.sobrenome));
                 valorCampo('ed-aluno-cpf', aluno.cpf);
@@ -887,8 +917,7 @@ window.abrirConversaoAula=function(aula){
             if (!instrutor) return;
             if (btnInst.dataset.acaoInstrutor === 'ver') {
                 preencher('verInstrutorNome', nomeCompletoDe(instrutor.nome, instrutor.sobrenome));
-                const fotoInstrutor = document.getElementById('verInstrutorFoto');
-                if (instrutor.foto_url) { fotoInstrutor.src = instrutor.foto_url; fotoInstrutor.hidden = false; } else { fotoInstrutor.removeAttribute('src'); fotoInstrutor.hidden = true; }
+                preencherCardPessoa('verInstrutor', nomeCompletoDe(instrutor.nome, instrutor.sobrenome), instrutor.email, instrutor.status, instrutor.foto_url);
                 preencher('verInstrutorEmail', instrutor.email);
                 preencher('verInstrutorTelefone', instrutor.telefone);
                 preencher('verInstrutorConfef', instrutor.num_confef);
@@ -898,6 +927,7 @@ window.abrirConversaoAula=function(aula){
                 openModal('modalVerInstrutor');
             } else if (btnInst.dataset.acaoInstrutor === 'editar') {
                 document.getElementById('formEditarInstrutor').action = urlComCodigo(URLS_ADMIN.editarInstrutor, instrutor.cod_instrutor);
+                preencherCardPessoa('editarInstrutor', nomeCompletoDe(instrutor.nome, instrutor.sobrenome), instrutor.email, instrutor.status, instrutor.foto_url);
                 valorCampo('ed-inst-nome', instrutor.nome);
                 valorCampo('ed-inst-sobrenome', limpaNone(instrutor.sobrenome));
                 valorCampo('ed-inst-confef', instrutor.num_confef);
