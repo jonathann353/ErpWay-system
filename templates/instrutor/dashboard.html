@@ -21,7 +21,7 @@
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226a">
+  <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226b">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous">
 </head>
 <body class="way-preview">
@@ -430,7 +430,7 @@
 
 <!-- ===== Modal: novo treino ===== -->
 <div id="treinoModal" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="treinoModalTitulo">
-  <div class="erp-modal-card">
+  <div class="erp-modal-card pv-modal-estruturado">
     <div class="pv-mhead">
       <div>
         <p class="erp-eyebrow">Treino</p>
@@ -439,8 +439,9 @@
       </div>
       <button type="button" onclick="closeModal('treinoModal')" class="pv-x" aria-label="Fechar">✕</button>
     </div>
-    <form id="formTreino">
+    <form id="formTreino" class="pv-modal-form">
       {% csrf_token %}
+      <div class="pv-modal-corpo">
       <div class="pv-form-grid">
         <div class="pv-campo-largo">
           <label class="erp-muted" for="treino-aluno">Aluno</label>
@@ -484,6 +485,7 @@
           <input id="treino-obs" name="observacoes" type="text" class="erp-input" placeholder="Observações">
         </div>
       </div>
+      </div>
       <div class="pv-mfoot">
         <button type="button" onclick="closeModal('treinoModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
         <button type="button" onclick="abrirModalExercicioManualmente()" class="erp-btn erp-btn-ghost">Adicionar Exercícios</button>
@@ -495,19 +497,20 @@
 
 <!-- ===== Modal: exercícios do treino (cadastro) ===== -->
 <div id="exercicioModal" class="erp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="exercicioModalTitulo">
-  <div class="erp-modal-card">
+  <div class="erp-modal-card pv-modal-estruturado">
     <div class="pv-mhead">
       <div>
         <p class="erp-eyebrow">Treino</p>
         <h2 id="exercicioModalTitulo">Adicionar Exercícios ao Treino</h2>
-        <p>Escolha pelo catálogo ou digite manualmente. Séries, repetições, intervalo e carga ficam em cada exercício.</p>
+        <p>Toque no nome do exercício para escolher pelo catálogo, ou digite manualmente. Séries, repetições, intervalo e carga ficam em cada exercício.</p>
       </div>
       <button type="button" onclick="closeModal('exercicioModal')" class="pv-x" aria-label="Fechar">✕</button>
     </div>
-    <form id="formExercicio">
+    <form id="formExercicio" class="pv-modal-form">
       {% csrf_token %}
       <input type="hidden" name="cod_aluno" id="codAlunoExercicio">
       <input type="hidden" name="cod_treino" id="codTreinoExercicio">
+      <div class="pv-modal-corpo">
       <div id="resumoTreinoExercicio" class="pv-resumo-treino hidden">
         <div><span>Aluno</span><strong id="resumoAlunoNome"></strong></div>
         <div><span>Treino</span><strong id="resumoTreinoNome"></strong></div>
@@ -532,18 +535,19 @@
           <label class="erp-muted" for="exercicio-tipo-treino">Tipo de treino</label>
           <input id="exercicio-tipo-treino" name="tipo_treino" type="text" placeholder="Ex.: Peito e tríceps" required class="erp-input">
         </div>
-        <div class="pv-campo-largo">
-          <label class="erp-muted" for="buscaCatalogo">Catálogo Way de exercícios</label>
-          <input id="buscaCatalogo" type="text" placeholder="Buscar exercício do catálogo..." class="erp-input">
-          <p id="catalogoStatus" class="erp-muted text-sm mt-2">Carregando catálogo...</p>
-          <div id="catalogoResultados" class="pv-catalogo-resultados"></div>
-        </div>
       </div>
       <div id="exerciciosContainer" style="margin-top:16px">
         <div class="pv-exercicio-linha">
+          <div class="pv-exercicio-topo">
+            <span class="pv-exercicio-numero">Exercício 1</span>
+            <button type="button" class="pv-excluir-exercicio" aria-label="Excluir este exercício"><i class="fas fa-trash-alt" aria-hidden="true"></i> Excluir</button>
+          </div>
           <div>
-            <label class="erp-muted">Exercício</label>
-            <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input" required>
+            <label class="erp-muted">Nome do exercício</label>
+            <div class="pv-nome-exercicio-linha">
+              <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input pv-nome-exercicio" autocomplete="off" required>
+              <button type="button" class="erp-btn erp-btn-ghost pv-abrir-catalogo" aria-label="Abrir catálogo de exercícios"><i class="fas fa-book-open" aria-hidden="true"></i></button>
+            </div>
           </div>
           <div class="pv-exercicio-campos">
             <div><label class="erp-muted">Séries</label><input name="serie[]" type="number" min="1" placeholder="4" class="erp-input" required></div>
@@ -553,12 +557,41 @@
           </div>
         </div>
       </div>
-      <button type="button" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
+      <div id="exerciciosVazio" class="pv-exercicios-vazio hidden">
+        <p>Nenhum exercício neste treino ainda.</p>
+        <button type="button" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
+      </div>
+      <button type="button" id="btnAddExercicio" onclick="addExercicio()" class="erp-btn erp-btn-ghost erp-btn-sm">+ Adicionar exercício</button>
+      </div>
       <div class="pv-mfoot">
         <button type="button" onclick="closeModal('exercicioModal')" class="erp-btn erp-btn-ghost">Cancelar</button>
         <button type="submit" class="erp-btn">Salvar Exercícios</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ===== Modal: catálogo de exercícios ===== -->
+<div id="catalogoModal" class="erp-modal pv-modal-sobre hidden" role="dialog" aria-modal="true" aria-labelledby="catalogoModalTitulo">
+  <div class="erp-modal-card pv-modal-estruturado pv-catalogo-card">
+    <div class="pv-mhead">
+      <div>
+        <p class="erp-eyebrow">Catálogo Way</p>
+        <h2 id="catalogoModalTitulo">Escolher exercício</h2>
+        <p>Toque em um exercício para preencher o nome. Role para ver os demais.</p>
+      </div>
+      <button type="button" onclick="fecharCatalogoExercicio()" class="pv-x" aria-label="Fechar">✕</button>
+    </div>
+    <div class="pv-catalogo-busca">
+      <label class="erp-muted" for="buscaCatalogo">Buscar no catálogo</label>
+      <input id="buscaCatalogo" type="search" placeholder="Ex.: ombro, supino, halteres..." class="erp-input" autocomplete="off">
+      <p id="catalogoStatus" class="erp-muted text-sm">Carregando catálogo...</p>
+    </div>
+    <div id="catalogoResultados" class="pv-catalogo-resultados" role="listbox" aria-label="Exercícios do catálogo"></div>
+    <div class="pv-mfoot">
+      <button type="button" onclick="fecharCatalogoExercicio()" class="erp-btn erp-btn-ghost">Cancelar</button>
+      <button type="button" onclick="digitarExercicioManualmente()" class="erp-btn erp-btn-ghost">Digitar manualmente</button>
+    </div>
   </div>
 </div>
 
@@ -1014,14 +1047,38 @@
             });
           </script>
 <script>
+    function renumerarExercicios() {
+      const cards = document.querySelectorAll(
+        '#exerciciosContainer .pv-exercicio-linha');
+      cards.forEach(function (card, i) {
+        const numero = card.querySelector('.pv-exercicio-numero');
+        if (numero) numero.textContent = 'Exercício ' + (i + 1);
+      });
+      const vazio = document.getElementById('exerciciosVazio');
+      if (vazio) vazio.classList.toggle('hidden', cards.length > 0);
+      const btn = document.getElementById('btnAddExercicio');
+      if (btn) btn.classList.toggle('hidden', cards.length === 0);
+    }
+    function excluirExercicio(botao) {
+      const card = botao.closest('.pv-exercicio-linha');
+      if (card) card.remove();
+      renumerarExercicios();
+    }
     function addExercicio() {
       const container = document.getElementById("exerciciosContainer");
       const div = document.createElement("div");
       div.className = "pv-exercicio-linha";
       div.innerHTML = `
+        <div class="pv-exercicio-topo">
+          <span class="pv-exercicio-numero">Exercício</span>
+          <button type="button" class="pv-excluir-exercicio" aria-label="Excluir este exercício"><i class="fas fa-trash-alt" aria-hidden="true"></i> Excluir</button>
+        </div>
         <div>
-          <label class="erp-muted">Exercício</label>
-          <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input" required>
+          <label class="erp-muted">Nome do exercício</label>
+          <div class="pv-nome-exercicio-linha">
+            <input name="nome_exercicio[]" type="text" placeholder="Nome do exercício" class="erp-input pv-nome-exercicio" autocomplete="off" required>
+            <button type="button" class="erp-btn erp-btn-ghost pv-abrir-catalogo" aria-label="Abrir catálogo de exercícios"><i class="fas fa-book-open" aria-hidden="true"></i></button>
+          </div>
         </div>
         <div class="pv-exercicio-campos">
           <div><label class="erp-muted">Séries</label><input name="serie[]" type="number" min="1" placeholder="4" class="erp-input" required></div>
@@ -1030,10 +1087,27 @@
           <div><label class="erp-muted">Carga (kg)</label><input name="carga[]" type="number" step="0.5" min="0" placeholder="0" class="erp-input"></div>
         </div>`;
       container.appendChild(div);
+      renumerarExercicios();
       div.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return div;
     }
-
+    function reiniciarCardsExercicio() {
+      document.getElementById('exerciciosContainer').innerHTML = '';
+      addExercicio();
+    }
+    document.getElementById('exerciciosContainer')
+      .addEventListener('click', function (ev) {
+        const excluir = ev.target.closest('.pv-excluir-exercicio');
+        if (excluir) { excluirExercicio(excluir); return; }
+        const card = ev.target.closest('.pv-exercicio-linha');
+        if (!card) return;
+        const campo = card.querySelector('input[name="nome_exercicio[]"]');
+        if (ev.target.closest('.pv-abrir-catalogo')) {
+          abrirCatalogoPara(campo);
+        } else if (ev.target === campo && !campo.dataset.manual) {
+          abrirCatalogoPara(campo);
+        }
+      });
     async function carregarTreinosDropdown(codAluno, selecionado = null) {
       const dropdown = document.getElementById('treinosDropdown');
       const codAlunoInput = document.getElementById('codAlunoExercicio');
@@ -1211,6 +1285,10 @@
 
       const codTreino = formData.get("cod_treino");
       const nomes = formData.getAll("nome_exercicio[]");
+      if (!nomes.length) {
+        erpPopupErro("Adicione pelo menos um exercício antes de salvar.");
+        return;
+      }
       const series = formData.getAll("serie[]");
       const repeticoes = formData.getAll("repeticao[]");
       const intervalos = formData.getAll("intervalo[]");
@@ -1246,6 +1324,7 @@
           erpPopupSucesso("Exercícios adicionados com sucesso!");
           closeModal('exercicioModal');
           form.reset();
+          reiniciarCardsExercicio();
         } else if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(result)) {
           return;
         } else {
@@ -1284,44 +1363,121 @@
       }).join('');
     });
 
-    // Catálogo Way de exercícios (GIFs próprios)
-    (function () {
-      const busca = document.getElementById('buscaCatalogo');
+    // Catálogo Way de exercícios (GIFs próprios): modal sobre o modal
+    // de exercícios, busca fixa no topo e grade 2 colunas x 3 linhas
+    // visíveis, o restante rolando dentro da grade.
+    let campoCatalogoAlvo = null;
+    let catalogoExercicios = null;
+    let catalogoCarregando = null;
+    function normalizarBusca(v) {
+      return String(v || '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
+    function escCatalogo(v) {
+      return String(v ?? '').replace(/[&<>"]/g,
+        c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    }
+    function renderCatalogo(termo) {
       const resultados = document.getElementById('catalogoResultados');
       const status = document.getElementById('catalogoStatus');
-      if (!busca || !resultados) return;
-      let catalogo = [];
-      function escCatalogo(v) {
-        return String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+      const t = normalizarBusca(termo);
+      const lista = (catalogoExercicios || []).filter(ex => !t ||
+        [ex.nome, ex.grupo, ex.equipamento, ex.nivel]
+          .some(campo => normalizarBusca(campo).includes(t)));
+      if (!lista.length) {
+        resultados.innerHTML =
+          '<p class="erp-muted text-sm pv-catalogo-vazio">' +
+          'Nenhum exercício encontrado. Tente outro termo ou ' +
+          'digite manualmente.</p>';
+        status.textContent = 'Nenhum exercício para essa busca.';
+        return;
       }
-      function renderCatalogo(termo) {
-        const t = (termo || '').trim().toLowerCase();
-        const lista = catalogo.filter(ex => !t || ex.nome.toLowerCase().includes(t) || (ex.grupo || '').includes(t)).slice(0, 9);
-        if (!lista.length) {
-          resultados.innerHTML = '<p class="erp-muted text-sm">Nenhum exercício encontrado no catálogo.</p>';
-          return;
-        }
-        resultados.innerHTML = lista.map(ex => `
-          <button type="button" class="erp-btn erp-btn-ghost pv-catalogo-item" data-exercicio="${escCatalogo(ex.nome)}">
-            <img src="${escCatalogo(ex.gif_url)}" alt="" loading="lazy">
-            <span><b>${escCatalogo(ex.nome)}</b>
-            <small>${escCatalogo(ex.grupo)}${ex.equipamento ? ' · ' + escCatalogo(ex.equipamento) : ''}</small></span>
-          </button>`).join('');
-        resultados.querySelectorAll('[data-exercicio]').forEach(btn => {
-          if (btn) btn.addEventListener('click', () => {
-            const campos = document.querySelectorAll('#exerciciosContainer input[name="nome_exercicio[]"]');
-            const vazio = Array.from(campos).find(c => !c.value.trim());
-            if (vazio) { vazio.value = btn.dataset.exercicio; }
-            else { addExercicio(); const novos = document.querySelectorAll('#exerciciosContainer input[name="nome_exercicio[]"]'); novos[novos.length - 1].value = btn.dataset.exercicio; }
-          });
+      status.textContent = lista.length +
+        ' exercício(s). Toque em um para preencher o nome.';
+      resultados.innerHTML = lista.map(ex => `
+        <button type="button" class="erp-btn erp-btn-ghost pv-catalogo-item" role="option" data-exercicio="${escCatalogo(ex.nome)}">
+          <img src="${escCatalogo(ex.gif_url)}" alt="" loading="lazy">
+          <span><b>${escCatalogo(ex.nome)}</b>
+          <small>${escCatalogo(ex.grupo)}${ex.equipamento ? ' · ' + escCatalogo(ex.equipamento) : ''}</small></span>
+        </button>`).join('');
+      resultados.scrollTop = 0;
+      resultados.querySelectorAll('[data-exercicio]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (campoCatalogoAlvo) {
+            campoCatalogoAlvo.value = btn.dataset.exercicio;
+            delete campoCatalogoAlvo.dataset.manual;
+            campoCatalogoAlvo.dispatchEvent(
+              new Event('input', { bubbles: true }));
+          }
+          fecharCatalogoExercicio();
         });
-      }
-      fetch("{% url 'catalogo_exercicios' %}", { headers: { 'X-Requested-With': 'fetch' } })
+      });
+    }
+    function carregarCatalogo() {
+      if (catalogoExercicios) return Promise.resolve(catalogoExercicios);
+      if (catalogoCarregando) return catalogoCarregando;
+      const status = document.getElementById('catalogoStatus');
+      status.textContent = 'Carregando catálogo...';
+      catalogoCarregando = fetch("{% url 'catalogo_exercicios' %}",
+          { headers: { 'X-Requested-With': 'fetch' } })
         .then(r => { if (!r.ok) throw new Error('catalogo'); return r.json(); })
-        .then(dados => { catalogo = (dados && dados.exercicios) || []; if (!catalogo.length) throw new Error('catalogo vazio'); status.textContent = catalogo.length + ' exercício(s) no catálogo Way. Toque em um para adicionar.'; renderCatalogo(''); })
-        .catch(() => { status.textContent = 'Catálogo indisponível agora. Você ainda pode digitar o exercício manualmente.'; });
-      busca.addEventListener('input', () => renderCatalogo(busca.value));
-    })();
+        .then(dados => {
+          catalogoExercicios = (dados && dados.exercicios) || [];
+          if (!catalogoExercicios.length) throw new Error('catalogo vazio');
+          return catalogoExercicios;
+        })
+        .catch(() => {
+          catalogoExercicios = [];
+          status.textContent = 'Catálogo indisponível agora. ' +
+            'Você ainda pode digitar o exercício manualmente.';
+          document.getElementById('catalogoResultados').innerHTML =
+            '<p class="erp-muted text-sm pv-catalogo-vazio">' +
+            'Catálogo indisponível agora.</p>';
+          return catalogoExercicios;
+        })
+        .finally(() => { catalogoCarregando = null; });
+      return catalogoCarregando;
+    }
+    function abrirCatalogoPara(campo) {
+      campoCatalogoAlvo = campo || null;
+      const busca = document.getElementById('buscaCatalogo');
+      busca.value = '';
+      openModal('catalogoModal');
+      carregarCatalogo().then(lista => {
+        if (lista.length) renderCatalogo('');
+      });
+      if (window.matchMedia('(min-width: 641px)').matches) busca.focus();
+    }
+    function fecharCatalogoExercicio() {
+      closeModal('catalogoModal');
+      if (campoCatalogoAlvo) campoCatalogoAlvo.focus();
+    }
+    function digitarExercicioManualmente() {
+      if (campoCatalogoAlvo) campoCatalogoAlvo.dataset.manual = '1';
+      fecharCatalogoExercicio();
+      if (campoCatalogoAlvo) campoCatalogoAlvo.select();
+    }
+    document.getElementById('buscaCatalogo')
+      .addEventListener('input', function () {
+        if (catalogoExercicios && catalogoExercicios.length) {
+          renderCatalogo(this.value);
+        }
+      });
+    // Fechar pelo X, clique fora ou Escape (modais.js) tambem devolve
+    // o foco ao campo que abriu o catalogo, sem alterar o valor.
+    document.getElementById('catalogoModal')
+      .addEventListener('click', function (ev) {
+        if (ev.target === this) {
+          setTimeout(() => campoCatalogoAlvo && campoCatalogoAlvo.focus(), 0);
+        }
+      });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' &&
+          !document.getElementById('catalogoModal')
+            .classList.contains('hidden')) {
+        setTimeout(() => campoCatalogoAlvo && campoCatalogoAlvo.focus(), 0);
+      }
+    });
   </script>
 
 <script>

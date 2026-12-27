@@ -192,3 +192,63 @@ class PixSemStepUpTest(SimpleTestCase):
                 HTTP_X_REQUESTED_WITH="fetch")
         self.assertEqual(resposta.status_code, 403)
         self.assertIn("step_up_url", resposta.json())
+
+
+class CatalogoModalGradeTest(SimpleTestCase):
+    """Print 2026-12-26: GIFs desalinhados, ajuda sobrepondo campos,
+    catalogo sempre a mostra e card de exercicio sem excluir."""
+
+    def setUp(self):
+        self.texto = (BASE / "templates/instrutor/dashboard.html").read_text()
+        self.css = (BASE / "static/css/identidade.css").read_text()
+
+    def test_catalogo_e_modal_sobre_modal_com_busca_fixa(self):
+        for trecho in ('id="catalogoModal"', "pv-modal-sobre",
+                       'id="buscaCatalogo"', "pv-catalogo-busca",
+                       "abrirCatalogoPara(campo)",
+                       "fecharCatalogoExercicio()",
+                       "digitarExercicioManualmente()",
+                       "campoCatalogoAlvo.focus()"):
+            self.assertIn(trecho, self.texto)
+        # Catalogo nao fica mais aberto dentro do modal de exercicios.
+        exercicios = self.texto.split('id="exercicioModal"')[1] \
+            .split('id="catalogoModal"')[0]
+        self.assertNotIn('id="catalogoResultados"', exercicios)
+        self.assertNotIn('id="buscaCatalogo"', exercicios)
+
+    def test_grade_duas_colunas_tres_linhas_gif_a_esquerda(self):
+        self.assertIn(
+            ".pv-catalogo-resultados{display:grid;"
+            "grid-template-columns:repeat(2,minmax(0,1fr))", self.css)
+        self.assertIn("grid-auto-rows:124px", self.css)
+        self.assertIn("max-height:calc(3*124px", self.css)
+        self.assertIn("overflow-y:auto", self.css)
+        self.assertIn("align-items:flex-start;justify-content:flex-start",
+                      self.css)
+        self.assertNotIn(".pv-catalogo-resultados{grid-template-columns:1fr}",
+                         self.css)
+
+    def test_busca_filtra_nome_grupo_equipamento_nivel_sem_acento(self):
+        for trecho in ("normalizarBusca", "normalize('NFD')",
+                       "[ex.nome, ex.grupo, ex.equipamento, ex.nivel]"):
+            self.assertIn(trecho, self.texto)
+
+    def test_card_exercicio_tem_excluir_e_estado_vazio(self):
+        for trecho in ("pv-excluir-exercicio", "excluirExercicio(botao)",
+                       "renumerarExercicios()", 'id="exerciciosVazio"',
+                       "Adicione pelo menos um exercício",
+                       "reiniciarCardsExercicio()"):
+            self.assertIn(trecho, self.texto)
+
+    def test_modal_estruturado_sem_sobreposicao(self):
+        for trecho in ("pv-modal-estruturado", "pv-modal-corpo",
+                       "pv-modal-form"):
+            self.assertIn(trecho, self.texto)
+            self.assertIn(trecho, self.css)
+        self.assertIn(
+            ".pv-modal-estruturado .pv-modal-corpo{flex:1;min-height:0;"
+            "overflow-y:auto", self.css)
+        # Cabecalho/rodape sticky dos demais modais com fundo solido,
+        # nunca degradê transparente sobre os campos.
+        self.assertNotIn("82%,transparent", self.css)
+        self.assertNotIn("84%,transparent", self.css)
