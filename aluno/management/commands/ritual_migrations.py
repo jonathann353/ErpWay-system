@@ -172,25 +172,26 @@ def localizar_ferramenta(nome, variavel_env):
         "aplicado.")
 
 
-def nome_backup(agora=None):
+def nome_backup(agora=None, prefixo="backup-antes-migrations"):
     carimbo = (agora or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    return f"backup-antes-migrations-{carimbo}.dump"
+    return f"{prefixo}-{carimbo}.dump"
 
 
-def criar_backup(pasta, agora=None):
+def criar_backup(pasta, agora=None, config=None,
+                 prefixo="backup-antes-migrations"):
     """pg_dump -Fc do alias erp; senha so no ambiente do filho."""
-    config = settings.DATABASES.get("erp")
+    config = config or settings.DATABASES.get("erp")
     if not config:
         raise CommandError(
             "Alias erp nao configurado (ERP_DB_* no .env local); "
             "sem backup, sem migrate. Nada foi aplicado.")
     pg_dump = localizar_ferramenta("pg_dump", "ERP_PG_DUMP")
     pasta.mkdir(parents=True, exist_ok=True)
-    destino = pasta / nome_backup(agora)
+    destino = pasta / nome_backup(agora, prefixo)
     contador = 1
     while destino.exists():
         destino = pasta / (
-            nome_backup(agora)[:-5] + f"-{contador}.dump")
+            nome_backup(agora, prefixo)[:-5] + f"-{contador}.dump")
         contador += 1
     opcoes = config.get("OPTIONS") or {}
     ambiente = dict(os.environ)
