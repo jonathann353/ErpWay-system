@@ -63,7 +63,7 @@ class RitualSimulacaoTests(SimpleTestCase):
                       texto)
         self.assertIn(
             'Frase de confirmacao: "APLICAR MIGRATIONS '
-            '0014 0015 0016 0017"', texto)
+            '0014 0015 0016 0017 0018"', texto)
         self.assertIn("backups-erpway", texto)
 
     def test_ja_aplicadas_nao_faz_nada_mesmo_com_aplicar(self):
@@ -145,7 +145,7 @@ class RitualAplicarTests(SimpleTestCase):
                         "builtins.input",
                         side_effect=lambda prompt="":
                         ordem.append("confirmar")
-                        or "APLICAR MIGRATIONS 0014 0015 0016 0017"), \
+                        or "APLICAR MIGRATIONS 0014 0015 0016 0017 0018"), \
                     mock.patch.object(
                         ritual, "aplicar_migrate",
                         side_effect=lambda: ordem.append("migrate")):
@@ -224,7 +224,7 @@ class RitualAplicarTests(SimpleTestCase):
                     mock.patch(
                         "builtins.input",
                         return_value="APLICAR MIGRATIONS "
-                                     "0014 0015 0016 0017"), \
+                                     "0014 0015 0016 0017 0018"), \
                     mock.patch.object(ritual, "aplicar_migrate"):
                 with self.assertRaises(CommandError) as ctx:
                     rodar(aplicar=True, backup_dir=tmp)

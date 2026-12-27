@@ -205,7 +205,8 @@ class WebhookTests(CobrancaSaaSBase):
             self.academia_a, "mensalidade", self.dono
         ).dados["cobranca"]
         segredo = "segredo-webhook-teste"
-        ts = "1700000000"
+        import time as _time
+        ts = str(int(_time.time()))
         manifest = f"id:mp-http;request-id:req-1;ts:{ts};"
         v1 = hmac.new(segredo.encode(), manifest.encode(),
                       hashlib.sha256).hexdigest()

@@ -674,6 +674,21 @@ def excluir_instrutor(contexto, cod_instrutor, revogar_convite):
     antes = base._linha('instrutor', 'cod_instrutor', cod_instrutor)
     if not antes:
         raise ErroDominio('', status=403)
+    # M12: nao deixar aluno ativo orfao; redistribuir antes.
+    try:
+        alunos = leituras_orm.alunos(
+            lambda: base._fallback_linhas('aluno'))
+    except Exception:
+        alunos = []
+    vinculados = [
+        a for a in alunos or []
+        if str(a.get('Cod_instrutor')) == str(cod_instrutor)
+        and status_bool(a.get('status')) is True]
+    if vinculados:
+        raise ErroDominio(
+            f'Este instrutor tem {len(vinculados)} aluno(s) ativo(s) '
+            'vinculado(s). Redistribua os alunos para outro '
+            'instrutor antes de excluir ou inativar.')
     ok, msg = _excluir_com_fallback("instrutor", "cod_instrutor", cod_instrutor, 'Instrutor')
     if ok:
         revogar_convite('instrutor', cod_instrutor)
@@ -1120,8 +1135,42 @@ def agendar_aula_experimental(contexto, dados_post):
     hora_aula = dados_post.get('hora_aula')
     if not (nome and cod_instrutor and data_aula and hora_aula):
         raise ErroDominio('Preencha nome, instrutor, data e horário da aula experimental.')
-    if not base._linha('instrutor', 'cod_instrutor', cod_instrutor):
+    instrutor = base._linha('instrutor', 'cod_instrutor', cod_instrutor)
+    if not instrutor:
         raise ErroDominio('Instrutor fora da sua academia.')
+    if status_bool(instrutor.get('status')) is False:
+        raise ErroDominio(
+            'Este instrutor está inativo. Reative ou escolha outro.')
+    # M11: data/hora reais, no futuro (fuso da academia) e sem
+    # conflito de horario do mesmo instrutor.
+    from datetime import datetime, time as _time
+
+    from django.utils import timezone as _tz
+    data_obj = _parse_data(data_aula)
+    try:
+        hora_obj = _time.fromisoformat(str(hora_aula)[:5])
+    except ValueError:
+        hora_obj = None
+    if data_obj is None or hora_obj is None:
+        raise ErroDominio('Informe data e horário válidos da aula.')
+    momento = datetime.combine(data_obj, hora_obj, tzinfo=FUSO_SP)
+    if momento < _tz.now().astimezone(FUSO_SP):
+        raise ErroDominio(
+            'A aula experimental precisa ser em data e horário futuros.')
+    try:
+        agenda = leituras_orm.aulas_experimentais(
+            lambda: base._fallback_linhas('aulas_experimentais'),
+            cod_instrutor=int(cod_instrutor), limite=500)
+    except Exception:
+        agenda = []
+    for outra in agenda or []:
+        if status_aula(outra.get('status')) != 'agendada':
+            continue
+        if str(outra.get('data_aula'))[:10] == data_obj.isoformat() \
+                and str(outra.get('hora_aula'))[:5] == \
+                hora_obj.strftime('%H:%M'):
+            raise ErroDominio(
+                'Este instrutor já tem aula experimental neste horário.')
     if dados_post.get('cod_plano_interesse') and not base._linha(
             'planos', 'id', dados_post.get('cod_plano_interesse')):
         raise ErroDominio('Plano fora da sua academia.')
@@ -1199,14 +1248,20 @@ def _auditar_aula(contexto, acao, aula_id, detalhes):
 def _atualizar_aula(contexto, aula_id, dados):
     def fallback(dados_supabase):
         consulta = base.supabase.table('aulas_experimentais') \
-            .update(dados_supabase).eq('id', aula_id)
+            .update(dados_supabase).eq('id', aula_id) \
+            .neq('status', 'convertida')
         if contexto.academia_id is not None:
             consulta = consulta.eq(
                 'academia_id', contexto.academia_id)
-        return consulta.execute()
+        resposta = consulta.execute()
+        return len(resposta.data or [])
 
-    return escritas_orm.atualizar_aula_experimental(
-        aula_id, dados, fallback)
+    atingidos = escritas_orm.atualizar_aula_experimental(
+        aula_id, dados, fallback, status_diferente_de='convertida')
+    if atingidos == 0:
+        raise ErroDominio(
+            'Esta aula já foi convertida em aluno; nada foi alterado.')
+    return atingidos
 
 
 def _exigir_aula(contexto, aula_id):

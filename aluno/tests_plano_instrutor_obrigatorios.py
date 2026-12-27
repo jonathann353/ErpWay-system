@@ -103,7 +103,7 @@ class AulaExperimentalObrigatoriosTests(SimpleTestCase):
             modulos={'aulas_experimentais': True})
         with self.assertRaises(ErroDominio):
             servicos.agendar_aula_experimental(contexto, {
-                'nome': 'Visita', 'data_aula': '2026-12-26',
+                'nome': 'Visita', 'data_aula': '2999-12-26',
                 'hora_aula': '10:00'})
         with patch.object(
                 servicos.base, '_linha',
@@ -114,7 +114,7 @@ class AulaExperimentalObrigatoriosTests(SimpleTestCase):
             resultado = servicos.agendar_aula_experimental(
                 contexto, {
                     'nome': 'Visita', 'cod_instrutor': '1',
-                    'data_aula': '2026-12-26',
+                    'data_aula': '2999-12-26',
                     'hora_aula': '10:00'})
         self.assertIn('sucesso', resultado.mensagem)
         dados = agendar.call_args.args[0]

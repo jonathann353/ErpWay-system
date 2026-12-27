@@ -78,7 +78,8 @@ def agendar_aula_experimental(dados, fallback_supabase):
         lambda: fallback_supabase(dados))
 
 
-def atualizar_aula_experimental(aula_id, dados, fallback_supabase):
+def atualizar_aula_experimental(aula_id, dados, fallback_supabase,
+                                status_diferente_de=None):
     """Atualiza status/vinculo da aula (idempotente, no tenant).
 
     Pre-0012 so o status e gravado: as colunas do funil nao
@@ -96,9 +97,14 @@ def atualizar_aula_experimental(aula_id, dados, fallback_supabase):
         return 0
 
     def escrita():
-        return _filtrar_tenant(
+        consulta = _filtrar_tenant(
             AulaExperimentalEspelho.objects.using(ALIAS_ERP)).filter(
-            id=int(aula_id)).update(**dados)
+            id=int(aula_id))
+        if status_diferente_de:
+            # M11: trava otimista; convertida e terminal mesmo em
+            # corrida entre presenca e conversao.
+            consulta = consulta.exclude(status=status_diferente_de)
+        return consulta.update(**dados)
 
     return _escrever(
         "aula experimental (atualizacao)", escrita,
@@ -324,12 +330,18 @@ def excluir_ou_inativar(tabela, codigo, fallback):
 
     def escrita():
         try:
-            _filtrar_tenant(modelo.objects.using(ALIAS_ERP)).filter(
+            apagados, _detalhe = _filtrar_tenant(
+                modelo.objects.using(ALIAS_ERP)).filter(
                 **{pk: codigo}).delete()
+            if not apagados:
+                raise ValueError("registro fora da academia")
             return "excluido"
         except IntegrityError:
-            _filtrar_tenant(modelo.objects.using(ALIAS_ERP)).filter(
+            atingidos = _filtrar_tenant(
+                modelo.objects.using(ALIAS_ERP)).filter(
                 **{pk: codigo}).update(status=status_inativo)
+            if not atingidos:
+                raise ValueError("registro fora da academia")
             return "inativado"
 
     return _escrever(

@@ -10,10 +10,11 @@ Um sistema só atende várias academias, com dados isolados por
 academia e configuração e módulos por academia, sem fork por
 cliente.
 
-> Estado atual: a evolução multi-academia foi integrada à
-> `main`, validada localmente e com as migrations aplicadas no
-> banco de teste, com backup e backfill. Ainda não é produto de
-> produção: não há deploy público nem clientes em operação.
+> Estado atual: multi-academia integrada à `main`, staging provado
+> no Render (login, convite, Pix/webhook de teste, cobrança da
+> assinatura, backup/restore, monitoramento e rollback).
+> Produção pública e clientes pagantes ainda não: blueprint e
+> roteiro prontos em `docs/operacao/producao.md`.
 
 ## O que funciona hoje
 
@@ -115,7 +116,7 @@ python manage.py test aluno --settings=erpway.test_settings
 python manage.py check --settings=erpway.test_settings
 ```
 
-São 300 testes automatizados.
+São mais de 640 testes automatizados.
 
 ## Estrutura
 

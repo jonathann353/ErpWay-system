@@ -12,6 +12,7 @@ import hmac
 import json
 import logging
 import re
+import time
 
 from django.conf import settings
 from dateutil import parser
@@ -433,6 +434,19 @@ def assinatura_webhook_valida(headers, payment_id):
     ts = partes.get('ts')
     v1 = partes.get('v1')
     if not ts or not v1:
+        return False
+    # B02: janela de frescor contra replay de assinatura capturada.
+    # ts do Mercado Pago vem em ms; aceita s tambem. Retentativa
+    # legitima chega com ts novo.
+    try:
+        ts_num = float(ts)
+    except (TypeError, ValueError):
+        return False
+    if ts_num > 10_000_000_000:
+        ts_num /= 1000.0
+    tolerancia = int(getattr(
+        settings, 'MERCADO_PAGO_WEBHOOK_TOLERANCIA_SEGUNDOS', 600))
+    if abs(time.time() - ts_num) > tolerancia:
         return False
 
     manifest = f"id:{payment_id};request-id:{x_request_id};ts:{ts};"

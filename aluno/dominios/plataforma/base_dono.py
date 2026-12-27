@@ -134,6 +134,10 @@ def _usuario_dono(request):
         usuario = (get_user_model().objects.using(_alias())
                    .filter(pk=user_id).first())
     except (DatabaseError, ValueError, TypeError):
+        # M08 fail-closed: com banco configurado, falha ao
+        # confirmar a conta nao vira acesso pela sessao.
+        if "erp" in settings.DATABASES:
+            return None
         return _usuario_da_sessao(request)
     if usuario is None:
         if "erp" in settings.DATABASES:
