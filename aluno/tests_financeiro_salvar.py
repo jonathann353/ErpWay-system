@@ -1,0 +1,93 @@
+"""Salvar Financeiro: cada gateway/opcao sem erro 500.
+
+Regressao 2026-12-27: clicar Salvar financeiro dava 500 em
+qualquer opcao (inclusive so preencher a chave Pix).
+"""
+
+from django.contrib.auth import get_user_model
+from django.test import RequestFactory, TestCase
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.contrib.sessions.backends.db import SessionStore
+
+from aluno.dominios.pagamentos.views_gateway import financeiro_gateway
+from aluno.models_plataforma import Academia, GatewayAcademia
+
+
+def _pedido(factory, academia, ator, dados):
+    pedido = factory.post("/financeiro/", dados)
+    pedido.session = SessionStore()
+    pedido.session["papel"] = "admin"
+    pedido.session["user_id"] = ator.pk
+    pedido.session["academia_id"] = academia.pk
+    pedido.academia_obj = academia
+    pedido._messages = FallbackStorage(pedido)
+    return pedido
+
+
+BASE = {
+    "ambiente": "teste", "public_key": "", "access_token": "",
+    "webhook_secret": "", "pix_automatico_psp_url": "",
+    "pix_automatico_chave": "", "pix_automatico_token": "",
+    "chave_pix": "", "nome_recebedor": "", "cidade_recebedor": "",
+    "pix_manual": "on",
+}
+
+
+class SalvarFinanceiroTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+        self.academia = Academia.objects.create(
+            nome="Academia Teste", slug="academia-teste-fin",
+            email_responsavel="dono@teste.com",
+            status=Academia.Status.ATIVA)
+        self.ator = get_user_model().objects.create_user(
+            username="adminfin", password="x")
+
+    def _salvar(self, **extra):
+        dados = dict(BASE, **extra)
+        resposta = financeiro_gateway(
+            _pedido(self.factory, self.academia, self.ator, dados))
+        self.assertEqual(resposta.status_code, 302)
+        return GatewayAcademia.objects.get(academia=self.academia)
+
+    def test_so_chave_pix_banco_direto(self):
+        config = self._salvar(
+            gateway="banco_direto",
+            chave_pix="academia@teste.com")
+        self.assertEqual(config.gateway, "banco_direto")
+        self.assertEqual(config.chave_pix, "academia@teste.com")
+
+    def test_cada_gateway(self):
+        for gateway in ("mercadopago", "asaas", "pagbank",
+                        "pagarme", "stripe", "banco_direto"):
+            with self.subTest(gateway=gateway):
+                config = self._salvar(gateway=gateway)
+                self.assertEqual(config.gateway, gateway)
+
+    def test_salvar_sem_mexer_em_nada(self):
+        config = self._salvar(gateway="mercadopago")
+        self.assertTrue(config.pix_manual)
+
+    def test_todos_metodos_marcados(self):
+        config = self._salvar(
+            gateway="mercadopago", pix_automatico="on",
+            cartao_recorrente="on", boleto_hibrido="on",
+            cartao_parcelado="on", baixa_manual="on")
+        self.assertTrue(config.cartao_recorrente)
+        self.assertTrue(config.baixa_manual)
+
+
+class AtorAliasTests(TestCase):
+    def test_ator_lido_do_alias_da_plataforma(self):
+        from unittest import mock
+        from aluno.dominios.pagamentos import views_gateway
+        pedido = mock.Mock()
+        pedido.session = {"user_id": 9}
+        usuario = mock.Mock()
+        usuario.objects.using.return_value.filter.return_value \
+            .first.return_value = "ator"
+        with mock.patch(
+                "django.contrib.auth.get_user_model",
+                return_value=usuario):
+            self.assertEqual(views_gateway._ator(pedido), "ator")
+        usuario.objects.using.assert_called_once()

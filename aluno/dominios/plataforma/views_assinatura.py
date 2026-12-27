@@ -26,7 +26,8 @@ def assinatura_pix(request, cobranca_id):
                       "vinculada. Fale com o dono da plataforma."},
             status=403)
     from django.contrib.auth import get_user_model
-    ator = get_user_model().objects.filter(
+    from ..contas import convites
+    ator = get_user_model().objects.using(convites.alias()).filter(
         pk=request.session.get("user_id")).first()
     try:
         resultado = cobranca_saas.gerar_pix(

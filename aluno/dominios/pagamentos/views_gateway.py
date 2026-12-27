@@ -44,9 +44,7 @@ def financeiro_gateway(request):
         }
         for nome, _r, _ok, _d in gateway_mod.METODOS:
             dados[nome] = request.POST.get(nome) == "on"
-        from django.contrib.auth import get_user_model
-        ator = get_user_model().objects.filter(
-            pk=request.session.get("user_id")).first()
+        ator = _ator(request)
         try:
             gateway_mod.salvar_configuracao(academia, dados, ator)
         except DatabaseError:
@@ -74,8 +72,12 @@ def _academia_admin(request):
 
 
 def _ator(request):
+    # auth_user vive no PostgreSQL (alias erp), nao no SQLite
+    # default: ler sem using() quebrava todo Salvar financeiro
+    # com 500 (no such table: auth_user).
     from django.contrib.auth import get_user_model
-    return get_user_model().objects.filter(
+    return get_user_model().objects.using(
+        gateway_mod._alias()).filter(
         pk=request.session.get("user_id")).first()
 
 
