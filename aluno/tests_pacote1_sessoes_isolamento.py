@@ -93,6 +93,7 @@ class SessoesBancoTests(TestCase):
         tabelas.discard("plataforma_dispositivo_confiavel")
         tabelas.discard("plataforma_assinatura_saas")
         tabelas.discard("plataforma_cobranca_saas")
+        tabelas.discard("plataforma_gateway_academia")
         colunas = {}
         for (tabela, coluna), tamanho in \
                 COLUNAS_INTERNAS_ATUAIS.items():
@@ -125,13 +126,13 @@ class SessoesBancoTests(TestCase):
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0014", []))
         del colunas["plataforma_dois_fatores_dono"]["ultimo_passo_totp"]
-        registros |= {("aluno", MIGRATIONS_ALUNO[-5])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[-6])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0015", []))
         colunas["plataforma_dois_fatores_dono"][
             "ultimo_passo_totp"] = None
-        registros |= {("aluno", MIGRATIONS_ALUNO[-4])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[-5])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0016", []))
@@ -139,16 +140,20 @@ class SessoesBancoTests(TestCase):
         colunas.setdefault(
             "plataforma_dispositivo_confiavel", {}
         )["familia_hash"] = None
-        registros |= {("aluno", MIGRATIONS_ALUNO[-3])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[-4])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0017", []))
         tabelas.add("plataforma_assinatura_saas")
         tabelas.add("plataforma_cobranca_saas")
-        registros |= {("aluno", MIGRATIONS_ALUNO[-2])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[-3])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0018", []))
+        registros |= {("aluno", MIGRATIONS_ALUNO[-2])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("pronto_0019", []))
 
 
 class IntrospecaoFailClosedTests(SimpleTestCase):

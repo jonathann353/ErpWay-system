@@ -1253,3 +1253,56 @@ class CobrancaSaaS(models.Model):
     def __str__(self):
         return (f"Cobrança {self.tipo} {self.competencia} "
                 f"de {self.academia} ({self.status})")
+
+
+class GatewayAcademia(models.Model):
+    """Gateway de pagamento da propria academia (migration 0019).
+
+    Regra de negocio: mensalidade do aluno e cobrada na conta da
+    academia, nunca na da Gestao Way; a assinatura SaaS do sistema
+    segue separada. Credenciais ficam cifradas (mesma chave do
+    2FA do dono) e nunca voltam para a tela. Metodos novos nascem
+    desligados: ligar a flag nao inventa integracao aprovada.
+    """
+
+    class Gateway(models.TextChoices):
+        MERCADO_PAGO = "mercadopago", "Mercado Pago"
+
+    class Ambiente(models.TextChoices):
+        TESTE = "teste", "Teste"
+        PRODUCAO = "producao", "Produção"
+
+    academia = models.OneToOneField(
+        Academia, on_delete=models.CASCADE,
+        related_name="gateway_pagamento")
+    gateway = models.CharField(
+        max_length=30, choices=Gateway.choices,
+        default=Gateway.MERCADO_PAGO)
+    ambiente = models.CharField(
+        max_length=20, choices=Ambiente.choices,
+        default=Ambiente.TESTE)
+    access_token_cifrado = models.TextField(blank=True)
+    public_key = models.CharField(max_length=200, blank=True)
+    webhook_secret_cifrado = models.TextField(blank=True)
+    pix_manual = models.BooleanField(default=True)
+    pix_automatico = models.BooleanField(default=False)
+    cartao_recorrente = models.BooleanField(default=False)
+    boleto_hibrido = models.BooleanField(default=False)
+    cartao_parcelado = models.BooleanField(default=False)
+    baixa_manual = models.BooleanField(default=False)
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="gateways_atualizados")
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_gateway_academia"
+
+    def __str__(self):
+        return f"Gateway {self.gateway} de {self.academia}"
+
+    @property
+    def configurado(self):
+        return bool(self.access_token_cifrado)

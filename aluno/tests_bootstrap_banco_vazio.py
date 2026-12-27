@@ -1,7 +1,7 @@
 """Bootstrap de banco vazio: mocks, sem banco real.
 
 A prova de ponta a ponta roda em PostgreSQL descartavel fora da
-suite (banco vazio -> ja_aplicadas, 17/17, RLS, trigger de IMC,
+suite (banco vazio -> ja_aplicadas, 18/18, RLS, trigger de IMC,
 recusa de segunda execucao); aqui ficam as travas do comando.
 """
 
@@ -137,7 +137,7 @@ class BootstrapTravasTests(SimpleTestCase):
                if "ENABLE ROW LEVEL SECURITY" in sql]
         self.assertEqual(len(rls), 2)
         self.assertIn("ja_aplicadas", texto)
-        self.assertIn("17 de 17", texto)
+        self.assertIn("18 de 18", texto)
 
     def test_pos_checagem_divergente_nao_finge_sucesso(self):
         cursor = CursorFalso(tabelas=["aluno"])

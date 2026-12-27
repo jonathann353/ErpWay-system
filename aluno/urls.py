@@ -7,6 +7,7 @@ from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
 from .dominios.core import dispositivo_views, imagens_views, lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
+from .dominios.pagamentos import views_gateway
 from .dominios.plataforma import academias as plataforma_academias
 from .dominios.plataforma import views_assinatura
 from .dominios.plataforma import views_dono as plataforma_views
@@ -30,6 +31,7 @@ urlpatterns = [
          lgpd_views.exportar_academia,
          name='exportar_academia'),
     path('dashboard/', views_admin.dashboard, name='dashboard'),
+    path('financeiro/', views_gateway.financeiro_gateway, name='financeiro_gateway'),
     path('assinatura/cobranca/<int:cobranca_id>/pix/',
          views_assinatura.assinatura_pix, name='assinatura_pix'),
     path('Aluno/', views_admin.Aluno, name='aluno'),

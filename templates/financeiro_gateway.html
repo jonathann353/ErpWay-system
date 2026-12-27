@@ -1,0 +1,61 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Financeiro | {{ academia_nome }}</title>
+<link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
+</head>
+<body class="way-preview">
+<main class="erp-page" style="max-width:880px;margin:0 auto;padding:24px 16px 96px">
+  <p class="erp-eyebrow">{{ academia_nome }} · Financeiro</p>
+  <h1 class="erp-title">Como sua academia recebe</h1>
+  <p class="erp-muted">A mensalidade do aluno cai na conta da sua academia, no gateway que você conectar aqui. A assinatura do WayGym é separada e não passa por esta conta. Nenhum número de cartão fica guardado no WayGym.</p>
+  {% for message in messages %}<p class="erp-muted" role="status">{{ message }}</p>{% endfor %}
+  {% if resumo.origem == "legado" %}
+  <p class="erp-muted"><b>Conta ainda não conectada:</b> o Pix usa a conta configurada na implantação. Conecte a conta da academia abaixo para receber direto nela.</p>
+  {% else %}
+  <p class="erp-muted"><b>Conta da academia conectada</b> ({{ resumo.ambiente }}). Para trocar uma credencial, cole a nova; campo vazio mantém a atual.</p>
+  {% endif %}
+  <form method="post" class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+    {% csrf_token %}
+    <div><label class="erp-muted" for="gateway">Gateway</label>
+      <select id="gateway" name="gateway" class="erp-input">
+        <option value="mercadopago" {% if resumo.gateway == "mercadopago" %}selected{% endif %}>Mercado Pago</option>
+      </select></div>
+    <div><label class="erp-muted" for="ambiente">Ambiente</label>
+      <select id="ambiente" name="ambiente" class="erp-input">
+        <option value="teste" {% if resumo.ambiente == "teste" %}selected{% endif %}>Teste</option>
+        <option value="producao" {% if resumo.ambiente == "producao" %}selected{% endif %}>Produção</option>
+      </select></div>
+    <div><label class="erp-muted" for="access_token">Access Token da academia</label>
+      <input id="access_token" name="access_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.configurado %}Já configurado — cole para trocar{% else %}Cole o token da conta da academia{% endif %}"></div>
+    <div><label class="erp-muted" for="public_key">Public Key</label>
+      <input id="public_key" name="public_key" class="erp-input" value="{{ resumo.public_key }}" placeholder="Public Key da aplicação"></div>
+    <div><label class="erp-muted" for="webhook_secret">Segredo do webhook</label>
+      <input id="webhook_secret" name="webhook_secret" type="password" autocomplete="off" class="erp-input" placeholder="Cole para trocar; vazio mantém"></div>
+    <fieldset class="md:col-span-2">
+      <legend class="erp-muted">Formas de pagamento aceitas</legend>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">
+      {% for metodo in resumo.metodos %}
+        <label class="erp-kpi-card" style="display:block">
+          <input type="checkbox" name="{{ metodo.nome }}" {% if metodo.ativo %}checked{% endif %}>
+          <b>{{ metodo.rotulo }}</b>
+          {% if metodo.implementado %}<span class="erp-chip ativo">Disponível</span>{% else %}<span class="erp-chip">Em breve</span>{% endif %}
+          <span class="erp-muted" style="display:block">{{ metodo.descricao }}</span>
+        </label>
+      {% endfor %}
+      </div>
+      <p class="erp-muted">Método “em breve” pode ficar marcado para a próxima fase, mas ainda não cobra: o aluno é avisado com clareza e paga pelo método disponível.</p>
+    </fieldset>
+    <div class="flex gap-4 md:col-span-2">
+      <button type="submit" class="erp-btn">Salvar financeiro</button>
+      <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
+    </div>
+  </form>
+  {% include "rodape.html" %}
+</main>
+</body>
+</html>

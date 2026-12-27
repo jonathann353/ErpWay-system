@@ -27,13 +27,13 @@ Travas, nesta ordem, parando na primeira falha sem gravar nada:
    da aula -- quem cria essas colunas sao as migrations 0006,
    0010, 0011 e 0012, na ordem). Sem nenhum dado, sem segredo.
 6. ``migrate --database=erp`` (nunca sem o alias): apps internos
-   do Django e app ``aluno`` 0001-0016 na ordem das dependencias.
+   do Django e app ``aluno`` 0001-0019 na ordem das dependencias.
 7. RLS ligado em todas as tabelas publicas, sem policy: o acesso
    anonimo via PostgREST fica negado como no banco atual; a
    conexao do Django (dono das tabelas) e a chave secreta do
    Supabase seguem funcionando.
 8. Pos-checagem com a mesma classificacao do ritual: cenario
-   ``ja_aplicadas``, 17 de 17 tabelas ``plataforma_*`` e nenhuma
+   ``ja_aplicadas``, 18 de 18 tabelas ``plataforma_*`` e nenhuma
    migration pendente. Se nao fechar, o comando diz o estado
    real em vez de fingir sucesso -- e nao tenta desfazer sozinho:
    banco novo pela metade se apaga no painel e recomeca.
@@ -323,8 +323,8 @@ class Command(BaseCommand):
             "Plano: criar as 9 tabelas vivas base ("
             + ", ".join(TABELAS_BASE)
             + "), rodar migrate --database=erp (apps internos + "
-            "aluno 0001-0016 na ordem), ligar RLS sem policy e "
-            "pos-checar ja_aplicadas com 17 de 17 plataforma_*.")
+            "aluno 0001-0019 na ordem), ligar RLS sem policy e "
+            "pos-checar ja_aplicadas com 18 de 18 plataforma_*.")
         if not options["aplicar"]:
             self.stdout.write(self.style.WARNING(
                 "Simulacao: nada foi gravado. Para aplicar: "
@@ -386,6 +386,6 @@ class Command(BaseCommand):
                 "e recomece do zero.")
         self.stdout.write(self.style.SUCCESS(
             "Banco criado do zero e conferido: ja_aplicadas, "
-            "17 de 17 plataforma_*. Proximos passos do roteiro: "
+            "18 de 18 plataforma_*. Proximos passos do roteiro: "
             "criar_dono_plataforma, ativar 2FA e seed demo se "
             "for staging."))

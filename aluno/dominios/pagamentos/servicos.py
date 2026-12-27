@@ -20,6 +20,7 @@ from dateutil import parser
 from ..core import base, escritas_orm, leituras_orm, tenant
 from ..core.base import formatar_brl, limpar_none, nome_completo
 from ..core.servicos import ErroDominio, Resultado
+from . import gateway as gateway_mod
 from . import pix as pix_mod
 from .mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
 
@@ -97,12 +98,12 @@ def _atualizar_status_supabase(mp_payment_id, dados):
     return query.execute()
 
 
-def _cancelar_pix_no_mercado_pago(mp_payment_id):
+def _cancelar_pix_no_mercado_pago(mp_payment_id, academia_id=None):
     """Cancela no Mercado Pago. Retorna (ok, status_final)."""
     if not mp_payment_id or str(mp_payment_id).startswith('intencao:'):
         return True, 'cancelled'
     try:
-        resp = base.sdk.payment().update(str(mp_payment_id), {"status": "cancelled"})
+        resp = gateway_mod.sdk_da_academia(academia_id).payment().update(str(mp_payment_id), {"status": "cancelled"})
     except Exception:
         logger.exception('Falha ao cancelar Pix %s no Mercado Pago', mp_payment_id)
         return False, None
@@ -113,7 +114,7 @@ def _cancelar_pix_no_mercado_pago(mp_payment_id):
     # Recusa pode ser porque ja foi pago/cancelado: confere o estado
     # real antes de decidir, para nao divergir do Mercado Pago.
     try:
-        atual = (base.sdk.payment().get(str(mp_payment_id)) or {}).get('response') or {}
+        atual = (gateway_mod.sdk_da_academia(academia_id).payment().get(str(mp_payment_id)) or {}).get('response') or {}
     except Exception:
         atual = {}
     status_atual = pix_mod.normalizar_status(atual.get('status'))
@@ -126,10 +127,11 @@ def _cancelar_pix_no_mercado_pago(mp_payment_id):
     return False, status or None
 
 
-def _cancelar_pix_local(pagamento):
+def _cancelar_pix_local(pagamento, academia_id=None):
     """Cancela MP + registro local. Retorna (ok, status_final)."""
     ok, status_final = _cancelar_pix_no_mercado_pago(
-        pagamento.get('mp_payment_id'))
+        pagamento.get('mp_payment_id'),
+        academia_id or pagamento.get('academia_id'))
     if not ok:
         # Sincroniza o estado real (ex.: aprovado) sem fingir
         # cancelado; a maquina de estados impede regressao.
@@ -164,7 +166,7 @@ def _pagamentos_do_aluno(cod_aluno):
         .eq('aluno', cod_aluno).execute().data or [])
 
 
-def _cancelar_pix_pendentes(pagamentos):
+def _cancelar_pix_pendentes(pagamentos, academia_id=None):
     """Cancela pendentes antigos, fail-closed (B06).
 
     Retorna (ok, motivo): leitura/cancelamento sem confirmacao
@@ -176,7 +178,7 @@ def _cancelar_pix_pendentes(pagamentos):
             continue
         if not pagamento.get('mp_payment_id'):
             return False, 'erro'
-        ok, status_final = _cancelar_pix_local(pagamento)
+        ok, status_final = _cancelar_pix_local(pagamento, academia_id)
         if not ok and pix_mod.eh_aprovado(status_final):
             return False, 'aprovado'
         if not ok:
@@ -184,7 +186,7 @@ def _cancelar_pix_pendentes(pagamentos):
     return True, None
 
 
-def _buscar_pix_no_provedor(referencia):
+def _buscar_pix_no_provedor(referencia, academia_id=None):
     """Busca no provedor pela referencia deterministica (H04).
 
     Retorna (estado, pagamento): "encontrado" com o pagamento
@@ -194,7 +196,7 @@ def _buscar_pix_no_provedor(referencia):
     nunca libera a intencao nem autoriza um segundo QR.
     """
     try:
-        resposta = base.sdk.payment().search(
+        resposta = gateway_mod.sdk_da_academia(academia_id).payment().search(
             {"external_reference": referencia}) or {}
     except Exception:
         logger.exception(
@@ -421,8 +423,8 @@ def consultar_planos_supabase():
 
 
 def assinatura_webhook_valida(headers, payment_id):
-    segredo = settings.MERCADO_PAGO_WEBHOOK_SECRET
-    if not segredo:
+    segredos = gateway_mod.segredos_webhook()
+    if not segredos:
         return False
 
     x_signature = headers.get('x-signature', '')
@@ -450,11 +452,11 @@ def assinatura_webhook_valida(headers, payment_id):
         return False
 
     manifest = f"id:{payment_id};request-id:{x_request_id};ts:{ts};"
-    esperado = hmac.new(
-        segredo.encode(), manifest.encode(), hashlib.sha256
-    ).hexdigest()
-
-    return hmac.compare_digest(esperado, v1)
+    return any(
+        hmac.compare_digest(
+            hmac.new(segredo.encode(), manifest.encode(),
+                     hashlib.sha256).hexdigest(), v1)
+        for segredo in segredos)
 
 
 def cancelar_pix(contexto, cod_aluno, mp_payment_id):
@@ -474,7 +476,7 @@ def cancelar_pix(contexto, cod_aluno, mp_payment_id):
         return Resultado(dados={'status': 'cancelled'}, mensagem='Este Pix já estava cancelado.')
     if status_atual not in STATUS_PIX_PENDENTE:
         raise ErroDominio('Só é possível cancelar um Pix pendente. Pagamento aprovado não é cancelado.')
-    ok, status_final = _cancelar_pix_local(pagamento)
+    ok, status_final = _cancelar_pix_local(pagamento, contexto.academia_id)
     if not ok:
         if pix_mod.eh_aprovado(status_final):
             raise ErroDominio('Este Pix já foi aprovado e não pode ser cancelado.', dados={'status': status_final})
@@ -540,6 +542,7 @@ def gerar_pix(contexto, cod_aluno, dados):
     # Leitura sem confirmacao nao gera QR novo (fail-closed).
     academia_id = contexto.academia_id or \
         linha_aluno_pix.get('academia_id')
+    gateway_mod.exigir_metodo(academia_id, 'pix_manual')
     competencia = pix_mod.competencia_atual()
     try:
         todos = _pagamentos_do_aluno(cod_aluno)
@@ -576,7 +579,7 @@ def gerar_pix(contexto, cod_aluno, dados):
 
     # Pendentes de outra competencia/valor so saem com
     # cancelamento confirmado no provedor.
-    ok_cancelamento, motivo = _cancelar_pix_pendentes(todos)
+    ok_cancelamento, motivo = _cancelar_pix_pendentes(todos, academia_id)
     if not ok_cancelamento:
         mensagem = (
             'Sua mensalidade já consta como paga. '
@@ -696,10 +699,10 @@ def gerar_pix(contexto, cod_aluno, dados):
             opcoes.custom_headers = {
                 'x-idempotency-key':
                     pix_mod.chave_idempotencia(referencia)}
-            pagamento_response = base.sdk.payment().create(
+            pagamento_response = gateway_mod.sdk_da_academia(academia_id).payment().create(
                 pagamento_data, opcoes)
         except ImportError:
-            pagamento_response = base.sdk.payment().create(pagamento_data)
+            pagamento_response = gateway_mod.sdk_da_academia(academia_id).payment().create(pagamento_data)
     except Exception:
         # H04: timeout/rede e ambiguo -- o Pix pode ter nascido.
         # Busca pela referencia: se nasceu, adota e devolve; se
@@ -708,7 +711,7 @@ def gerar_pix(contexto, cod_aluno, dados):
         logger.exception(
             'Falha ao chamar o Mercado Pago para o aluno %s', cod_aluno)
         estado_busca, do_provedor = _buscar_pix_no_provedor(
-            referencia)
+            referencia, academia_id)
         if estado_busca == "encontrado":
             linha = _linha_do_provedor(
                 referencia, do_provedor, cod_aluno, email, valor,
@@ -805,7 +808,7 @@ def gerar_pix(contexto, cod_aluno, dados):
         and http_status not in (408, 429))
     if not recusa_explicita:
         estado_busca, do_provedor = _buscar_pix_no_provedor(
-            referencia)
+            referencia, academia_id)
         if estado_busca == "encontrado":
             linha = _linha_do_provedor(
                 referencia, do_provedor, cod_aluno, email, valor,
@@ -870,7 +873,7 @@ def processar_webhook(contexto, corpo, headers):
             raise ErroDominio("Assinatura inválida", status=401)
         # Nunca aprovar pelo payload: estado e valor vem da
         # consulta verificada ao provedor.
-        resposta = (base.sdk.payment().get(payment_id) or {}).get(
+        resposta = (gateway_mod.sdk_da_academia(None).payment().get(payment_id) or {}).get(
             'response') or {}
         status = pix_mod.normalizar_status(resposta.get('status'))
         if not status:
@@ -1024,7 +1027,7 @@ def sincronizar_status(contexto, payment_id):
     contexto.exigir_escrita()
 
     try:
-        pagamento = base.sdk.payment().get(payment_id)
+        pagamento = gateway_mod.sdk_da_academia(contexto.academia_id).payment().get(payment_id)
         status = pagamento["response"]["status"]
 
         pag = leituras_orm.pagamento_por_mp_payment_id(
