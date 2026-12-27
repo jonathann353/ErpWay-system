@@ -7,7 +7,7 @@ from .dominios.contas import views as contas_views
 from .dominios.core import base as core_base
 from .dominios.core import dispositivo_views, imagens_views, lgpd_views
 from .dominios.pagamentos import views as pagamentos_views
-from .dominios.pagamentos import views_gateway
+from .dominios.pagamentos import views_gateway, views_metodos
 from .dominios.plataforma import academias as plataforma_academias
 from .dominios.plataforma import views_assinatura
 from .dominios.plataforma import views_dono as plataforma_views
@@ -110,6 +110,13 @@ urlpatterns = [
     path('webhook/', pagamentos_views.webhook_mercadopago, name='webhook_mercadopago'),
     path('dashboard/pagamentos/<int:cod_aluno>/', pagamentos_views.listar_pagamentos, name='listar_pagamentos'),
     path('pagamento/atualizar/<str:payment_id>/', pagamentos_views.atualizar_status_pagamento, name='atualizar_status_pagamento'),
+    path('pagamento/<int:cod_aluno>/metodos/', views_metodos.metodos_pagamento, name='metodos_pagamento'),
+    path('pagamento/<int:cod_aluno>/cartao-recorrente/', views_metodos.autorizar_cartao, name='autorizar_cartao_recorrente'),
+    path('pagamento/<int:cod_aluno>/pix-automatico/', views_metodos.autorizar_pix_automatico, name='autorizar_pix_automatico'),
+    path('pagamento/<int:cod_aluno>/cartao-parcelado/', views_metodos.pagar_parcelado, name='pagar_cartao_parcelado'),
+    path('pagamento/<int:cod_aluno>/boleto-hibrido/', views_metodos.emitir_boleto, name='emitir_boleto_hibrido'),
+    path('pagamento/<int:cod_aluno>/assinatura/<int:assinatura_id>/cancelar/', views_metodos.cancelar_assinatura, name='cancelar_assinatura_aluno'),
+    path('pagamento/<int:cod_aluno>/baixa-manual/', views_metodos.baixa_manual, name='baixa_manual_aluno'),
     path('relatorio/pdf/<int:cod_aluno>/', relatorios.gerar_relatorio_pdf, name='gerar_relatorio_pdf'),
     path('relatorio/pdf/instrutor/<int:cod_instrutor>/', relatorios.gerar_relatorio_pdf_instrutor, name='gerar_relatorio_pdf_instrutor'),
     path('instrutor/editar/<int:cod_instrutor>/', views_admin.editar_instrutor, name='editar_instrutor'),

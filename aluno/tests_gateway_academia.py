@@ -17,10 +17,10 @@ class GatewayFlagsTests(SimpleTestCase):
                            "baixa_manual"):
                 self.assertFalse(gateway.metodo_ativo(1, metodo))
 
-    def test_metodo_fase_seguinte_recusa_honesta(self):
-        with self.assertRaises(ErroDominio) as ctx:
-            gateway.exigir_metodo(1, "cartao_recorrente")
-        self.assertIn("fase seguinte", ctx.exception.mensagem)
+    def test_metodo_sem_conta_conectada_recusa_honesta(self):
+        with mock.patch.object(gateway, "_config", return_value=None):
+            with self.assertRaises(ErroDominio) as ctx:
+                gateway.exigir_metodo(1, "cartao_recorrente")
         self.assertEqual(ctx.exception.status, 403)
 
     def test_pix_desligado_recusa(self):
@@ -59,5 +59,5 @@ class GatewayFlagsTests(SimpleTestCase):
         self.assertNotIn("token", texto.lower().replace(
             "access_token", ""))
         self.assertEqual(len(resumo["metodos"]), 6)
-        self.assertTrue(resumo["metodos"][0]["implementado"])
-        self.assertFalse(resumo["metodos"][1]["implementado"])
+        self.assertTrue(all(
+            m["implementado"] for m in resumo["metodos"]))

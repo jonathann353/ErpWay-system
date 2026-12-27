@@ -1290,6 +1290,14 @@ class GatewayAcademia(models.Model):
     boleto_hibrido = models.BooleanField(default=False)
     cartao_parcelado = models.BooleanField(default=False)
     baixa_manual = models.BooleanField(default=False)
+    # Pix Automatico (API Pix do Banco Central): o Mercado Pago
+    # nao oferece o metodo em Assinaturas, entao a academia
+    # conecta o PSP dela (banco/PSP com /rec e /cobr). Token
+    # cifrado, nunca devolvido a tela; certificado mTLS, quando o
+    # PSP exige, fica no servidor (variavel de ambiente), nao aqui.
+    pix_automatico_psp_url = models.URLField(blank=True)
+    pix_automatico_chave = models.CharField(max_length=140, blank=True)
+    pix_automatico_token_cifrado = models.TextField(blank=True)
     atualizado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="gateways_atualizados")
@@ -1306,3 +1314,152 @@ class GatewayAcademia(models.Model):
     @property
     def configurado(self):
         return bool(self.access_token_cifrado)
+
+
+class AssinaturaAluno(models.Model):
+    """Recorrência da mensalidade autorizada pelo aluno (0020).
+
+    Fluxo padrão de mercado: aluno escolhe o método, autoriza uma
+    vez (cartão tokenizado no Mercado Pago ou Pix Automático no
+    app do banco), o provedor cobra no vencimento e retenta em
+    falha. Nenhum dado de cartão mora aqui: só o id da assinatura
+    no provedor (preapproval/idRec) e o estado espelhado.
+    """
+
+    class Metodo(models.TextChoices):
+        CARTAO_RECORRENTE = "cartao_recorrente", "Cartão recorrente"
+        PIX_AUTOMATICO = "pix_automatico", "Pix Automático"
+
+    class Status(models.TextChoices):
+        PENDENTE_AUTORIZACAO = (
+            "pendente_autorizacao", "Aguardando autorização")
+        ATIVA = "ativa", "Ativa"
+        PAUSADA = "pausada", "Pausada"
+        INADIMPLENTE = "inadimplente", "Inadimplente"
+        CANCELADA = "cancelada", "Cancelada"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="assinaturas_alunos")
+    cod_aluno = models.BigIntegerField()
+    metodo = models.CharField(max_length=30, choices=Metodo.choices)
+    status = models.CharField(
+        max_length=30, choices=Status.choices,
+        default=Status.PENDENTE_AUTORIZACAO)
+    valor = models.DecimalField(max_digits=10, decimal_places=2)
+    dia_vencimento = models.PositiveSmallIntegerField(default=10)
+    provedor_id = models.CharField(
+        max_length=120, blank=True, db_index=True)
+    referencia_externa = models.CharField(max_length=100, unique=True)
+    email_pagador = models.EmailField(blank=True)
+    autorizacao_qr = models.TextField(blank=True)
+    proxima_cobranca = models.DateField(null=True, blank=True)
+    tentativas_falha = models.PositiveIntegerField(default=0)
+    ultima_falha = models.CharField(max_length=300, blank=True)
+    cancelada_em = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_assinatura_aluno"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "cod_aluno", "status"],
+                         name="assin_aluno_acad_status_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(valor__gt=0),
+                name="assin_aluno_valor_positivo"),
+            models.UniqueConstraint(
+                fields=["academia", "cod_aluno", "metodo"],
+                condition=models.Q(status__in=[
+                    "pendente_autorizacao", "ativa", "pausada",
+                    "inadimplente"]),
+                name="assin_aluno_viva_unica"),
+        ]
+
+    def __str__(self):
+        return (f"Assinatura {self.metodo} aluno {self.cod_aluno} "
+                f"({self.status})")
+
+
+class CobrancaAluno(models.Model):
+    """Cobrança de um ciclo da mensalidade (recibo/histórico).
+
+    Nasce do método escolhido (boleto híbrido, cartão parcelado,
+    ciclo da recorrência ou baixa manual) e fecha pelo webhook
+    conferido no provedor, nunca pelo payload recebido.
+    """
+
+    class Metodo(models.TextChoices):
+        PIX_MANUAL = "pix_manual", "Pix manual"
+        PIX_AUTOMATICO = "pix_automatico", "Pix Automático"
+        CARTAO_RECORRENTE = "cartao_recorrente", "Cartão recorrente"
+        BOLETO_HIBRIDO = "boleto_hibrido", "Boleto híbrido"
+        CARTAO_PARCELADO = "cartao_parcelado", "Cartão parcelado"
+        BAIXA_MANUAL = "baixa_manual", "Baixa manual"
+
+    class Status(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        PAGA = "paga", "Paga"
+        RECUSADA = "recusada", "Recusada"
+        CANCELADA = "cancelada", "Cancelada"
+        EXPIRADA = "expirada", "Expirada"
+        ESTORNADA = "estornada", "Estornada"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="cobrancas_alunos")
+    assinatura = models.ForeignKey(
+        AssinaturaAluno, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="cobrancas")
+    cod_aluno = models.BigIntegerField()
+    metodo = models.CharField(max_length=30, choices=Metodo.choices)
+    competencia = models.CharField(max_length=6, blank=True)
+    valor = models.DecimalField(max_digits=10, decimal_places=2)
+    vencimento = models.DateField()
+    status = models.CharField(
+        max_length=20, choices=Status.choices,
+        default=Status.PENDENTE)
+    provedor_id = models.CharField(
+        max_length=120, null=True, blank=True, unique=True)
+    provedor_id_secundario = models.CharField(
+        max_length=120, blank=True)
+    referencia_externa = models.CharField(max_length=100, unique=True)
+    parcelas = models.PositiveSmallIntegerField(default=1)
+    boleto_url = models.URLField(blank=True)
+    codigo_barras = models.CharField(max_length=80, blank=True)
+    qr_code = models.TextField(blank=True)
+    qr_code_base64 = models.TextField(blank=True)
+    tentativas = models.PositiveIntegerField(default=0)
+    ultimo_erro = models.CharField(max_length=300, blank=True)
+    pago_em = models.DateTimeField(null=True, blank=True)
+    baixa_manual_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="baixas_alunos")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_cobranca_aluno"
+        ordering = ["-criado_em"]
+        indexes = [
+            models.Index(fields=["academia", "status", "vencimento"],
+                         name="cobr_aluno_acad_status_idx"),
+            models.Index(fields=["academia", "cod_aluno"],
+                         name="cobr_aluno_acad_aluno_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(valor__gt=0),
+                name="cobr_aluno_valor_positivo"),
+        ]
+
+    def __str__(self):
+        return (f"Cobrança {self.metodo} aluno {self.cod_aluno} "
+                f"{self.competencia} ({self.status})")

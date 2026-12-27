@@ -43,18 +43,34 @@
         <label class="erp-kpi-card" style="display:block">
           <input type="checkbox" name="{{ metodo.nome }}" {% if metodo.ativo %}checked{% endif %}>
           <b>{{ metodo.rotulo }}</b>
-          {% if metodo.implementado %}<span class="erp-chip ativo">Disponível</span>{% else %}<span class="erp-chip">Em breve</span>{% endif %}
+          <span class="erp-chip ativo">Disponível</span>
           <span class="erp-muted" style="display:block">{{ metodo.descricao }}</span>
         </label>
       {% endfor %}
       </div>
-      <p class="erp-muted">Método “em breve” pode ficar marcado para a próxima fase, mas ainda não cobra: o aluno é avisado com clareza e paga pelo método disponível.</p>
+      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div><label class="erp-muted" for="psp_url">Pix Automático — URL da API Pix do PSP</label>
+          <input id="psp_url" name="pix_automatico_psp_url" class="erp-input" value="{{ resumo.pix_automatico_psp_url }}" placeholder="https://api-pix.seubanco.com.br"></div>
+        <div><label class="erp-muted" for="psp_chave">Pix Automático — chave Pix da academia</label>
+          <input id="psp_chave" name="pix_automatico_chave" class="erp-input" value="{{ resumo.pix_automatico_chave }}"></div>
+        <div><label class="erp-muted" for="psp_token">Pix Automático — token do PSP</label>
+          <input id="psp_token" name="pix_automatico_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.pix_automatico_configurado %}Já configurado — cole para trocar{% else %}Cole o token OAuth do PSP{% endif %}"></div>
+      </div>
     </fieldset>
     <div class="flex gap-4 md:col-span-2">
       <button type="submit" class="erp-btn">Salvar financeiro</button>
       <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
     </div>
   </form>
+  <h2 class="erp-title">Inadimplência</h2>
+  {% if inadimplencia.aguarda_0020 %}<p class="erp-muted">Acompanhamento aguarda a migration 0020.</p>{% endif %}
+  {% for cobranca in inadimplencia.cobrancas %}
+  <p class="erp-muted">Aluno {{ cobranca.cod_aluno }} · {{ cobranca.get_metodo_display }} · R$ {{ cobranca.valor }} · venceu {{ cobranca.vencimento|date:"d/m/Y" }}</p>
+  {% empty %}<p class="erp-muted">Nenhuma cobrança vencida em aberto.</p>{% endfor %}
+  {% for assinatura in inadimplencia.assinaturas %}
+  <p class="erp-muted">Recorrência {{ assinatura.get_metodo_display }} do aluno {{ assinatura.cod_aluno }}: {{ assinatura.get_status_display }}{% if assinatura.ultima_falha %} — {{ assinatura.ultima_falha }}{% endif %}</p>
+  {% endfor %}
   {% include "rodape.html" %}
 </main>
 </body>

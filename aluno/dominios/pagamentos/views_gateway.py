@@ -31,6 +31,12 @@ def financeiro_gateway(request):
             "public_key": request.POST.get("public_key", ""),
             "access_token": request.POST.get("access_token", ""),
             "webhook_secret": request.POST.get("webhook_secret", ""),
+            "pix_automatico_psp_url": request.POST.get(
+                "pix_automatico_psp_url", ""),
+            "pix_automatico_chave": request.POST.get(
+                "pix_automatico_chave", ""),
+            "pix_automatico_token": request.POST.get(
+                "pix_automatico_token", ""),
         }
         for nome, _r, _ok, _d in gateway_mod.METODOS:
             dados[nome] = request.POST.get(nome) == "on"
@@ -42,13 +48,15 @@ def financeiro_gateway(request):
         except DatabaseError:
             messages.error(
                 request,
-                "A configuração financeira aguarda a migration "
-                "0019 ser aplicada. Nada foi salvo.")
+                "A configuração financeira aguarda as migrations "
+                "0019/0020 serem aplicadas. Nada foi salvo.")
             return redirect("financeiro_gateway")
         messages.success(
             request, "Configuração financeira salva.")
         return redirect("financeiro_gateway")
+    from . import servicos_metodos
     return render(request, "financeiro_gateway.html", {
         "resumo": gateway_mod.resumo_para_admin(academia.pk),
         "academia_nome": academia.nome,
+        "inadimplencia": servicos_metodos.inadimplencia(academia.pk),
     })

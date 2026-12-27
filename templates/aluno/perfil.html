@@ -47,7 +47,7 @@
         {% include "trial_somente_leitura.html" %}
         <div class="pv-acoes-topo" aria-label="Ações principais">
             <a class="erp-btn" href="#treinos">Abrir meu treino</a>
-            {% if mostrar_financeiro is not False %}<a class="erp-btn erp-btn-ghost" href="#pagamentos">Mensalidade / Pix</a>{% endif %}
+            {% if mostrar_financeiro is not False %}<a class="erp-btn erp-btn-ghost" href="#pagamentos">Mensalidade / Pix</a> <a class="erp-btn erp-btn-ghost" href="{% url 'metodos_pagamento' cod_aluno=cod_aluno %}">Formas de pagamento</a>{% endif %}
         </div>
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>

@@ -36,6 +36,11 @@ MODELS_PLATAFORMA = frozenset({
     "consentimentotitular",
     "solicitacaotitular",
     "imagemarmazenada",
+    "assinaturasaas",
+    "cobrancasaas",
+    "gatewayacademia",
+    "assinaturaaluno",
+    "cobrancaaluno",
 })
 
 

@@ -81,6 +81,7 @@ MIGRATIONS_ALUNO = (
     "0017_cobranca_saas",
     "0018_residuos_homologacao",
     "0019_gateway_academia",
+    "0020_modalidades_pagamento",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -98,6 +99,7 @@ MIGRATIONS_ATE_0015 = MIGRATIONS_ALUNO[:15]
 MIGRATIONS_ATE_0016 = MIGRATIONS_ALUNO[:16]
 MIGRATIONS_ATE_0017 = MIGRATIONS_ALUNO[:17]
 MIGRATIONS_ATE_0018 = MIGRATIONS_ALUNO[:18]
+MIGRATIONS_ATE_0019 = MIGRATIONS_ALUNO[:19]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -127,6 +129,8 @@ TABELAS_PLATAFORMA = (
     "plataforma_assinatura_saas",
     "plataforma_cobranca_saas",
     "plataforma_gateway_academia",
+    "plataforma_assinatura_aluno",
+    "plataforma_cobranca_aluno",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
@@ -224,7 +228,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0018),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0019),
+            set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
             set(MIGRATIONS_ATE_0016),
             set(MIGRATIONS_ATE_0015),
@@ -243,7 +248,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0018),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0019),
+            set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
             set(MIGRATIONS_ATE_0016),
             set(MIGRATIONS_ATE_0015),
@@ -309,8 +315,19 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 "confiavel sem familia_hash"]
         return "ja_aplicadas", []
 
+    if aluno_registradas == set(MIGRATIONS_ATE_0019):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 2:
+            return "parar", [
+                "0001-0019 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0020"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0019 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0020", []
+
     if aluno_registradas == set(MIGRATIONS_ATE_0018):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 1:
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 3:
             return "parar", [
                 "0001-0018 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0019"]
@@ -321,7 +338,7 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "pronto_0019", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0017):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 1:
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 3:
             return "parar", [
                 "0001-0017 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0018"]
@@ -688,7 +705,8 @@ class Command(BaseCommand):
                          "pronto_0010", "pronto_0011", "pronto_0012",
                          "pronto_0013", "pronto_0014", "pronto_0015",
                          "pronto_0016", "pronto_0017",
-                         "pronto_0018", "pronto_0019"):
+                         "pronto_0018", "pronto_0019",
+                         "pronto_0020"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

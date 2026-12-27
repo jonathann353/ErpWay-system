@@ -886,6 +886,13 @@ def processar_webhook(contexto, corpo, headers):
             resposta, payment_id)
         if resultado_saas is not None:
             return resultado_saas
+        # Modalidades (boleto hibrido/parcelado/ciclo): baixa
+        # idempotente conferindo valor; gemeo do hibrido cancela.
+        from . import servicos_metodos
+        resultado_metodo = servicos_metodos.processar_evento_cobranca(
+            resposta, payment_id)
+        if resultado_metodo is not None:
+            return resultado_metodo
         pag = leituras_orm.pagamento_por_mp_payment_id(
             payment_id,
             lambda: (base.supabase.table('pagamentos').select('*')

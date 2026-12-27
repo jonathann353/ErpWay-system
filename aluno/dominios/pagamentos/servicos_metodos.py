@@ -1,0 +1,639 @@
+"""Fluxo padrão das modalidades: autorizar, cobrar, cancelar.
+
+Aluno escolhe o método e autoriza a recorrência uma vez; o
+provedor cobra no vencimento e retenta em falha; falha avisa
+aluno e admin; cancelamento pelo aluno ou pelo admin; cada ciclo
+vira CobrancaAluno (recibo/histórico) e o admin acompanha a
+inadimplência no Financeiro. Valor sempre do plano no servidor.
+"""
+
+import logging
+import re
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import DatabaseError, transaction
+from django.utils import timezone
+
+from ..core import base
+from ..core.base import nome_completo
+from ..core.servicos import ErroDominio, Resultado
+from . import gateway as gateway_mod
+from . import metodos as metodos_mod
+from . import pix as pix_mod
+from .servicos import plano_atual_do_aluno
+
+logger = logging.getLogger(__name__)
+
+MSG_0020 = ("Modalidades aguardam a migration 0020 ser aplicada. "
+            "Nada foi cobrado.")
+
+
+def _alias():
+    return "erp" if "erp" in settings.DATABASES else "default"
+
+
+def _modelos():
+    from ...models_plataforma import AssinaturaAluno, CobrancaAluno
+    return AssinaturaAluno, CobrancaAluno
+
+
+def _dados_aluno(cod_aluno):
+    linha = base._linha("aluno", "cod_aluno", cod_aluno) or {}
+    plano = plano_atual_do_aluno(cod_aluno)
+    try:
+        valor = Decimal(str(plano.get("valor_mensalidade"))).quantize(
+            Decimal("0.01"))
+    except Exception:
+        valor = Decimal("0")
+    if not plano.get("Cod_plano") or valor <= 0:
+        raise ErroDominio(
+            "Aluno sem plano/valor definido. Fale com a academia.")
+    email = (linha.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise ErroDominio("Confira o e-mail do cadastro para pagar.")
+    documento = re.sub(r"\D", "", str(
+        linha.get("cpf") or linha.get("documento") or ""))
+    return {
+        "linha": linha, "valor": valor, "email": email,
+        "nome": nome_completo(linha.get("nome"),
+                              linha.get("sobrenome")) or "Aluno",
+        "documento": documento,
+        "documento_mp": {
+            "type": "CNPJ" if len(documento) == 14 else "CPF",
+            "number": documento},
+    }
+
+
+def _referencia(prefixo, academia_id, cod_aluno):
+    return (f"erpway-{prefixo}-v1-{int(academia_id or 0)}-"
+            f"{int(cod_aluno)}-{uuid.uuid4().hex[:12]}")
+
+
+def _proximo_vencimento(dia, hoje=None):
+    hoje = hoje or timezone.localdate()
+    dia = max(1, min(int(dia or 10), 28))
+    candidato = hoje.replace(day=dia)
+    if candidato <= hoje:
+        candidato = (candidato + timedelta(days=32)).replace(day=dia)
+    return candidato
+
+
+def _avisar(contexto, cod_aluno, tipo, titulo, mensagem):
+    contexto.notificar_admin(tipo, titulo, mensagem, "pagamento", None)
+    if contexto.notificar is not None:
+        try:
+            contexto.notificar(
+                [("aluno", cod_aluno)], tipo, titulo, mensagem,
+                "pagamento", None)
+        except Exception:
+            logger.exception("Falha ao avisar aluno %s", cod_aluno)
+
+
+def _assinatura_viva(academia_id, cod_aluno, metodo):
+    AssinaturaAluno, _ = _modelos()
+    return (AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id, cod_aluno=cod_aluno,
+                    metodo=metodo)
+            .exclude(status="cancelada").first())
+
+
+def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
+                                transporte=None):
+    contexto.exigir_escrita()
+    academia_id = contexto.academia_id
+    gateway_mod.exigir_metodo(academia_id, "cartao_recorrente")
+    token = (dados.get("card_token_id") or "").strip()
+    if not token:
+        raise ErroDominio(
+            "Confira os dados do cartão e tente de novo.")
+    aluno = _dados_aluno(cod_aluno)
+    AssinaturaAluno, _ = _modelos()
+    try:
+        existente = _assinatura_viva(
+            academia_id, cod_aluno, "cartao_recorrente")
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    if existente:
+        raise ErroDominio(
+            "Você já tem cartão recorrente ativo. Cancele o atual "
+            "antes de cadastrar outro.")
+    dia = int(dados.get("dia_vencimento") or 10)
+    vencimento = _proximo_vencimento(dia)
+    referencia = _referencia("assin", academia_id, cod_aluno)
+    cliente = gateway_mod.cliente_mercadopago(
+        academia_id, transporte=transporte)
+    resposta = cliente.criar_assinatura_cartao(
+        valor=aluno["valor"], email=aluno["email"],
+        card_token_id=token, referencia=referencia,
+        descricao=f"Mensalidade {aluno['nome']}",
+        inicio=f"{vencimento.isoformat()}T12:00:00.000-03:00",
+        notification_url=metodos_mod.url_notificacao())
+    status_mp = str(resposta.get("status") or "").lower()
+    status = ("ativa" if status_mp in ("authorized", "active")
+              else "pendente_autorizacao")
+    try:
+        with transaction.atomic(using=_alias()):
+            assinatura = AssinaturaAluno.objects.using(_alias()).create(
+                academia_id=academia_id, cod_aluno=cod_aluno,
+                metodo="cartao_recorrente", status=status,
+                valor=aluno["valor"], dia_vencimento=dia,
+                provedor_id=str(resposta.get("id") or ""),
+                referencia_externa=referencia,
+                email_pagador=aluno["email"],
+                proxima_cobranca=vencimento)
+    except DatabaseError:
+        # Assinatura nasceu no provedor: cancela para nao cobrar
+        # sem registro local (nunca cobra no escuro).
+        try:
+            cliente.cancelar_assinatura(resposta.get("id"))
+        except Exception:
+            logger.exception("Falha ao desfazer preapproval orfa")
+        raise ErroDominio(MSG_0020, status=503)
+    _avisar(contexto, cod_aluno, "assinatura_ativada",
+            "Cartão recorrente ativado",
+            f"{aluno['nome']}: mensalidade no cartão todo mês, "
+            f"próxima cobrança em {vencimento:%d/%m/%Y}.")
+    return Resultado(dados={
+        "assinatura_id": assinatura.pk, "status": status,
+        "proxima_cobranca": vencimento.isoformat()},
+        mensagem="Cartão recorrente ativado. A cobrança é "
+                 "automática no vencimento; você pode cancelar "
+                 "quando quiser.")
+
+
+def autorizar_pix_automatico(contexto, cod_aluno, dados,
+                             transporte=None):
+    contexto.exigir_escrita()
+    academia_id = contexto.academia_id
+    gateway_mod.exigir_metodo(academia_id, "pix_automatico")
+    aluno = _dados_aluno(cod_aluno)
+    if len(aluno["documento"]) != 11:
+        raise ErroDominio(
+            "Pix Automático precisa do CPF do aluno no cadastro.")
+    AssinaturaAluno, _ = _modelos()
+    try:
+        existente = _assinatura_viva(
+            academia_id, cod_aluno, "pix_automatico")
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    if existente:
+        raise ErroDominio(
+            "Você já tem Pix Automático em andamento. Cancele o "
+            "atual antes de autorizar outro.")
+    dia = int(dados.get("dia_vencimento") or 10)
+    vencimento = _proximo_vencimento(dia)
+    referencia = _referencia("pixauto", academia_id, cod_aluno)
+    cliente, chave = gateway_mod.cliente_pix_automatico(
+        academia_id, transporte=transporte)
+    resposta = cliente.criar_recorrencia(
+        contrato=referencia[-35:], objeto="Mensalidade academia",
+        devedor_cpf=aluno["documento"], devedor_nome=aluno["nome"],
+        data_inicial=vencimento.isoformat(), valor=aluno["valor"],
+        chave_pix=chave)
+    dados_qr = resposta.get("dadosQR") or {}
+    qr = (dados_qr.get("pixCopiaECola") or resposta.get("qr_code")
+          or "")
+    status_psp = str(resposta.get("status") or "").upper()
+    status = "ativa" if status_psp == "APROVADA" \
+        else "pendente_autorizacao"
+    try:
+        assinatura = AssinaturaAluno.objects.using(_alias()).create(
+            academia_id=academia_id, cod_aluno=cod_aluno,
+            metodo="pix_automatico", status=status,
+            valor=aluno["valor"], dia_vencimento=dia,
+            provedor_id=str(resposta.get("idRec") or ""),
+            referencia_externa=referencia,
+            email_pagador=aluno["email"], autorizacao_qr=qr,
+            proxima_cobranca=vencimento)
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    return Resultado(dados={
+        "assinatura_id": assinatura.pk, "status": status,
+        "qr_code": qr,
+        "proxima_cobranca": vencimento.isoformat()},
+        mensagem="Autorize o Pix Automático no app do seu banco "
+                 "com o QR/código exibido. Depois disso a "
+                 "mensalidade debita sozinha no vencimento.")
+
+
+def cancelar_assinatura(contexto, cod_aluno, assinatura_id,
+                        transporte=None):
+    contexto.exigir_escrita()
+    AssinaturaAluno, _ = _modelos()
+    try:
+        assinatura = (AssinaturaAluno.objects.using(_alias())
+                      .filter(pk=assinatura_id,
+                              academia_id=contexto.academia_id,
+                              cod_aluno=cod_aluno).first())
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    if assinatura is None:
+        raise ErroDominio("Assinatura não encontrada.", status=404)
+    if assinatura.status == "cancelada":
+        return Resultado(mensagem="Esta assinatura já estava "
+                                  "cancelada.")
+    if assinatura.provedor_id:
+        if assinatura.metodo == "cartao_recorrente":
+            cliente = gateway_mod.cliente_mercadopago(
+                contexto.academia_id, transporte=transporte)
+            cliente.cancelar_assinatura(assinatura.provedor_id)
+        else:
+            cliente, _chave = gateway_mod.cliente_pix_automatico(
+                contexto.academia_id, transporte=transporte)
+            cliente.cancelar_recorrencia(assinatura.provedor_id)
+    assinatura.status = "cancelada"
+    assinatura.cancelada_em = timezone.now()
+    assinatura.save(using=_alias(), update_fields=[
+        "status", "cancelada_em", "atualizado_em"])
+    _avisar(contexto, cod_aluno, "assinatura_cancelada",
+            "Recorrência cancelada",
+            f"Aluno {cod_aluno} cancelou a recorrência "
+            f"({assinatura.get_metodo_display()}).")
+    return Resultado(mensagem="Recorrência cancelada. Nenhuma "
+                              "nova cobrança automática será feita.")
+
+
+def _registrar_cobranca(contexto, cod_aluno, metodo, valor,
+                        vencimento, referencia, resposta,
+                        parcelas=1, secundario="", boleto_url="",
+                        codigo_barras="", qr_code="",
+                        qr_base64="", status="pendente"):
+    _, CobrancaAluno = _modelos()
+    try:
+        return CobrancaAluno.objects.using(_alias()).create(
+            academia_id=contexto.academia_id, cod_aluno=cod_aluno,
+            metodo=metodo, competencia=pix_mod.competencia_atual(),
+            valor=valor, vencimento=vencimento, status=status,
+            provedor_id=str(resposta.get("id") or "") or None,
+            provedor_id_secundario=secundario,
+            referencia_externa=referencia, parcelas=parcelas,
+            boleto_url=boleto_url, codigo_barras=codigo_barras,
+            qr_code=qr_code, qr_code_base64=qr_base64,
+            pago_em=timezone.now() if status == "paga" else None)
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+
+
+def _status_cobranca(status_mp):
+    return {"approved": "paga", "pending": "pendente",
+            "in_process": "pendente", "rejected": "recusada",
+            "cancelled": "cancelada", "canceled": "cancelada",
+            "refunded": "estornada",
+            "charged_back": "estornada"}.get(
+                str(status_mp or "").lower(), "pendente")
+
+
+def pagar_cartao_parcelado(contexto, cod_aluno, dados,
+                           transporte=None):
+    contexto.exigir_escrita()
+    academia_id = contexto.academia_id
+    gateway_mod.exigir_metodo(academia_id, "cartao_parcelado")
+    token = (dados.get("card_token_id") or "").strip()
+    metodo_id = (dados.get("payment_method_id") or "").strip()
+    try:
+        parcelas = int(dados.get("parcelas") or 1)
+    except (TypeError, ValueError):
+        parcelas = 0
+    if not token or not metodo_id or not 1 <= parcelas <= 12:
+        raise ErroDominio(
+            "Confira o cartão e o número de parcelas (1 a 12).")
+    aluno = _dados_aluno(cod_aluno)
+    referencia = _referencia("parcelado", academia_id, cod_aluno)
+    cliente = gateway_mod.cliente_mercadopago(
+        academia_id, transporte=transporte)
+    resposta = cliente.pagar_cartao(
+        valor=aluno["valor"], parcelas=parcelas, token=token,
+        payment_method_id=metodo_id,
+        issuer_id=dados.get("issuer_id"), email=aluno["email"],
+        documento=aluno["documento_mp"], referencia=referencia,
+        descricao=f"Mensalidade {aluno['nome']}",
+        notification_url=metodos_mod.url_notificacao())
+    status = _status_cobranca(resposta.get("status"))
+    cobranca = _registrar_cobranca(
+        contexto, cod_aluno, "cartao_parcelado", aluno["valor"],
+        timezone.localdate(), referencia, resposta,
+        parcelas=parcelas, status=status)
+    if status == "paga":
+        _avisar(contexto, cod_aluno, "pagamento_aprovado",
+                "Pagamento aprovado",
+                f"{aluno['nome']} pagou a mensalidade no cartão "
+                f"em {parcelas}x.")
+    elif status == "recusada":
+        _avisar(contexto, cod_aluno, "pagamento_recusado",
+                "Pagamento recusado",
+                f"{aluno['nome']}: cartão recusado pelo provedor. "
+                "Tente outro cartão ou método.")
+    return Resultado(dados={
+        "cobranca_id": cobranca.pk, "status": status,
+        "parcelas": parcelas},
+        mensagem=("Pagamento aprovado." if status == "paga"
+                  else "Pagamento em processamento/recusado: "
+                       "confira o histórico."))
+
+
+def emitir_boleto_hibrido(contexto, cod_aluno, dados,
+                          transporte=None):
+    """Boleto + QR Pix da mesma cobrança; paga um, cancela outro."""
+    contexto.exigir_escrita()
+    academia_id = contexto.academia_id
+    gateway_mod.exigir_metodo(academia_id, "boleto_hibrido")
+    aluno = _dados_aluno(cod_aluno)
+    endereco = {
+        "zip_code": re.sub(r"\D", "", dados.get("cep") or ""),
+        "street_name": (dados.get("rua") or "").strip(),
+        "street_number": (dados.get("numero") or "").strip(),
+        "neighborhood": (dados.get("bairro") or "").strip(),
+        "city": (dados.get("cidade") or "").strip(),
+        "federal_unit": (dados.get("uf") or "").strip().upper(),
+    }
+    if len(endereco["zip_code"]) != 8 or not all(endereco.values()):
+        raise ErroDominio(
+            "Boleto precisa do endereço completo (CEP, rua, "
+            "número, bairro, cidade e UF).")
+    partes = aluno["nome"].split(" ", 1)
+    vencimento = timezone.localdate() + timedelta(days=3)
+    referencia = _referencia("boleto", academia_id, cod_aluno)
+    cliente = gateway_mod.cliente_mercadopago(
+        academia_id, transporte=transporte)
+    boleto = cliente.emitir_boleto(
+        valor=aluno["valor"], email=aluno["email"],
+        nome=partes[0], sobrenome=partes[1] if len(partes) > 1 else "-",
+        documento=aluno["documento_mp"], endereco=endereco,
+        referencia=referencia,
+        descricao=f"Mensalidade {aluno['nome']}",
+        vencimento_iso=f"{vencimento.isoformat()}T23:59:59.000-03:00",
+        notification_url=metodos_mod.url_notificacao())
+    try:
+        pix_resp = cliente.emitir_pix(
+            valor=aluno["valor"], email=aluno["email"],
+            documento=aluno["documento_mp"], referencia=referencia,
+            descricao=f"Mensalidade {aluno['nome']}",
+            notification_url=metodos_mod.url_notificacao())
+    except ErroDominio:
+        # Hibrido sem QR nao e hibrido: desfaz o boleto.
+        try:
+            cliente.cancelar_pagamento(boleto.get("id"))
+        except Exception:
+            logger.exception("Falha ao desfazer boleto sem Pix")
+        raise
+    transacao = ((pix_resp.get("point_of_interaction") or {})
+                 .get("transaction_data") or {})
+    detalhes = boleto.get("transaction_details") or {}
+    cobranca = _registrar_cobranca(
+        contexto, cod_aluno, "boleto_hibrido", aluno["valor"],
+        vencimento, referencia, boleto,
+        secundario=str(pix_resp.get("id") or ""),
+        boleto_url=(boleto.get("external_resource_url")
+                    or transacao.get("ticket_url") or ""),
+        codigo_barras=str(detalhes.get("barcode") or
+                          (boleto.get("barcode") or {}).get(
+                              "content") or ""),
+        qr_code=transacao.get("qr_code") or "",
+        qr_base64=transacao.get("qr_code_base64") or "")
+    return Resultado(dados={
+        "cobranca_id": cobranca.pk, "status": "pendente",
+        "boleto_url": cobranca.boleto_url,
+        "codigo_barras": cobranca.codigo_barras,
+        "qr_code": cobranca.qr_code,
+        "qr_code_base64": cobranca.qr_code_base64,
+        "vencimento": vencimento.isoformat()},
+        mensagem="Boleto híbrido emitido: pague pelo boleto ou "
+                 "pelo QR Pix. Pagando um, o outro é cancelado.")
+
+
+def baixa_manual(contexto, cod_aluno, dados):
+    contexto.exigir_escrita()
+    gateway_mod.exigir_metodo(contexto.academia_id, "baixa_manual")
+    aluno = _dados_aluno(cod_aluno)
+    referencia = _referencia("manual", contexto.academia_id,
+                             cod_aluno)
+    cobranca = _registrar_cobranca(
+        contexto, cod_aluno, "baixa_manual", aluno["valor"],
+        timezone.localdate(), referencia, {}, status="paga")
+    cobranca.baixa_manual_por_id = contexto.usuario_id
+    cobranca.save(using=_alias(), update_fields=[
+        "baixa_manual_por", "atualizado_em"])
+    _avisar(contexto, cod_aluno, "pagamento_aprovado",
+            "Baixa manual registrada",
+            f"{aluno['nome']}: mensalidade baixada na recepção.")
+    return Resultado(dados={"cobranca_id": cobranca.pk,
+                            "status": "paga"},
+                     mensagem="Baixa manual registrada.")
+
+
+def historico_aluno(academia_id, cod_aluno):
+    AssinaturaAluno, CobrancaAluno = _modelos()
+    try:
+        assinaturas = list(
+            AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id, cod_aluno=cod_aluno))
+        cobrancas = list(
+            CobrancaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id, cod_aluno=cod_aluno)
+            [:50])
+    except DatabaseError:
+        return {"assinaturas": [], "cobrancas": [],
+                "aguarda_0020": True}
+    return {"assinaturas": assinaturas, "cobrancas": cobrancas,
+            "aguarda_0020": False}
+
+
+def inadimplencia(academia_id):
+    """Admin: cobranças vencidas/pendentes e recorrências falhas."""
+    AssinaturaAluno, CobrancaAluno = _modelos()
+    hoje = timezone.localdate()
+    try:
+        cobrancas = list(
+            CobrancaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id, status="pendente",
+                    vencimento__lt=hoje).order_by("vencimento")[:100])
+        assinaturas = list(
+            AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id,
+                    status__in=["inadimplente", "pausada"]))
+    except DatabaseError:
+        return {"cobrancas": [], "assinaturas": [],
+                "aguarda_0020": True}
+    return {"cobrancas": cobrancas, "assinaturas": assinaturas,
+            "aguarda_0020": False}
+
+
+def processar_evento_cobranca(resposta_mp, payment_id,
+                              transporte=None):
+    """Webhook de pagamento das modalidades; None se não for nosso.
+
+    Confere valor no provedor (resposta já consultada), baixa
+    idempotente e, no boleto híbrido, cancela o gêmeo pendente.
+    """
+    _, CobrancaAluno = _modelos()
+    try:
+        cobranca = (CobrancaAluno.objects.using(_alias())
+                    .filter(provedor_id=str(payment_id)).first()
+                    or CobrancaAluno.objects.using(_alias())
+                    .filter(provedor_id_secundario=str(payment_id))
+                    .first())
+    except DatabaseError:
+        return None
+    if cobranca is None:
+        return None
+    if pix_mod.centavos(resposta_mp.get("transaction_amount")) \
+            != pix_mod.centavos(cobranca.valor):
+        cobranca.ultimo_erro = "valor divergente no webhook"
+        cobranca.save(using=_alias(), update_fields=[
+            "ultimo_erro", "atualizado_em"])
+        return Resultado(dados={"status": "divergent"})
+    novo = _status_cobranca(resposta_mp.get("status"))
+    if cobranca.status == "paga" and novo != "estornada":
+        return Resultado(dados={"status": "updated"})
+    if novo == cobranca.status:
+        return Resultado(dados={"status": "updated"})
+    cobranca.status = novo
+    cobranca.tentativas += 1
+    if novo == "paga":
+        cobranca.pago_em = timezone.now()
+    cobranca.save(using=_alias(), update_fields=[
+        "status", "tentativas", "pago_em", "atualizado_em"])
+    if novo == "paga" and cobranca.metodo == "boleto_hibrido":
+        gemeo = (cobranca.provedor_id_secundario
+                 if str(payment_id) == cobranca.provedor_id
+                 else cobranca.provedor_id)
+        if gemeo:
+            try:
+                gateway_mod.cliente_mercadopago(
+                    cobranca.academia_id,
+                    transporte=transporte).cancelar_pagamento(gemeo)
+            except Exception:
+                logger.exception(
+                    "Falha ao cancelar gemeo do boleto hibrido")
+    return Resultado(dados={"status": "updated"})
+
+
+def sincronizar_assinaturas(academia_id, transporte=None):
+    """Espelha estado/falhas do provedor; avisa inadimplência."""
+    AssinaturaAluno, CobrancaAluno = _modelos()
+    mudancas = 0
+    try:
+        assinaturas = list(
+            AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id)
+            .exclude(status="cancelada"))
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    for assinatura in assinaturas:
+        if not assinatura.provedor_id:
+            continue
+        try:
+            if assinatura.metodo == "cartao_recorrente":
+                cliente = gateway_mod.cliente_mercadopago(
+                    academia_id, transporte=transporte)
+                dados = cliente.consultar_assinatura(
+                    assinatura.provedor_id)
+                status_mp = str(dados.get("status") or "").lower()
+                novo = {"authorized": "ativa", "paused": "pausada",
+                        "cancelled": "cancelada",
+                        "canceled": "cancelada"}.get(
+                            status_mp, assinatura.status)
+                for cob in cliente.cobrancas_da_assinatura(
+                        assinatura.provedor_id):
+                    _espelhar_ciclo(assinatura, cob)
+            else:
+                cliente, _chave = gateway_mod.cliente_pix_automatico(
+                    academia_id, transporte=transporte)
+                dados = cliente.consultar_recorrencia(
+                    assinatura.provedor_id)
+                status_psp = str(dados.get("status") or "").upper()
+                novo = {"APROVADA": "ativa", "CANCELADA": "cancelada",
+                        "REJEITADA": "pausada",
+                        "EXPIRADA": "pausada"}.get(
+                            status_psp, assinatura.status)
+        except ErroDominio:
+            continue
+        if novo != assinatura.status:
+            assinatura.status = novo
+            assinatura.save(using=_alias(), update_fields=[
+                "status", "atualizado_em"])
+            mudancas += 1
+    return mudancas
+
+
+def _espelhar_ciclo(assinatura, cob):
+    """Authorized payment do MP vira CobrancaAluno idempotente."""
+    _, CobrancaAluno = _modelos()
+    payment_id = str(cob.get("payment_id") or cob.get("id") or "")
+    if not payment_id:
+        return
+    status_cob = str(cob.get("status") or "").lower()
+    pagamento = cob.get("payment") or {}
+    if status_cob == "processed" and \
+            str(pagamento.get("status") or "").lower() == "approved":
+        status = "paga"
+    elif status_cob in ("recycling", "scheduled"):
+        status = "pendente"
+    elif status_cob == "cancelled":
+        status = "cancelada"
+    else:
+        status = "recusada"
+    referencia = f"erpway-ciclo-{assinatura.pk}-{payment_id}"
+    CobrancaAluno.objects.using(_alias()).update_or_create(
+        referencia_externa=referencia,
+        defaults={
+            "academia_id": assinatura.academia_id,
+            "assinatura": assinatura,
+            "cod_aluno": assinatura.cod_aluno,
+            "metodo": assinatura.metodo,
+            "competencia": pix_mod.competencia_atual(),
+            "valor": assinatura.valor,
+            "vencimento": assinatura.proxima_cobranca
+            or timezone.localdate(),
+            "status": status, "provedor_id": payment_id,
+            "pago_em": timezone.now() if status == "paga" else None,
+        })
+    if status == "recusada":
+        assinatura.status = "inadimplente"
+        assinatura.tentativas_falha += 1
+        assinatura.ultima_falha = "cobrança recusada pelo provedor"
+        assinatura.save(using=_alias(), update_fields=[
+            "status", "tentativas_falha", "ultima_falha",
+            "atualizado_em"])
+
+
+def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
+                                   hoje=None):
+    """Envia a cobrança do ciclo (2-10 dias antes do vencimento)."""
+    AssinaturaAluno, CobrancaAluno = _modelos()
+    hoje = hoje or timezone.localdate()
+    enviadas = 0
+    assinaturas = (AssinaturaAluno.objects.using(_alias())
+                   .filter(academia_id=academia_id, metodo="pix_automatico",
+                           status="ativa",
+                           proxima_cobranca__lte=hoje + timedelta(days=10),
+                           proxima_cobranca__gte=hoje))
+    cliente, chave = gateway_mod.cliente_pix_automatico(
+        academia_id, transporte=transporte)
+    for assinatura in assinaturas:
+        aluno = _dados_aluno(assinatura.cod_aluno)
+        txid = uuid.uuid4().hex[:35]
+        resposta = cliente.criar_cobranca(
+            txid=txid, id_rec=assinatura.provedor_id,
+            valor=assinatura.valor,
+            data_vencimento=assinatura.proxima_cobranca.isoformat(),
+            chave_pix=chave, devedor_cpf=aluno["documento"],
+            devedor_nome=aluno["nome"])
+        CobrancaAluno.objects.using(_alias()).create(
+            academia_id=academia_id, assinatura=assinatura,
+            cod_aluno=assinatura.cod_aluno, metodo="pix_automatico",
+            competencia=assinatura.proxima_cobranca.strftime("%Y%m"),
+            valor=assinatura.valor,
+            vencimento=assinatura.proxima_cobranca,
+            status="pendente", provedor_id=txid,
+            referencia_externa=f"erpway-pixauto-cobr-{txid}")
+        assinatura.proxima_cobranca = _proximo_vencimento(
+            assinatura.dia_vencimento,
+            hoje=assinatura.proxima_cobranca)
+        assinatura.save(using=_alias(), update_fields=[
+            "proxima_cobranca", "atualizado_em"])
+        enviadas += 1
+    return enviadas

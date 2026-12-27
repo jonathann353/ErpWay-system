@@ -93,8 +93,8 @@ MENSAGEM_SOMENTE_LEITURA = (
 CSP_MODELO = (
     "default-src 'self'; "
     "script-src 'self' 'nonce-{nonce}' "
-    "https://cdn.jsdelivr.net "
-    "https://cdnjs.cloudflare.com; "
+    "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com "
+    "https://sdk.mercadopago.com; "
     "script-src-attr 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
     "https://cdnjs.cloudflare.com; "
@@ -105,7 +105,8 @@ CSP_MODELO = (
     "https://cdnjs.cloudflare.com; "
     "img-src 'self' data: blob: https://raw.githubusercontent.com "
     "https:; "
-    "connect-src 'self'; media-src 'self' data: blob:; "
+    "connect-src 'self' https://api.mercadopago.com; "
+    "media-src 'self' data: blob:; "
     "worker-src 'self' blob:; object-src 'none'; "
     "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
