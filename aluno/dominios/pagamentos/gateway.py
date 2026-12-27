@@ -47,6 +47,22 @@ def _alias():
     return "erp" if "erp" in settings.DATABASES else "default"
 
 
+CAMPOS_OAUTH = (
+    "origem_conexao", "oauth_refresh_token_cifrado",
+    "oauth_user_id", "oauth_scope", "oauth_status",
+    "oauth_conectado_em", "oauth_expira_em",
+    "conta_externa_id", "chave_pix", "nome_recebedor",
+    "cidade_recebedor",
+)
+
+
+def oauth_colunas_disponiveis():
+    from ..core.schema import DISPONIVEL, estado_colunas
+    return estado_colunas(
+        _alias(), "plataforma_gateway_academia",
+        CAMPOS_OAUTH) == DISPONIVEL
+
+
 def _config(academia_id):
     if not academia_id:
         return None
@@ -55,8 +71,19 @@ def _config(academia_id):
         return (GatewayAcademia.objects.using(_alias())
                 .filter(academia_id=academia_id).first())
     except DatabaseError:
-        # Pre-0019: tabela ainda nao existe; fluxo legado segue.
-        return None
+        # Pre-0021: colunas OAuth ainda nao existem; relê sem elas
+        # para o gateway ja provado seguir funcionando.
+        try:
+            from ...models_plataforma import GatewayAcademia
+            config = (GatewayAcademia.objects.using(_alias())
+                      .defer(*CAMPOS_OAUTH)
+                      .filter(academia_id=academia_id).first())
+            if config is not None:
+                config._oauth_indisponivel = True
+            return config
+        except Exception:
+            # Pre-0019: tabela ainda nao existe; fluxo legado segue.
+            return None
     except Exception:
         logger.exception("Falha ao ler gateway da academia %s",
                          academia_id)
@@ -83,6 +110,12 @@ def credenciais(academia_id):
     config = _config(academia_id)
     if config is not None and config.configurado:
         token = _decifrar(config.access_token_cifrado)
+        # Conexao autorizada: renova antes de vencer para os
+        # metodos existentes seguirem na conta conectada.
+        if token and not getattr(config, "_oauth_indisponivel", False):
+            from . import oauth_mp
+            if oauth_mp.precisa_renovar(config):
+                token = oauth_mp.renovar_se_preciso(academia_id) or token
         if token:
             return (token,
                     _decifrar(config.webhook_secret_cifrado),
@@ -108,8 +141,19 @@ def metodo_ativo(academia_id, metodo):
 
 
 def conta_conectada(academia_id):
+    config = _config(academia_id)
+    if config is not None and config.gateway == "banco_direto":
+        return bool(getattr(config, "chave_pix", ""))
+    if config is not None and config.gateway == "stripe":
+        return bool(getattr(config, "conta_externa_id", "")
+                    or config.access_token_cifrado)
     _token, _segredo, origem = credenciais(academia_id)
     return origem == "academia"
+
+
+def gateway_da_academia(academia_id):
+    config = _config(academia_id)
+    return config.gateway if config else "mercadopago"
 
 
 def pix_automatico_configurado(academia_id):
@@ -127,11 +171,25 @@ def exigir_metodo(academia_id, metodo):
             f"{rotulo} ainda não está disponível nesta academia. "
             "Fale com a administração para pagar a mensalidade.",
             status=403)
+    from .adaptadores import ROTULOS, SUPORTE
+    gateway = gateway_da_academia(academia_id)
+    if metodo not in SUPORTE.get(gateway, set()):
+        raise ErroDominio(
+            f"{rotulo} não é oferecido pelo "
+            f"{ROTULOS.get(gateway, gateway)} nesta integração. "
+            "Fale com a administração para pagar a mensalidade.",
+            status=403)
     if not metodo_ativo(academia_id, metodo):
         raise ErroDominio(
             f"{rotulo} está desativado nesta academia. "
             "Fale com a administração para pagar a mensalidade.",
             status=403)
+    if gateway == "banco_direto" and metodo == "pix_manual" \
+            and not conta_conectada(academia_id):
+        raise ErroDominio(
+            "Pix aguarda a academia cadastrar a chave Pix dela "
+            "em Financeiro. Fale com a administração para pagar "
+            "a mensalidade.", status=403)
     # Metodo novo so cobra na conta da propria academia: nunca
     # na credencial global legada (dinheiro no lugar errado).
     if metodo == "pix_automatico":
@@ -140,6 +198,12 @@ def exigir_metodo(academia_id, metodo):
                 "Pix Automático aguarda a academia conectar o "
                 "PSP dela em Financeiro. Fale com a administração "
                 "para pagar a mensalidade.", status=403)
+    elif gateway == "banco_direto" and metodo == "boleto_hibrido" \
+            and not pix_automatico_configurado(academia_id):
+        raise ErroDominio(
+            "Boleto pelo banco direto aguarda a academia conectar "
+            "a API do banco/PSP dela em Financeiro. Fale com a "
+            "administração para pagar a mensalidade.", status=403)
     elif metodo != "pix_manual" and not conta_conectada(academia_id):
         raise ErroDominio(
             f"{rotulo} aguarda a academia conectar a conta dela "
@@ -201,6 +265,12 @@ def resumo_para_admin(academia_id):
             config.pix_automatico_chave if config else ""),
         "pix_automatico_configurado":
             pix_automatico_configurado(academia_id),
+        "oauth": _resumo_oauth(config),
+        "gateways": _resumo_gateways(config),
+        "chave_pix": getattr(config, "chave_pix", "") if config else "",
+        "nome_recebedor": getattr(config, "nome_recebedor", "") if config else "",
+        "cidade_recebedor": getattr(config, "cidade_recebedor", "") if config else "",
+        "conta_externa_id": getattr(config, "conta_externa_id", "") if config else "",
         "metodos": [
             {"nome": nome, "rotulo": rotulo,
              "implementado": ok, "descricao": descricao,
@@ -209,22 +279,69 @@ def resumo_para_admin(academia_id):
     }
 
 
+def _resumo_oauth(config):
+    from . import oauth_mp
+    disponivel = oauth_mp.oauth_disponivel()
+    if config is None or getattr(config, "_oauth_indisponivel", False):
+        return {"disponivel": disponivel, "conectado": False,
+                "aguarda_0021": bool(config is not None
+                                     and getattr(
+                                         config, "_oauth_indisponivel",
+                                         False)),
+                "status": "", "expira_em": None, "user_id": ""}
+    return {
+        "disponivel": disponivel,
+        "conectado": bool(config.origem_conexao == "oauth"
+                          and config.access_token_cifrado),
+        "aguarda_0021": False,
+        "status": config.oauth_status,
+        "expira_em": config.oauth_expira_em,
+        "user_id": config.oauth_user_id,
+        "origem": config.origem_conexao,
+    }
+
+
+def _resumo_gateways(config):
+    from .adaptadores import ROTULOS, SUPORTE
+    atual = config.gateway if config else "mercadopago"
+    return [{"nome": nome, "rotulo": rotulo,
+             "atual": nome == atual,
+             "metodos": sorted(SUPORTE[nome])}
+            for nome, rotulo in ROTULOS.items()]
+
+
 def salvar_configuracao(academia, dados, ator=None):
     """Grava gateway/metodos; segredo vazio mantem o atual."""
     from ..plataforma.dois_fatores import cifrar_segredo
     from ...models_plataforma import GatewayAcademia
 
-    config, _criada = GatewayAcademia.objects.using(_alias()) \
-        .get_or_create(academia=academia)
+    config = _config(academia.pk)
+    if config is None:
+        config, _criada = GatewayAcademia.objects.using(_alias()) \
+            .get_or_create(academia=academia)
     config.gateway = dados.get("gateway") or "mercadopago"
     config.ambiente = dados.get("ambiente") or "teste"
     config.public_key = (dados.get("public_key") or "").strip()
     token = (dados.get("access_token") or "").strip()
     if token:
         config.access_token_cifrado = cifrar_segredo(token)
+        # Chave colada e alternativa avancada: substitui a
+        # conexao autorizada e apaga o refresh dela.
+        if not getattr(config, "_oauth_indisponivel", False) \
+                and oauth_colunas_disponiveis():
+            config.origem_conexao = "manual"
+            config.oauth_refresh_token_cifrado = ""
+            config.oauth_status = ""
+            config.oauth_expira_em = None
     segredo = (dados.get("webhook_secret") or "").strip()
     if segredo:
         config.webhook_secret_cifrado = cifrar_segredo(segredo)
+    if not getattr(config, "_oauth_indisponivel", False):
+        config.chave_pix = (dados.get("chave_pix") or "").strip()
+        config.nome_recebedor = (
+            dados.get("nome_recebedor") or "").strip()
+        config.cidade_recebedor = (
+            dados.get("cidade_recebedor") or "").strip()
     config.pix_automatico_psp_url = (
         dados.get("pix_automatico_psp_url") or "").strip()
     config.pix_automatico_chave = (
@@ -235,5 +352,14 @@ def salvar_configuracao(academia, dados, ator=None):
     for nome, _r, _ok, _d in METODOS:
         setattr(config, nome, bool(dados.get(nome)))
     config.atualizado_por = ator
-    config.save(using=_alias())
+    if getattr(config, "_oauth_indisponivel", False):
+        config.save(using=_alias(), update_fields=[
+            "gateway", "ambiente", "public_key",
+            "access_token_cifrado", "webhook_secret_cifrado",
+            "pix_automatico_psp_url", "pix_automatico_chave",
+            "pix_automatico_token_cifrado", "atualizado_por",
+            "atualizado_em",
+            *[nome for nome, _r, _ok, _d in METODOS]])
+    else:
+        config.save(using=_alias())
     return config

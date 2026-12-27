@@ -105,6 +105,28 @@ def criar_pagamento_pix(request, cod_aluno):
 
 
 @csrf_exempt
+def webhook_gateway(request, gateway):
+    """Webhook Asaas/PagBank/Pagar.me/Stripe/banco direto."""
+    if request.method != "POST":
+        return JsonResponse({"message": "Only POST allowed"},
+                            status=400)
+    import json as json_mod
+    try:
+        corpo = json_mod.loads(request.body or b"{}")
+    except Exception:
+        corpo = {}
+    from . import servicos_metodos
+    try:
+        resultado = servicos_metodos.processar_webhook_gateway(
+            gateway, corpo,
+            {k.lower(): v for k, v in request.headers.items()})
+    except ErroDominio as erro:
+        return JsonResponse({"error": erro.mensagem},
+                            status=erro.status)
+    return JsonResponse(resultado.dados)
+
+
+@csrf_exempt
 def webhook_mercadopago(request):
     if request.method != 'POST':
         return JsonResponse({"message": "Only POST allowed"}, status=400)

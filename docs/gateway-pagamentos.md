@@ -55,3 +55,70 @@ forma idempotente.
   deploy manual no staging, conectar conta de teste da academia
   (Access Token, Public Key, segredo de webhook) e provar cada
   método com credencial de teste antes de produção.
+
+## Conexão autorizada (OAuth)
+
+Padrão de mercado: em **Financeiro**, a academia clica
+**Conectar Mercado Pago**, autoriza a aplicação WayGym na conta
+dela (state anti-CSRF ligado à sessão/academia + PKCE S256) e
+volta pelo callback `/financeiro/mercadopago/callback/`, que
+troca o código por access/refresh tokens da academia. Tokens
+ficam cifrados, nunca aparecem na tela, e os métodos existentes
+passam a cobrar na conta conectada. O access token vale 180
+dias e é renovado automaticamente antes de vencer (refresh com
+trava, porque o refresh token rotaciona). **Desconectar** apaga
+os tokens do WayGym; como o Mercado Pago não documenta endpoint
+público de revogação, a academia também remove a autorização na
+conta dela. Colar a chave da conta continua como alternativa
+avançada recolhida na tela.
+
+Pré-requisitos da aplicação WayGym (uma vez, no painel do
+Mercado Pago): aplicação do tipo marketplace, Redirect URL
+estática igual a `MERCADO_PAGO_OAUTH_REDIRECT_URI` (ou
+`ERP_BASE_URL` + `/financeiro/mercadopago/callback/`), permissão
+de acesso offline ligada e PKCE habilitado. Variáveis só no
+servidor: `MERCADO_PAGO_OAUTH_CLIENT_ID`,
+`MERCADO_PAGO_OAUTH_CLIENT_SECRET`,
+`MERCADO_PAGO_OAUTH_REDIRECT_URI`, `MERCADO_PAGO_OAUTH_PKCE`,
+`MERCADO_PAGO_OAUTH_TEST_TOKEN`. Sem elas, o botão não aparece e
+a tela diz que a conexão está em preparação. Se o Mercado Pago
+exigir aprovação da aplicação para marketplace, a recusa dele
+aparece com o motivo, sem fingir conexão. Ativação: migration
+`0021` pelo ritual (`pronto_0021`), variáveis no ambiente e
+prova com conta de teste antes de produção.
+
+## Multi-gateway e banco direto
+
+A academia escolhe o gateway dela em **Financeiro** para não
+engessar nem perder cliente; o dinheiro sempre cai na conta da
+academia:
+
+- **Mercado Pago**: conexão autorizada OAuth (acima) ou chave;
+  Pix, Pix Automático via PSP, cartão recorrente/parcelado,
+  boleto híbrido, baixa manual.
+- **Asaas**: chave da conta; Pix, boleto, cartão parcelado e
+  fatura recorrente pela conta Asaas da academia.
+- **PagBank**: token da conta; Pix e boleto pela API de Pedidos,
+  cartão parcelado por checkout hospedado. Cartão recorrente não
+  é oferecido nesta integração (API de Assinaturas é produto
+  separado) e recusa com mensagem honesta.
+- **Pagar.me**: chave secreta da conta; Pix, boleto, cartão
+  parcelado e assinatura por link de pagamento (plano criado na
+  conta da academia).
+- **Stripe**: conexão autorizada Connect (plataforma WayGym,
+  `STRIPE_CONNECT_CLIENT_ID` + `STRIPE_PLATFORM_SECRET_KEY` só no
+  servidor); checkout hospedado com cartão recorrente/parcelado,
+  Pix e boleto na conta Stripe da academia.
+- **Banco direto**: sem intermediário. Pix pela chave da academia
+  com BR Code copia-e-cola gerado pelo WayGym (valor e referência
+  da cobrança) e baixa na conferência manual; Pix Automático e
+  boleto pela API do banco/PSP dela quando houver credencial
+  configurada em Financeiro.
+
+Checkout do aluno é uma tela só no padrão de mercado: total,
+lista de métodos com aprovação, cartão salvo mascarado quando
+houver, novo cartão, Pix, boleto e **Confirmar pagamento**.
+Webhook dos gateways em `/webhook/<gateway>/` só baixa com o
+segredo configurado da academia e valor conferido; sem segredo,
+recusa. Nada disso foi provado contra conta real ainda: provar
+cada gateway com credencial de teste antes de vender.

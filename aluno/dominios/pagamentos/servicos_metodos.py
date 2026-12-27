@@ -125,6 +125,17 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
     referencia = _referencia("assin", academia_id, cod_aluno)
     cliente = gateway_mod.cliente_mercadopago(
         academia_id, transporte=transporte)
+    bandeira = str(dados.get("payment_method_id") or "")[:40]
+    final = str(dados.get("cartao_final") or "")[-4:]
+    if not final:
+        try:
+            info = cliente.consultar_token_cartao(token)
+            final = str(info.get("last_four_digits") or "")[-4:]
+            bandeira = bandeira or str(
+                (info.get("payment_method") or {}).get("id")
+                or info.get("payment_method_id") or "")[:40]
+        except Exception:
+            pass  # mascara e conforto; nao bloqueia autorizacao
     resposta = cliente.criar_assinatura_cartao(
         valor=aluno["valor"], email=aluno["email"],
         card_token_id=token, referencia=referencia,
@@ -135,15 +146,25 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
     status = ("ativa" if status_mp in ("authorized", "active")
               else "pendente_autorizacao")
     try:
-        with transaction.atomic(using=_alias()):
-            assinatura = AssinaturaAluno.objects.using(_alias()).create(
-                academia_id=academia_id, cod_aluno=cod_aluno,
-                metodo="cartao_recorrente", status=status,
-                valor=aluno["valor"], dia_vencimento=dia,
-                provedor_id=str(resposta.get("id") or ""),
-                referencia_externa=referencia,
-                email_pagador=aluno["email"],
-                proxima_cobranca=vencimento)
+        campos = dict(
+            academia_id=academia_id, cod_aluno=cod_aluno,
+            metodo="cartao_recorrente", status=status,
+            valor=aluno["valor"], dia_vencimento=dia,
+            provedor_id=str(resposta.get("id") or ""),
+            referencia_externa=referencia,
+            email_pagador=aluno["email"],
+            cartao_bandeira=bandeira, cartao_final=final,
+            proxima_cobranca=vencimento)
+        try:
+            with transaction.atomic(using=_alias()):
+                assinatura = AssinaturaAluno.objects.using(
+                    _alias()).create(**campos)
+        except DatabaseError:
+            # Pre-0021: sem mascara do cartao, assinatura segue.
+            campos.pop("cartao_bandeira"); campos.pop("cartao_final")
+            with transaction.atomic(using=_alias()):
+                assinatura = AssinaturaAluno.objects.using(
+                    _alias()).create(**campos)
     except DatabaseError:
         # Assinatura nasceu no provedor: cancela para nao cobrar
         # sem registro local (nunca cobra no escuro).
@@ -435,8 +456,23 @@ def historico_aluno(academia_id, cod_aluno):
             .filter(academia_id=academia_id, cod_aluno=cod_aluno)
             [:50])
     except DatabaseError:
-        return {"assinaturas": [], "cobrancas": [],
-                "aguarda_0020": True}
+        try:
+            assinaturas = list(
+                AssinaturaAluno.objects.using(_alias())
+                .defer("cartao_bandeira", "cartao_final")
+                .filter(academia_id=academia_id, cod_aluno=cod_aluno))
+            cobrancas = list(
+                CobrancaAluno.objects.using(_alias())
+                .filter(academia_id=academia_id, cod_aluno=cod_aluno)
+                [:50])
+            for assinatura in assinaturas:
+                assinatura.cartao_bandeira = ""
+                assinatura.cartao_final = ""
+            return {"assinaturas": assinaturas, "cobrancas": cobrancas,
+                    "aguarda_0020": False}
+        except DatabaseError:
+            return {"assinaturas": [], "cobrancas": [],
+                    "aguarda_0020": True}
     return {"assinaturas": assinaturas, "cobrancas": cobrancas,
             "aguarda_0020": False}
 
@@ -637,3 +673,155 @@ def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
             "proxima_cobranca", "atualizado_em"])
         enviadas += 1
     return enviadas
+
+
+def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
+    """Checkout multi-gateway/banco direto numa tela so.
+
+    Mercado Pago segue no fluxo proprio ja provado; os demais
+    gateways cobram pela conta da academia via adaptador e o
+    banco direto gera BR Code Pix na chave dela, com baixa pela
+    conferencia manual (baixa_manual) ou webhook do PSP.
+    """
+    from . import adaptadores
+    contexto.exigir_escrita()
+    academia_id = contexto.academia_id
+    metodo = str(dados.get("metodo") or "")
+    gateway_mod.exigir_metodo(academia_id, metodo)
+    aluno = _dados_aluno(cod_aluno)
+    aluno = {**aluno, "cod_aluno": cod_aluno,
+             "nome_completo": aluno["nome"]}
+    referencia = _referencia("gateway", academia_id, cod_aluno)
+    vencimento = _proximo_vencimento(int(dados.get("dia_vencimento") or 10))
+    gateway = gateway_mod.gateway_da_academia(academia_id)
+    config = gateway_mod._config(academia_id)
+    if gateway == "banco_direto":
+        if metodo == "pix_automatico":
+            return autorizar_pix_automatico(
+                contexto, cod_aluno, dados, transporte=transporte)
+        if metodo != "pix_manual":
+            raise ErroDominio(
+                "Banco direto cobra Pix pela chave da academia; "
+                "boleto/recorrência usam a API do banco/PSP "
+                "conectada em Financeiro.", status=403)
+        qr = adaptadores.br_code_pix(
+            config.chave_pix,
+            config.nome_recebedor or "Academia",
+            config.cidade_recebedor or "Porto Alegre",
+            aluno["valor"], referencia)
+        cobranca = _registrar_cobranca(
+            contexto, cod_aluno, metodo, aluno["valor"],
+            vencimento, referencia, {"id": referencia},
+            qr_code=qr)
+        return Resultado(dados={
+            "cobranca_id": cobranca.pk, "qr_code": qr,
+            "gateway": gateway},
+            mensagem="Pix gerado direto na chave da academia. "
+                     "A baixa acontece na conferência da academia.")
+    token, _segredo, _origem = gateway_mod.credenciais(academia_id)
+    cliente = adaptadores.cliente_para(config, token,
+                                       transporte=transporte)
+    if cliente is None:
+        raise ErroDominio(
+            "Este gateway usa o fluxo próprio dele na tela.",
+            status=403)
+    endereco = {campo: str(dados.get(campo) or "") for campo in
+                ("cep", "rua", "numero", "bairro", "cidade", "uf")}
+    base_url = (getattr(settings, "ERP_BASE_URL", "") or "").rstrip("/")
+    resultado = cliente.cobrar(metodo, aluno, aluno["valor"],
+                               referencia, {
+        "vencimento": vencimento.isoformat(),
+        "parcelas": dados.get("parcelas"),
+        "endereco": {
+            "street": endereco["rua"], "number": endereco["numero"],
+            "locality": endereco["bairro"], "city": endereco["cidade"],
+            "region_code": endereco["uf"].upper(),
+            "postal_code": re.sub(r"\D", "", endereco["cep"]),
+            "country": "BR"},
+        "notification_url": (
+            f"{base_url}/webhook/{gateway}/" if base_url else ""),
+    })
+    cobranca = _registrar_cobranca(
+        contexto, cod_aluno, metodo, aluno["valor"], vencimento,
+        referencia, {"id": resultado.get("provedor_id", "")},
+        parcelas=int(dados.get("parcelas") or 1),
+        boleto_url=resultado.get("boleto_url", ""),
+        codigo_barras=resultado.get("linha_digitavel", ""),
+        qr_code=resultado.get("qr_code", ""),
+        qr_base64=resultado.get("qr_code_base64", ""))
+    return Resultado(dados={
+        "cobranca_id": cobranca.pk, "gateway": gateway,
+        "url": resultado.get("url", ""),
+        "qr_code": resultado.get("qr_code", ""),
+        "qr_code_base64": resultado.get("qr_code_base64", ""),
+        "boleto_url": resultado.get("boleto_url", "")},
+        mensagem="Cobrança criada na conta da academia.")
+
+
+def processar_webhook_gateway(gateway, corpo, cabecalhos):
+    """Baixa idempotente dos gateways/banco direto.
+
+    Sem segredo de webhook configurado na academia, recusa:
+    ninguem baixa cobranca postando JSON solto.
+    """
+    import hmac as hmac_mod
+    _, CobrancaAluno = _modelos()
+    referencia = ""
+    status_bruto = ""
+    valor = None
+    if isinstance(corpo, dict):
+        pagamento = corpo.get("payment") or {}
+        dados = corpo.get("data") or {}
+        objeto = dados.get("object") or {}
+        referencia = str(
+            corpo.get("externalReference")
+            or pagamento.get("externalReference")
+            or corpo.get("reference_id")
+            or corpo.get("code")
+            or objeto.get("client_reference_id")
+            or (objeto.get("metadata") or {}).get("referencia")
+            or "")
+        status_bruto = str(
+            corpo.get("event") or pagamento.get("status")
+            or corpo.get("status") or objeto.get("payment_status")
+            or objeto.get("status") or "")
+        valor = pagamento.get("value") or objeto.get("amount_total")
+    if not referencia:
+        return Resultado(dados={"status": "ignored"})
+    try:
+        cobranca = CobrancaAluno.objects.using(_alias()).filter(
+            referencia_externa=referencia).first()
+    except DatabaseError:
+        return Resultado(dados={"status": "ignored"})
+    if cobranca is None:
+        return Resultado(dados={"status": "ignored"})
+    _token, segredo, _origem = gateway_mod.credenciais(
+        cobranca.academia_id)
+    enviado = ""
+    for nome in ("x-webhook-secret", "asaas-access-token",
+                 "authorization"):
+        if cabecalhos.get(nome):
+            enviado = str(cabecalhos[nome]).replace("Bearer ", "")
+            break
+    if not segredo or not hmac_mod.compare_digest(segredo, enviado):
+        raise ErroDominio("Webhook não autorizado.", status=403)
+    if valor is not None:
+        valor_decimal = Decimal(str(valor))
+        if valor_decimal > cobranca.valor * 10:
+            valor_decimal = valor_decimal / 100
+        if valor_decimal != cobranca.valor:
+            cobranca.ultimo_erro = "valor divergente no webhook"
+            cobranca.save(using=_alias(), update_fields=[
+                "ultimo_erro", "atualizado_em"])
+            return Resultado(dados={"status": "divergent"})
+    pago = status_bruto.upper() in {
+        "PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "RECEIVED",
+        "CONFIRMED", "PAID", "CHARGE.PAID", "ORDER.PAID",
+        "CHECKOUT.SESSION.COMPLETED", "PAYMENT_INTENT.SUCCEEDED"}
+    if pago and cobranca.status != "paga":
+        cobranca.status = "paga"
+        cobranca.pago_em = timezone.now()
+        cobranca.tentativas += 1
+        cobranca.save(using=_alias(), update_fields=[
+            "status", "pago_em", "tentativas", "atualizado_em"])
+    return Resultado(dados={"status": "updated"})

@@ -19,6 +19,29 @@ MERCADO_PAGO_ACCESS_TOKEN = os.environ.get("MERCADO_PAGO_ACCESS_TOKEN", "")
 MERCADO_PAGO_PUBLIC_KEY = os.environ.get("MERCADO_PAGO_PUBLIC_KEY", "")
 MERCADO_PAGO_WEBHOOK_SECRET = os.environ.get("MERCADO_PAGO_WEBHOOK_SECRET", "")
 MERCADO_PAGO_NOTIFICATION_URL = os.environ.get("MERCADO_PAGO_NOTIFICATION_URL", "")
+# Conexao autorizada (OAuth marketplace): credenciais da aplicacao
+# WayGym, nunca da academia. A academia autoriza no Mercado Pago e
+# os tokens dela ficam cifrados no banco. Redirect precisa ser a
+# URL estatica cadastrada na aplicacao; vazio deriva de ERP_BASE_URL.
+MERCADO_PAGO_OAUTH_CLIENT_ID = os.environ.get(
+    "MERCADO_PAGO_OAUTH_CLIENT_ID", "")
+MERCADO_PAGO_OAUTH_CLIENT_SECRET = os.environ.get(
+    "MERCADO_PAGO_OAUTH_CLIENT_SECRET", "")
+MERCADO_PAGO_OAUTH_REDIRECT_URI = os.environ.get(
+    "MERCADO_PAGO_OAUTH_REDIRECT_URI", "")
+MERCADO_PAGO_OAUTH_AUTH_URL = os.environ.get(
+    "MERCADO_PAGO_OAUTH_AUTH_URL",
+    "https://auth.mercadopago.com/authorization")
+MERCADO_PAGO_OAUTH_PKCE = os.environ.get(
+    "MERCADO_PAGO_OAUTH_PKCE", "True") == "True"
+MERCADO_PAGO_OAUTH_TEST_TOKEN = os.environ.get(
+    "MERCADO_PAGO_OAUTH_TEST_TOKEN", "False") == "True"
+# Stripe Connect (plataforma WayGym): academia autoriza e o
+# dinheiro cai na conta Stripe dela.
+STRIPE_CONNECT_CLIENT_ID = os.environ.get(
+    "STRIPE_CONNECT_CLIENT_ID", "")
+STRIPE_PLATFORM_SECRET_KEY = os.environ.get(
+    "STRIPE_PLATFORM_SECRET_KEY", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
 

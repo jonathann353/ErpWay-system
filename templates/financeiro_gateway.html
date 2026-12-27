@@ -14,28 +14,62 @@
   <h1 class="erp-title">Como sua academia recebe</h1>
   <p class="erp-muted">A mensalidade do aluno cai na conta da sua academia, no gateway que você conectar aqui. A assinatura do WayGym é separada e não passa por esta conta. Nenhum número de cartão fica guardado no WayGym.</p>
   {% for message in messages %}<p class="erp-muted" role="status">{{ message }}</p>{% endfor %}
-  {% if resumo.origem == "legado" %}
-  <p class="erp-muted"><b>Conta ainda não conectada:</b> o Pix usa a conta configurada na implantação. Conecte a conta da academia abaixo para receber direto nela.</p>
+  {% if resumo.oauth.conectado %}
+  <p class="erp-muted"><b>Conta Mercado Pago da academia conectada</b> por autorização{% if resumo.oauth.expira_em %}, renovada automaticamente antes de {{ resumo.oauth.expira_em|date:"d/m/Y" }}{% endif %}. A mensalidade do aluno cai direto nela.</p>
+  <form method="post" action="{% url 'mercadopago_desconectar' %}" class="my-4">
+    {% csrf_token %}
+    <button type="submit" class="erp-btn erp-btn-ghost">Desconectar Mercado Pago</button>
+  </form>
+  {% elif resumo.oauth.disponivel %}
+  <p class="erp-muted"><b>Conecte a conta da academia</b> autorizando o WayGym no Mercado Pago. Nenhuma chave é colada aqui e a autorização pode ser revogada quando quiser.</p>
+  <form method="post" action="{% url 'mercadopago_conectar' %}" class="my-4">
+    {% csrf_token %}
+    <button type="submit" class="erp-btn">Conectar Mercado Pago</button>
+  </form>
   {% else %}
-  <p class="erp-muted"><b>Conta da academia conectada</b> ({{ resumo.ambiente }}). Para trocar uma credencial, cole a nova; campo vazio mantém a atual.</p>
+  <p class="erp-muted"><b>Conexão autorizada em preparação:</b> falta configurar a aplicação WayGym no servidor. Enquanto isso, a alternativa avançada abaixo conecta pela chave da conta.</p>
+  {% endif %}
+  {% if resumo.gateway == "stripe" and not resumo.conta_externa_id %}
+  <form method="post" action="{% url 'stripe_conectar' %}" class="my-4">
+    {% csrf_token %}
+    <button type="submit" class="erp-btn">Conectar Stripe</button>
+  </form>
+  {% endif %}
+  {% if resumo.oauth.aguarda_0021 %}<p class="erp-muted">A conexão autorizada aguarda a migration 0021 ser aplicada.</p>{% endif %}
+  {% if resumo.origem == "legado" and not resumo.oauth.conectado %}
+  <p class="erp-muted">Conta ainda não conectada: o Pix usa a conta configurada na implantação.</p>
   {% endif %}
   <form method="post" class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
     {% csrf_token %}
     <div><label class="erp-muted" for="gateway">Gateway</label>
       <select id="gateway" name="gateway" class="erp-input">
-        <option value="mercadopago" {% if resumo.gateway == "mercadopago" %}selected{% endif %}>Mercado Pago</option>
-      </select></div>
+        {% for gateway in resumo.gateways %}
+        <option value="{{ gateway.nome }}" {% if gateway.atual %}selected{% endif %}>{{ gateway.rotulo }}</option>
+        {% endfor %}
+      </select>
+      <span class="erp-muted" style="display:block">Escolha o gateway da sua academia. Mercado Pago e Stripe conectam por autorização; Asaas, PagBank e Pagar.me pela chave da conta; banco direto recebe Pix na sua chave, sem intermediário.</span></div>
     <div><label class="erp-muted" for="ambiente">Ambiente</label>
       <select id="ambiente" name="ambiente" class="erp-input">
         <option value="teste" {% if resumo.ambiente == "teste" %}selected{% endif %}>Teste</option>
         <option value="producao" {% if resumo.ambiente == "producao" %}selected{% endif %}>Produção</option>
       </select></div>
+    <details class="md:col-span-2" {% if resumo.gateway != "mercadopago" %}open{% endif %}>
+      <summary class="erp-muted">Conectar pela chave da conta / banco direto</summary>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-3">
     <div><label class="erp-muted" for="access_token">Access Token da academia</label>
       <input id="access_token" name="access_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.configurado %}Já configurado — cole para trocar{% else %}Cole o token da conta da academia{% endif %}"></div>
     <div><label class="erp-muted" for="public_key">Public Key</label>
       <input id="public_key" name="public_key" class="erp-input" value="{{ resumo.public_key }}" placeholder="Public Key da aplicação"></div>
     <div><label class="erp-muted" for="webhook_secret">Segredo do webhook</label>
       <input id="webhook_secret" name="webhook_secret" type="password" autocomplete="off" class="erp-input" placeholder="Cole para trocar; vazio mantém"></div>
+      <div><label class="erp-muted" for="chave_pix">Banco direto — chave Pix da academia</label>
+        <input id="chave_pix" name="chave_pix" class="erp-input" value="{{ resumo.chave_pix }}" placeholder="CPF/CNPJ, e-mail, telefone ou chave aleatória"></div>
+      <div><label class="erp-muted" for="nome_recebedor">Banco direto — nome do recebedor</label>
+        <input id="nome_recebedor" name="nome_recebedor" class="erp-input" value="{{ resumo.nome_recebedor }}"></div>
+      <div><label class="erp-muted" for="cidade_recebedor">Banco direto — cidade</label>
+        <input id="cidade_recebedor" name="cidade_recebedor" class="erp-input" value="{{ resumo.cidade_recebedor }}"></div>
+      </div>
+    </details>
     <fieldset class="md:col-span-2">
       <legend class="erp-muted">Formas de pagamento aceitas</legend>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">

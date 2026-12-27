@@ -112,6 +112,11 @@ class MercadoPagoCliente(ClienteHttp):
             corpo["notification_url"] = notification_url
         return self.chamar("POST", "/preapproval", corpo)
 
+    def consultar_token_cartao(self, card_token_id):
+        """Bandeira/final do cartao tokenizado (nunca o numero)."""
+        return self.chamar(
+            "GET", f"/v1/card_tokens/{card_token_id}")
+
     def consultar_assinatura(self, preapproval_id):
         return self.chamar("GET", f"/preapproval/{preapproval_id}")
 

@@ -34,11 +34,21 @@ def metodos_pagamento(request, cod_aluno):
     historico = servicos_metodos.historico_aluno(
         contexto.academia_id, cod_aluno)
     resumo = gateway_mod.resumo_para_admin(contexto.academia_id)
+    from .servicos import plano_atual_do_aluno
+    plano = plano_atual_do_aluno(cod_aluno) or {}
+    cartao_salvo = next(
+        (a for a in historico["assinaturas"]
+         if a.metodo == "cartao_recorrente"
+         and a.status != "cancelada"), None)
     return render(request, "pagamento_metodos.html", {
         "cod_aluno": cod_aluno,
-        "metodos": resumo["metodos"],
+        "valor_mensalidade": plano.get("valor_mensalidade_fmt"),
+        "plano_nome": plano.get("plano_nome"),
+        "cartao_salvo": cartao_salvo,
+        "metodos": {m["nome"]: m for m in resumo["metodos"]},
         "public_key": resumo["public_key"],
         "conta_conectada": resumo["origem"] == "academia",
+        "gateway": resumo["gateway"],
         "assinaturas": historico["assinaturas"],
         "cobrancas": historico["cobrancas"],
         "aguarda_0020": historico["aguarda_0020"],
@@ -109,3 +119,9 @@ def baixa_manual(request, cod_aluno):
                             status=erro.status)
     return JsonResponse({"mensagem": resultado.mensagem,
                          **resultado.dados})
+
+
+@require_POST
+def cobrar_gateway(request, cod_aluno):
+    return _acao(request, cod_aluno,
+                 servicos_metodos.cobrar_via_gateway)

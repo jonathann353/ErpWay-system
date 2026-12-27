@@ -67,6 +67,16 @@ services:
         sync: false
       - key: MERCADO_PAGO_NOTIFICATION_URL
         sync: false
+      - key: MERCADO_PAGO_OAUTH_CLIENT_ID
+        sync: false
+      - key: MERCADO_PAGO_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: MERCADO_PAGO_OAUTH_REDIRECT_URI
+        sync: false
+      - key: STRIPE_CONNECT_CLIENT_ID
+        sync: false
+      - key: STRIPE_PLATFORM_SECRET_KEY
+        sync: false
       - key: ERP_PLATFORM_OWNER_USERNAMES
         sync: false
       - key: ERP_2FA_ENCRYPTION_KEY

@@ -80,12 +80,14 @@ class ModalidadesBase(TestCase):
 class CartaoRecorrenteTests(ModalidadesBase):
     def test_autoriza_preapproval_e_cancela(self):
         transporte = TransporteFake(
+            {"last_four_digits": "4242",
+             "payment_method": {"id": "visa"}},
             {"id": "pre-1", "status": "authorized"},
             {"id": "pre-1", "status": "cancelled"})
         resultado = servicos_metodos.autorizar_cartao_recorrente(
             self.contexto, 7, {"card_token_id": "tok-1"},
             transporte=transporte)
-        metodo, url, corpo, _h = transporte.chamadas[0]
+        metodo, url, corpo, _h = transporte.chamadas[1]
         self.assertEqual((metodo, url),
                          ("POST", "https://api.mercadopago.com/preapproval"))
         self.assertEqual(corpo["card_token_id"], "tok-1")
@@ -96,15 +98,19 @@ class CartaoRecorrenteTests(ModalidadesBase):
         assinatura = AssinaturaAluno.objects.get(
             pk=resultado.dados["assinatura_id"])
         self.assertEqual(assinatura.status, "ativa")
+        self.assertEqual(
+            (assinatura.cartao_bandeira, assinatura.cartao_final),
+            ("visa", "4242"))
         servicos_metodos.cancelar_assinatura(
             self.contexto, 7, assinatura.pk, transporte=transporte)
         assinatura.refresh_from_db()
         self.assertEqual(assinatura.status, "cancelada")
-        self.assertEqual(transporte.chamadas[1][2],
+        self.assertEqual(transporte.chamadas[2][2],
                          {"status": "cancelled"})
 
     def test_recusa_do_provedor_e_honesta(self):
         transporte = TransporteFake(
+            {"last_four_digits": "4242"},
             {"_status": 400, "message": "card_token_id invalid"})
         with self.assertRaises(ErroDominio) as ctx:
             servicos_metodos.autorizar_cartao_recorrente(

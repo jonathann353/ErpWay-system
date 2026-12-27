@@ -1267,6 +1267,11 @@ class GatewayAcademia(models.Model):
 
     class Gateway(models.TextChoices):
         MERCADO_PAGO = "mercadopago", "Mercado Pago"
+        ASAAS = "asaas", "Asaas"
+        PAGBANK = "pagbank", "PagBank"
+        PAGARME = "pagarme", "Pagar.me"
+        STRIPE = "stripe", "Stripe"
+        BANCO_DIRETO = "banco_direto", "Banco direto (Pix)"
 
     class Ambiente(models.TextChoices):
         TESTE = "teste", "Teste"
@@ -1298,6 +1303,29 @@ class GatewayAcademia(models.Model):
     pix_automatico_psp_url = models.URLField(blank=True)
     pix_automatico_chave = models.CharField(max_length=140, blank=True)
     pix_automatico_token_cifrado = models.TextField(blank=True)
+    # Conexao autorizada OAuth (0021): a academia autoriza a
+    # aplicacao WayGym no Mercado Pago; access/refresh tokens
+    # dela ficam cifrados e nunca voltam para a tela. Origem
+    # "manual" e a alternativa avancada de colar a chave.
+    class OrigemConexao(models.TextChoices):
+        MANUAL = "manual", "Chave colada"
+        OAUTH = "oauth", "Conexao autorizada"
+
+    origem_conexao = models.CharField(
+        max_length=20, choices=OrigemConexao.choices,
+        default=OrigemConexao.MANUAL)
+    oauth_refresh_token_cifrado = models.TextField(blank=True)
+    oauth_user_id = models.CharField(max_length=80, blank=True)
+    oauth_scope = models.CharField(max_length=300, blank=True)
+    oauth_status = models.CharField(max_length=30, blank=True)
+    oauth_conectado_em = models.DateTimeField(null=True, blank=True)
+    oauth_expira_em = models.DateTimeField(null=True, blank=True)
+    # Multi-gateway (0021): conta conectada (Stripe acct_...),
+    # chave Pix e recebedor do banco direto.
+    conta_externa_id = models.CharField(max_length=120, blank=True)
+    chave_pix = models.CharField(max_length=140, blank=True)
+    nome_recebedor = models.CharField(max_length=80, blank=True)
+    cidade_recebedor = models.CharField(max_length=60, blank=True)
     atualizado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="gateways_atualizados")
@@ -1352,6 +1380,10 @@ class AssinaturaAluno(models.Model):
         max_length=120, blank=True, db_index=True)
     referencia_externa = models.CharField(max_length=100, unique=True)
     email_pagador = models.EmailField(blank=True)
+    # Cartao salvo mascarado (0021): so bandeira e final, para a
+    # tela do aluno reconhecer o cartao. Numero nunca mora aqui.
+    cartao_bandeira = models.CharField(max_length=40, blank=True)
+    cartao_final = models.CharField(max_length=4, blank=True)
     autorizacao_qr = models.TextField(blank=True)
     proxima_cobranca = models.DateField(null=True, blank=True)
     tentativas_falha = models.PositiveIntegerField(default=0)

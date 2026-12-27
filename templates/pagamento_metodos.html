@@ -4,58 +4,105 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Formas de pagamento</title>
+<title>Pagamento | Mensalidade</title>
 <link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
 <link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
 </head>
 <body class="way-preview">
-<main class="erp-page" style="max-width:880px;margin:0 auto;padding:24px 16px 96px">
-  <p class="erp-eyebrow">Mensalidade</p>
-  <h1 class="erp-title">Como você quer pagar</h1>
-  <p class="erp-muted">Escolha o método e autorize uma vez: nas recorrências a cobrança é automática no vencimento, com aviso se falhar. Você pode cancelar quando quiser. Nenhum dado de cartão fica guardado aqui.</p>
-  {% if aguarda_0020 %}<p class="erp-muted"><b>Modalidades aguardando ativação</b> pela academia (migration 0020).</p>{% endif %}
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
-  {% for metodo in metodos %}
-    <section class="erp-kpi-card" style="display:block">
-      <b>{{ metodo.rotulo }}</b>
-      {% if metodo.ativo %}<span class="erp-chip ativo">Disponível</span>{% else %}<span class="erp-chip inativo">Indisponível</span>{% endif %}
-      <span class="erp-muted" style="display:block">{{ metodo.descricao }}</span>
-      {% if metodo.nome == "cartao_recorrente" and metodo.ativo %}
+<main class="erp-page" style="max-width:720px;margin:0 auto;padding:24px 16px 96px">
+  <p class="erp-eyebrow">Mensalidade{% if plano_nome %} · {{ plano_nome }}{% endif %}</p>
+  <h1 class="erp-title">Método de pagamento</h1>
+  <p class="erp-muted">O pagamento cai direto na conta da sua academia. Nenhum dado de cartão fica guardado aqui.</p>
+  {% if aguarda_0020 %}<p class="erp-muted"><b>Modalidades aguardando ativação</b> pela academia.</p>{% endif %}
+
+  <section class="erp-kpi-card my-4" style="display:block">
+    <span class="erp-muted">Total da mensalidade</span>
+    <b style="display:block;font-size:1.6rem">{% if valor_mensalidade %}R$ {{ valor_mensalidade }}{% else %}—{% endif %}</b>
+  </section>
+
+  <div class="grid grid-cols-1 gap-3 my-4" role="radiogroup" aria-label="Método de pagamento">
+    {% if cartao_salvo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="cartao_salvo" checked>
+      <b>Cartão salvo</b> <span class="erp-chip ativo">Recorrente ativo</span>
+      <span class="erp-muted" style="display:block">
+        {{ cartao_salvo.cartao_bandeira|default:"Cartão"|title }}{% if cartao_salvo.cartao_final %} •••• {{ cartao_salvo.cartao_final }}{% endif %}
+        · {{ cartao_salvo.get_status_display }}
+        {% if cartao_salvo.proxima_cobranca %}· próxima cobrança {{ cartao_salvo.proxima_cobranca|date:"d/m/Y" }}{% endif %}
+      </span>
+      <span class="erp-muted" style="display:block">Cobrança automática no vencimento. Para trocar, cancele abaixo e cadastre um novo cartão.</span>
+    </label>
+    {% endif %}
+
+    {% if metodos.pix_manual.ativo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="pix_manual" {% if not cartao_salvo %}checked{% endif %}>
+      <b>Pix</b> <span class="erp-chip ativo">Aprovação imediata</span>
+      <span class="erp-muted" style="display:block">QR Code gerado na hora para pagar no app do banco.</span>
+      <div data-pix-resultado class="erp-muted my-2"></div>
+    </label>
+    {% endif %}
+
+    {% if metodos.cartao_recorrente.ativo and not cartao_salvo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="cartao_recorrente">
+      <b>Novo cartão de crédito</b> <span class="erp-chip ativo">Recorrente</span>
+      <span class="erp-muted" style="display:block">Autorize uma vez e a mensalidade é cobrada todo mês, com aviso se falhar.</span>
       <div id="cartaoRecorrenteForm" class="my-3"></div>
-      <button type="button" class="erp-btn" data-autorizar-cartao>Autorizar cartão recorrente</button>
-      {% elif metodo.nome == "pix_automatico" and metodo.ativo %}
-      <button type="button" class="erp-btn" data-autorizar-pix-automatico>Autorizar Pix Automático</button>
-      <div data-pix-automatico-qr class="erp-muted my-2"></div>
-      {% elif metodo.nome == "cartao_parcelado" and metodo.ativo %}
+    </label>
+    {% endif %}
+
+    {% if metodos.cartao_parcelado.ativo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="cartao_parcelado">
+      <b>Cartão de crédito parcelado</b> <span class="erp-chip ativo">Aprovação imediata</span>
+      <span class="erp-muted" style="display:block">Plano longo parcelado em até 12x.</span>
       <div id="cartaoParceladoForm" class="my-3"></div>
-      <label class="erp-muted">Parcelas
+      <span class="erp-muted">Parcelas
         <select data-parcelas class="erp-input">
-          {% for n in "123456789101112"|make_list %}{% endfor %}
           <option value="1">1x</option><option value="2">2x</option>
           <option value="3">3x</option><option value="6">6x</option>
           <option value="12">12x</option>
-        </select></label>
-      <button type="button" class="erp-btn" data-pagar-parcelado>Pagar no cartão</button>
-      {% elif metodo.nome == "boleto_hibrido" and metodo.ativo %}
-      <form data-boleto-form class="grid grid-cols-2 gap-2 my-3">
-        <input name="cep" placeholder="CEP" class="erp-input" required>
-        <input name="rua" placeholder="Rua" class="erp-input" required>
-        <input name="numero" placeholder="Número" class="erp-input" required>
-        <input name="bairro" placeholder="Bairro" class="erp-input" required>
-        <input name="cidade" placeholder="Cidade" class="erp-input" required>
-        <input name="uf" placeholder="UF" maxlength="2" class="erp-input" required>
-        <button type="submit" class="erp-btn">Emitir boleto híbrido</button>
-      </form>
+        </select></span>
+    </label>
+    {% endif %}
+
+    {% if metodos.pix_automatico.ativo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="pix_automatico">
+      <b>Pix Automático</b> <span class="erp-chip ativo">Recorrente</span>
+      <span class="erp-muted" style="display:block">Débito recorrente autorizado no app do seu banco.</span>
+      <div data-pix-automatico-qr class="erp-muted my-2"></div>
+    </label>
+    {% endif %}
+
+    {% if metodos.boleto_hibrido.ativo %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="radio" name="metodo" value="boleto_hibrido">
+      <b>Boleto</b> <span class="erp-chip ativo">Com QR Pix</span>
+      <span class="erp-muted" style="display:block">Boleto com QR Pix: pague do jeito que preferir. Boleto compensa em 1–2 dias úteis; Pix, na hora.</span>
+      <span data-boleto-form class="grid grid-cols-2 gap-2 my-3">
+        <input name="cep" placeholder="CEP" class="erp-input">
+        <input name="rua" placeholder="Rua" class="erp-input">
+        <input name="numero" placeholder="Número" class="erp-input">
+        <input name="bairro" placeholder="Bairro" class="erp-input">
+        <input name="cidade" placeholder="Cidade" class="erp-input">
+        <input name="uf" placeholder="UF" maxlength="2" class="erp-input">
+      </span>
       <div data-boleto-resultado class="erp-muted"></div>
-      {% endif %}
-    </section>
-  {% endfor %}
+    </label>
+    {% endif %}
   </div>
+
   <p data-metodos-aviso class="erp-muted" role="status"></p>
+  <div class="flex gap-4 my-4">
+    <button type="button" class="erp-btn" data-confirmar>Confirmar pagamento</button>
+    <a href="{% url 'perfil' cod_aluno=cod_aluno %}" class="erp-btn erp-btn-ghost">Voltar</a>
+  </div>
 
   <h2 class="erp-title">Suas recorrências</h2>
   {% for assinatura in assinaturas %}
-  <p class="erp-muted">{{ assinatura.get_metodo_display }} · {{ assinatura.get_status_display }} · R$ {{ assinatura.valor }}
+  <p class="erp-muted">{{ assinatura.get_metodo_display }}{% if assinatura.cartao_final %} •••• {{ assinatura.cartao_final }}{% endif %} · {{ assinatura.get_status_display }} · R$ {{ assinatura.valor }}
     {% if assinatura.proxima_cobranca %}· próxima {{ assinatura.proxima_cobranca|date:"d/m/Y" }}{% endif %}
     {% if assinatura.status != "cancelada" %}
     <button type="button" class="erp-btn erp-btn-ghost" data-cancelar-assinatura="{{ assinatura.pk }}">Cancelar</button>
@@ -67,24 +114,25 @@
   <p class="erp-muted">{{ cobranca.criado_em|date:"d/m/Y" }} · {{ cobranca.get_metodo_display }} · R$ {{ cobranca.valor }} · {{ cobranca.get_status_display }}
     {% if cobranca.boleto_url %}<a href="{{ cobranca.boleto_url }}">boleto</a>{% endif %}</p>
   {% empty %}<p class="erp-muted">Nenhuma cobrança registrada.</p>{% endfor %}
-  <p><a href="{% url 'perfil' cod_aluno=cod_aluno %}" class="erp-btn erp-btn-ghost">Voltar</a></p>
   {% include "rodape.html" %}
 </main>
 <script nonce="{{ csp_nonce }}">
 const PUBLIC_KEY = "{{ public_key|escapejs }}";
 const COD_ALUNO = {{ cod_aluno }};
+const GATEWAY = "{{ gateway|escapejs }}";
 function csrf(){return document.cookie.split(";").map(s=>s.trim()).find(s=>s.startsWith("csrftoken="))?.split("=")[1]||"";}
+function aviso(texto){document.querySelector("[data-metodos-aviso]").textContent=texto||"";}
 async function enviar(url, dados){
   const r = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","X-CSRFToken":csrf()},body:JSON.stringify(dados)});
   const corpo = await r.json().catch(()=>({}));
-  document.querySelector("[data-metodos-aviso]").textContent = corpo.mensagem || corpo.error || "";
+  aviso(corpo.mensagem || corpo.error || "");
   if(!r.ok) throw new Error(corpo.error||"falha");
   return corpo;
 }
-// Tokenizacao do cartao acontece na biblioteca do Mercado Pago,
-// no navegador: o numero nunca chega ao servidor do WayGym.
+// Tokenizacao do cartao na biblioteca do Mercado Pago, no
+// navegador: o numero nunca chega ao servidor do WayGym.
 let mp=null, cardFormRecorrente=null, cardFormParcelado=null;
-function montarCardForm(id, aoTokenizar){
+function montarCardForm(id){
   const el=document.getElementById(id); if(!el||!PUBLIC_KEY) return null;
   el.innerHTML='<form id="'+id+'-form"><div id="'+id+'-numero"></div><div id="'+id+'-validade"></div><div id="'+id+'-cvv"></div>'
     +'<input id="'+id+'-titular" placeholder="Nome no cartão" class="erp-input">'
@@ -92,7 +140,7 @@ function montarCardForm(id, aoTokenizar){
     +'<select id="'+id+'-parcelas" class="erp-input"></select>'
     +'<select id="'+id+'-doc-tipo" class="erp-input"></select>'
     +'<input id="'+id+'-doc" placeholder="CPF" class="erp-input"></form>';
-  const form=mp.cardForm({amount:"1",autoMount:true,
+  return mp.cardForm({amount:"1",autoMount:true,
     form:{id:id+"-form",cardNumber:{id:id+"-numero",placeholder:"Número do cartão"},
       expirationDate:{id:id+"-validade",placeholder:"MM/AA"},
       securityCode:{id:id+"-cvv",placeholder:"CVV"},
@@ -101,7 +149,6 @@ function montarCardForm(id, aoTokenizar){
       identificationType:{id:id+"-doc-tipo"},
       identificationNumber:{id:id+"-doc"}},
     callbacks:{onFormMounted:e=>{if(e)console.warn(e);}}});
-  form._aoTokenizar=aoTokenizar; return form;
 }
 if(PUBLIC_KEY){
   const s=document.createElement("script");
@@ -111,39 +158,68 @@ if(PUBLIC_KEY){
     cardFormParcelado=montarCardForm("cartaoParceladoForm"); };
   document.head.appendChild(s);
 }
-async function tokenizar(form){
+function tokenizar(form){
   if(!form) throw new Error("Cartão indisponível: academia sem Public Key configurada.");
-  const dados=form.getCardFormData();
-  return dados;
+  return form.getCardFormData();
 }
-document.querySelector("[data-autorizar-cartao]")?.addEventListener("click",async()=>{
-  try{ const d=await tokenizar(cardFormRecorrente);
-    await enviar("/pagamento/"+COD_ALUNO+"/cartao-recorrente/",
-      {card_token_id:d.token}); location.reload();
-  }catch(e){ document.querySelector("[data-metodos-aviso]").textContent=e.message; }
-});
-document.querySelector("[data-pagar-parcelado]")?.addEventListener("click",async()=>{
-  try{ const d=await tokenizar(cardFormParcelado);
-    await enviar("/pagamento/"+COD_ALUNO+"/cartao-parcelado/",
-      {card_token_id:d.token,payment_method_id:d.paymentMethodId,
-       issuer_id:d.issuerId,
-       parcelas:document.querySelector("[data-parcelas]").value});
-    location.reload();
-  }catch(e){ document.querySelector("[data-metodos-aviso]").textContent=e.message; }
-});
-document.querySelector("[data-autorizar-pix-automatico]")?.addEventListener("click",async()=>{
-  try{ const c=await enviar("/pagamento/"+COD_ALUNO+"/pix-automatico/",{});
-    document.querySelector("[data-pix-automatico-qr]").textContent=
-      c.qr_code?("Autorize no app do banco com este código: "+c.qr_code):c.mensagem;
-  }catch(e){}
-});
-document.querySelector("[data-boleto-form]")?.addEventListener("submit",async(ev)=>{
-  ev.preventDefault();
-  const dados=Object.fromEntries(new FormData(ev.target));
-  try{ const c=await enviar("/pagamento/"+COD_ALUNO+"/boleto-hibrido/",dados);
-    document.querySelector("[data-boleto-resultado]").textContent=
-      "Boleto: "+(c.boleto_url||"")+" · Pix copia e cola: "+(c.qr_code||"");
-  }catch(e){}
+async function confirmarPix(){
+  const corpo=new FormData();
+  const r=await fetch("/pagamento/"+COD_ALUNO+"/",{method:"POST",
+    headers:{"X-CSRFToken":csrf(),"X-Requested-With":"fetch"},body:corpo});
+  const dados=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(dados.error||dados.mensagem||"Não foi possível gerar o Pix.");
+  const alvo=document.querySelector("[data-pix-resultado]");
+  const codigo=dados.qr_code||dados.copia_e_cola||"";
+  alvo.textContent=codigo?("Pix copia e cola: "+codigo):(dados.mensagem||"Pix gerado.");
+  if(dados.qr_code_base64){const img=document.createElement("img");
+    img.src="data:image/png;base64,"+dados.qr_code_base64;
+    img.alt="QR Code Pix"; img.style.maxWidth="220px"; alvo.appendChild(img);}
+}
+document.querySelector("[data-confirmar]")?.addEventListener("click",async()=>{
+  const metodo=document.querySelector("input[name=metodo]:checked")?.value;
+  try{
+    if(GATEWAY!=="mercadopago" && metodo!=="cartao_salvo"){
+      const dados={metodo:metodo,
+        parcelas:document.querySelector("[data-parcelas]")?.value};
+      document.querySelectorAll("[data-boleto-form] input").forEach(i=>dados[i.name]=i.value);
+      const c=await enviar("/pagamento/"+COD_ALUNO+"/gateway/",dados);
+      if(c.url){ location.href=c.url; return; }
+      const alvo=document.querySelector("[data-pix-resultado]")||document.querySelector("[data-boleto-resultado]");
+      if(alvo) alvo.textContent=(c.qr_code?("Pix copia e cola: "+c.qr_code):"")+(c.boleto_url?(" Boleto: "+c.boleto_url):"");
+      return;
+    }
+    if(metodo==="cartao_salvo"){ aviso("Cartão salvo já está ativo: a cobrança é automática no vencimento."); return; }
+    if(metodo==="pix_manual"){ await confirmarPix(); return; }
+    if(metodo==="cartao_recorrente"){
+      const d=tokenizar(cardFormRecorrente);
+      await enviar("/pagamento/"+COD_ALUNO+"/cartao-recorrente/",
+        {card_token_id:d.token,payment_method_id:d.paymentMethodId});
+      location.reload(); return;
+    }
+    if(metodo==="cartao_parcelado"){
+      const d=tokenizar(cardFormParcelado);
+      await enviar("/pagamento/"+COD_ALUNO+"/cartao-parcelado/",
+        {card_token_id:d.token,payment_method_id:d.paymentMethodId,
+         issuer_id:d.issuerId,
+         parcelas:document.querySelector("[data-parcelas]").value});
+      location.reload(); return;
+    }
+    if(metodo==="pix_automatico"){
+      const c=await enviar("/pagamento/"+COD_ALUNO+"/pix-automatico/",{});
+      document.querySelector("[data-pix-automatico-qr]").textContent=
+        c.qr_code?("Autorize no app do banco com este código: "+c.qr_code):c.mensagem;
+      return;
+    }
+    if(metodo==="boleto_hibrido"){
+      const dados={};
+      document.querySelectorAll("[data-boleto-form] input").forEach(i=>dados[i.name]=i.value);
+      const c=await enviar("/pagamento/"+COD_ALUNO+"/boleto-hibrido/",dados);
+      document.querySelector("[data-boleto-resultado]").textContent=
+        "Boleto: "+(c.boleto_url||"")+" · Pix copia e cola: "+(c.qr_code||"");
+      return;
+    }
+    aviso("Escolha um método de pagamento.");
+  }catch(e){ aviso(e.message); }
 });
 document.querySelectorAll("[data-cancelar-assinatura]").forEach(b=>
   b.addEventListener("click",async()=>{

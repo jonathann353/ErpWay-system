@@ -82,6 +82,7 @@ MIGRATIONS_ALUNO = (
     "0018_residuos_homologacao",
     "0019_gateway_academia",
     "0020_modalidades_pagamento",
+    "0021_oauth_mercadopago",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -100,6 +101,7 @@ MIGRATIONS_ATE_0016 = MIGRATIONS_ALUNO[:16]
 MIGRATIONS_ATE_0017 = MIGRATIONS_ALUNO[:17]
 MIGRATIONS_ATE_0018 = MIGRATIONS_ALUNO[:18]
 MIGRATIONS_ATE_0019 = MIGRATIONS_ALUNO[:19]
+MIGRATIONS_ATE_0020 = MIGRATIONS_ALUNO[:20]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -228,7 +230,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0019),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0020),
+            set(MIGRATIONS_ATE_0019),
             set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
             set(MIGRATIONS_ATE_0016),
@@ -248,7 +251,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0019),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0020),
+            set(MIGRATIONS_ATE_0019),
             set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
             set(MIGRATIONS_ATE_0016),
@@ -309,11 +313,27 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0015 registrada, mas plataforma_dois_fatores_dono "
                 "sem ultimo_passo_totp"]
+        if "oauth_refresh_token_cifrado" not in colunas.get(
+                "plataforma_gateway_academia", {}):
+            return "parar", [
+                "0021 registrada, mas plataforma_gateway_academia "
+                "sem oauth_refresh_token_cifrado"]
         if "familia_hash" not in colunas.get(TABELA_DISPOSITIVO, {}):
             return "parar", [
                 "0016 registrada, mas plataforma_dispositivo_"
                 "confiavel sem familia_hash"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0020):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0020 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0021"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0020 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0021", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0019):
         if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 2:
@@ -706,7 +726,7 @@ class Command(BaseCommand):
                          "pronto_0013", "pronto_0014", "pronto_0015",
                          "pronto_0016", "pronto_0017",
                          "pronto_0018", "pronto_0019",
-                         "pronto_0020"):
+                         "pronto_0020", "pronto_0021"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "
