@@ -1,0 +1,91 @@
+# WayGym producao no Render: blueprint SEPARADO, ainda NAO contratado.
+# Nao aplicar sem decisao de orcamento: web e Key Value sao pagos e o
+# Render pede cartao. O staging gratuito continua em render.yaml, sem
+# alteracao. Dominio/INPI adiados: ate la o servico usa o subdominio
+# onrender.com e ERP_BASE_URL/ALLOWED_HOSTS/CSRF acompanham esse endereco.
+# Deploy manual (autoDeployTrigger: "off"), depois do CI verde e do
+# ritual de migrations contra o banco de producao. Valores so pelo
+# painel (sync: false): banco/Supabase/Mercado Pago/e-mail de PRODUCAO
+# proprios, nunca os de staging/teste. Roteiro: docs/operacao/producao.md
+services:
+  - type: web
+    name: waygym-producao
+    runtime: python
+    plan: starter
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: gunicorn erpway.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: ERP_AMBIENTE
+        value: "producao"
+      - key: DJANGO_TRUST_PROXY_HEADERS
+        value: "1"
+      - key: REDIS_URL
+        fromService:
+          name: waygym-producao-redis
+          type: keyvalue
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: ERP_BASE_URL
+        sync: false
+      - key: ERP_DB_HOST
+        sync: false
+      - key: ERP_DB_NAME
+        sync: false
+      - key: ERP_DB_USER
+        sync: false
+      - key: ERP_DB_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: MERCADO_PAGO_ACCESS_TOKEN
+        sync: false
+      - key: MERCADO_PAGO_PUBLIC_KEY
+        sync: false
+      - key: MERCADO_PAGO_WEBHOOK_SECRET
+        sync: false
+      - key: MERCADO_PAGO_NOTIFICATION_URL
+        sync: false
+      - key: ERP_PLATFORM_OWNER_USERNAMES
+        sync: false
+      - key: ERP_2FA_ENCRYPTION_KEY
+        sync: false
+      - key: ERP_EMAIL_BACKEND
+        value: gmail_api
+      - key: ERP_GMAIL_CLIENT_ID
+        sync: false
+      - key: ERP_GMAIL_CLIENT_SECRET
+        sync: false
+      - key: ERP_GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: ERP_EMAIL_HOST
+        sync: false
+      - key: ERP_EMAIL_HOST_USER
+        sync: false
+      - key: ERP_EMAIL_HOST_PASSWORD
+        sync: false
+      - key: ERP_EMAIL_FROM
+        sync: false
+      - key: ERP_PRIVACIDADE_CONTATO_EMAIL
+        sync: false
+      - key: ERP_CONTROLADOR_NOME
+        sync: false
+  - type: keyvalue
+    name: waygym-producao-redis
+    plan: starter
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+    persistenceMode: "journal-snapshot"
