@@ -372,7 +372,7 @@ def exportar_titular(papel, codigo, academia_id):
             .order_by("cod_aluno")]
         dados["treinos_realizados"] = [
             _linha(t, ("cod_treino", "cod_aluno_id", "tipo_treino",
-                       "objetivo", "observacoes", "data_inicio",
+                       "data_inicio",
                        "data_final", "conclusao", "dia_semana",
                        "criado_em"))
             for t in TreinoEspelho.objects.using(uso).filter(
@@ -382,9 +382,10 @@ def exportar_titular(papel, codigo, academia_id):
             AvaliacaoFisicaEspelho.objects.using(uso).filter(
                 cod_instrutor_id=codigo, academia_id=academia_id)
             .order_by("id"),
-            ("id", "cod_aluno_id", "data_avaliacao", "peso",
-             "altura", "imc", "meta", "validade_ate",
-             "observacoes"))
+            # S03: medida de saude e do aluno, nao do instrutor;
+            # exporta so que a avaliacao existiu e a validade.
+            ("id", "cod_aluno_id", "data_avaliacao",
+             "validade_ate"))
         # Visitante e outra pessoa: sem nome/contato dele.
         dados["aulas_experimentais"] = [
             _linha(a, ("id", "tipo", "cod_plano_interesse",
@@ -798,6 +799,36 @@ def _hash_invalido():
         secrets.token_bytes(32)).hexdigest()
 
 
+def registro_anonimizado(registro):
+    """Estado terminal S04: cadastro anonimizado nao volta."""
+    email = str(getattr(registro, "email", "") or "")
+    return (getattr(registro, "nome", "") == ROTULO_ANONIMO
+            and email.endswith("@removido.erpway.local"))
+
+
+def _cancelar_pix_pendentes(codigo, academia_id, uso):
+    """Cancela no provedor os Pix pendentes do aluno (S04)."""
+    pendentes = list(PagamentoEspelho.objects.using(uso).filter(
+        aluno_id=codigo, academia_id=academia_id)
+        .exclude(mp_payment_id__isnull=True)
+        .exclude(mp_payment_id="")
+        .values_list("mp_payment_id", "status"))
+    cancelados = 0
+    for mp_id, status in pendentes:
+        if str(status or "").lower() not in (
+                "pending", "in_process", "pendente"):
+            continue
+        from ..pagamentos.servicos import (
+            _cancelar_pix_no_mercado_pago)
+        ok, _final = _cancelar_pix_no_mercado_pago(mp_id)
+        if not ok:
+            raise ErroLgpd(
+                "Pix pendente nao foi cancelado no provedor; "
+                "nada foi concluido.")
+        cancelados += 1
+    return cancelados
+
+
 def _anonimizar(solicitacao):
     """Anonimiza com varredura completa e rowcounts conferidos."""
     uso = alias()
@@ -816,6 +847,20 @@ def _anonimizar(solicitacao):
                    .filter(pk=usuario_id).first())
     identificadores = _identificadores(papel, registro, usuario)
     contagens = {}
+    # S04: trava conferencia e registro na mesma ordem do
+    # onboarding (conferencia -> registro) antes de varrer, para
+    # completar cadastro concorrente nao regravar depois.
+    ConferenciaCadastro.objects.using(uso).select_for_update(
+    ).filter(academia_id=academia_id, papel=papel,
+             cod_registro=codigo).first()
+    _modelo_reg = AlunoEspelho if papel == "aluno" \
+        else InstrutorEspelho
+    _pk_reg = "cod_aluno" if papel == "aluno" else "cod_instrutor"
+    _modelo_reg.objects.using(uso).select_for_update().filter(
+        **{_pk_reg: codigo}, academia_id=academia_id).first()
+    if papel == "aluno":
+        contagens["pix_pendentes_cancelados"] = \
+            _cancelar_pix_pendentes(codigo, academia_id, uso)
 
     # Registro principal: exatamente uma linha, senao desfaz.
     if papel == "aluno":
@@ -984,7 +1029,7 @@ def _anonimizar(solicitacao):
         _atualizar(
             contagens, "consentimentos_conta",
             ConsentimentoTitular.objects.using(uso).filter(
-                academia_id=academia_id, usuario_id=usuario_id),
+                usuario_id=usuario_id),
             ator_rotulo=ROTULO_ANONIMO, usuario=None)
     for pedido in SolicitacaoTitular.objects.using(uso).filter(
             academia_id=academia_id, papel=papel,
@@ -1097,8 +1142,10 @@ def _anonimizar(solicitacao):
     if usuario_id:
         _atualizar(
             contagens, "vinculos",
+            # S05: conta e global; vinculo em qualquer academia
+            # da mesma conta tambem cai.
             VinculoAcademia.objects.using(uso).filter(
-                academia_id=academia_id, usuario_id=usuario_id),
+                usuario_id=usuario_id),
             ativo=False)
         # Sessoes no banco: nenhuma sessao dele sobrevive.
         if schema.tabelas_disponiveis(uso, ("django_session",)):
@@ -1116,8 +1163,7 @@ def _anonimizar(solicitacao):
             contagens["sessoes_removidas"] = apagadas
         if dispositivos.disponivel():
             apagados, _ = DispositivoConfiavel.objects.using(
-                uso).filter(usuario_id=usuario_id,
-                            academia_id=academia_id).delete()
+                uso).filter(usuario_id=usuario_id).delete()
             contagens["dispositivos_removidos"] = apagados
         from django.contrib.auth import get_user_model
         total_conta = _atualizar(
@@ -1132,6 +1178,24 @@ def _anonimizar(solicitacao):
             raise ErroLgpd(
                 "Conta nao foi anonimizada; nada foi concluido.")
 
+    if usuario_id:
+        # S05: cadastros da mesma conta em outra academia tambem
+        # sao anonimizados, sem deixar nome/e-mail residual.
+        for _modelo, _pk in ((AlunoEspelho, "cod_aluno"),
+                             (InstrutorEspelho, "cod_instrutor")):
+            outros = _modelo.objects.using(uso).filter(
+                id_auth=usuario_id).exclude(
+                    academia_id=academia_id)
+            campos = {"nome": ROTULO_ANONIMO,
+                      "email": email_anonimo, "id_auth": None}
+            if _modelo is AlunoEspelho:
+                campos.update(documento=None, telefone=None,
+                              foto=None, status="false")
+            else:
+                campos.update(telefone="", status=False)
+            contagens["cadastros_outras_academias"] = \
+                contagens.get("cadastros_outras_academias", 0) + \
+                outros.update(**campos)
     _verificar_sem_residuo(
         papel, codigo, academia_id, identificadores, uso)
     return contagens

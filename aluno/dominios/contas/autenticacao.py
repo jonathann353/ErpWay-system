@@ -147,10 +147,38 @@ def _avisar_cache_local():
             "(REDIS_URL ausente): vale so neste worker")
 
 
+def ip_cliente(request):
+    """IP real do cliente para rate limit (S07).
+
+    Sem trust de proxy, so REMOTE_ADDR. Com trust, o cliente e a
+    entrada do X-Forwarded-For anterior aos proxies confiaveis;
+    entradas forjadas a esquerda sao ignoradas.
+    """
+    meta = getattr(request, "META", {}) or {}
+    remoto = str(meta.get("REMOTE_ADDR") or "sem-ip")
+    if not getattr(settings, "TRUST_PROXY_HEADERS", False):
+        return remoto
+    partes = [p.strip() for p in
+              str(meta.get("HTTP_X_FORWARDED_FOR") or "").split(",")
+              if p.strip()]
+    if not partes:
+        return remoto
+    saltos = max(0, int(getattr(settings, "PROXIES_CONFIAVEIS", 1)))
+    indice = len(partes) - 1 - saltos
+    if indice < 0:
+        indice = 0
+    candidato = partes[indice]
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address(candidato))
+    except ValueError:
+        return remoto
+
+
 def _ip_texto(ip_ou_request):
-    ip = (ip_ou_request.META.get("REMOTE_ADDR")
-          if hasattr(ip_ou_request, "META") else ip_ou_request)
-    return str(ip or "sem-ip")
+    if hasattr(ip_ou_request, "META"):
+        return ip_cliente(ip_ou_request)
+    return str(ip_ou_request or "sem-ip")
 
 
 def _chave_escopo(escopo, area, username, ip):

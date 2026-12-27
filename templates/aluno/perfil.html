@@ -27,7 +27,7 @@
 
 <aside class="pv-side" aria-label="Menu lateral">
       <div class="pv-side-logo">{% if academia_logo_url %}<span class="pv-side-mark pv-side-mark-logo"><img src="{{ academia_logo_url }}" alt="Logo de {{ academia_nome_sessao }}"></span>{% elif academia_nome_sessao %}<span class="pv-side-mark">{{ academia_nome_sessao|first|upper }}</span>{% else %}<span class="pv-side-mark">W</span>{% endif %}<span>{% if academia_nome_sessao %}<strong>{{ academia_nome_sessao }}</strong><small>Gestão da academia</small>{% else %}<strong>Way <em>Systems</em></strong><small>Gestão de academias</small>{% endif %}</span></div>
-      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a><a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a><button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button></nav>
+      <nav class="pv-side-nav"><a class="pv-side-item ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a><a class="pv-side-item" href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino do dia</a>{% if mostrar_financeiro is not False %}<a class="pv-side-item" href="#pagamentos"><i class="fas fa-wallet" aria-hidden="true"></i>Faturamento / Pix</a>{% endif %}<button type="button" class="pv-side-item" onclick="openModal('modalHistoricoAvaliacao')"><i class="fas fa-chart-line" aria-hidden="true"></i>Avaliações</button><button type="button" class="pv-side-item" onclick="abrirNotificacoes()"><i class="fas fa-bell" aria-hidden="true"></i>Notificações<span class="pv-side-badge hidden" data-notif-badge>0</span></button><a class="pv-side-item" href="{% url 'meus_dados' %}"><i class="fas fa-shield-alt" aria-hidden="true"></i>Meus dados</a><button type="button" class="pv-side-item" data-abrir-completar-cadastro><i class="fas fa-user-check" aria-hidden="true"></i>Meu cadastro</button></nav>
       <div class="pv-side-user"><button type="button" class="pv-quem-botao" onclick="openModal('editProfileModal')" aria-label="Abrir meus dados"><span class="pv-avatar">{% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Minha foto">{% else %}{{ aluno.nome|first|upper }}{% endif %}</span><span class="grow pv-quem-texto"><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>Aluno</span></span></button>
       <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
     </aside>
@@ -39,7 +39,7 @@
             <div>
                 <div class="k">{% if academia_nome_sessao %}{{ academia_nome_sessao }} · {% endif %}Área do aluno</div>
                 <h1>Olá, {{ aluno.nome }}</h1>
-                <p>Seu treino, sua evolução e sua mensalidade, tudo no seu perfil.</p>
+                <p>Seu treino e sua evolução, tudo no seu perfil.</p>
             </div>
             <div class="pv-who">{% include "notificacoes_sino.html" %}<button type="button" class="pv-quem-botao" onclick="openModal('editProfileModal')" aria-label="Abrir meus dados"><span class="pv-avatar">{% if aluno.foto_url %}<img src="{{ aluno.foto_url }}" alt="Foto de {{ aluno.nome }}">{% else %}{{ aluno.nome|first|upper }}{% endif %}</span><span class="pv-quem-texto"><b>{{ aluno.nome }}{% if aluno.sobrenome %} {{ aluno.sobrenome }}{% endif %}</b><span>{{ aluno.status }}{% if aluno.nome_instrutor %} · instrutor {{ aluno.nome_instrutor }}{% endif %}</span></span></button>
             <form method="post" action="{% url 'logout' %}" class="pv-logout">{% csrf_token %}<button type="submit">Sair</button></form></div>
@@ -47,7 +47,7 @@
         {% include "trial_somente_leitura.html" %}
         <div class="pv-acoes-topo" aria-label="Ações principais">
             <a class="erp-btn" href="#treinos">Abrir meu treino</a>
-            <a class="erp-btn erp-btn-ghost" href="#pagamentos">Mensalidade / Pix</a>
+            {% if mostrar_financeiro is not False %}<a class="erp-btn erp-btn-ghost" href="#pagamentos">Mensalidade / Pix</a>{% endif %}
         </div>
 
         <div id="message-container" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 z-50 w-11/12 max-w-sm"></div>
@@ -57,7 +57,7 @@
             <article class="erp-kpi-card"><p class="rotulo">Treinos cadastrados</p><p class="valor">{{ treinos|length }}</p><p>{% if dias_restantes_treino is not None %}treino atual expira em {{ dias_restantes_treino }} dia{{ dias_restantes_treino|pluralize }}{% else %}confira seus treinos abaixo{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">Peso atual</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.peso }} <em>kg</em>{% else %}—{% endif %}</p><p>{% if peso_diferenca is not None %}{{ peso_diferenca|floatformat:1 }} kg desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
             <article class="erp-kpi-card"><p class="rotulo">IMC</p><p class="valor">{% if ultima_avaliacao %}{{ ultima_avaliacao.imc }}{% else %}—{% endif %}</p><p>{% if imc_diferenca is not None %}{{ imc_diferenca|floatformat:2 }} desde a última avaliação{% else %}sem avaliação anterior para comparar{% endif %}</p></article>
-            <article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</p><p>{% if plano_nome %}plano {{ plano_nome }}{% elif status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>
+            {% if mostrar_financeiro is not False %}<article class="erp-kpi-card"><p class="rotulo">Mensalidade</p><p class="valor">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</p><p>{% if plano_nome %}plano {{ plano_nome }}{% elif status %}último pagamento: {{ status }}{% else %}nenhum pagamento registrado{% endif %}</p></article>{% endif %}
         </section>
 
         <div class="pv-grid2 pv-equal">
@@ -88,7 +88,7 @@
                 {% endif %}
                 </div>
             </section>
-            <div><section class="erp-panel erp-mensalidade pv-card-equal" id="pagamentos">
+            {% if mostrar_financeiro is not False %}<div><section class="erp-panel erp-mensalidade pv-card-equal" id="pagamentos">
                 <div class="erp-panel-head"><div><h2>Faturamento</h2><p class="sub">Mensalidade do seu plano.</p></div>
                     <span class="pv-pill {% if status == 'approved' %}ok{% elif status == 'pending' %}warn{% else %}grey{% endif %}">{% if status %}{{ status }}{% else %}Sem pagamento{% endif %}</span></div>
                 <div class="pv-pixval">{% if valor_mensalidade %}<em>R$</em> {{ valor_mensalidade_fmt }}{% else %}—{% endif %}</div>
@@ -115,7 +115,7 @@
                     <li class="py-4 erp-muted italic">Nenhum pagamento registrado.</li>
                     {% endfor %}
                 </ul>
-            </section></div>
+            </section></div>{% endif %}
         </div>
         <div class="pv-grid2 pv-equal">
             <section class="erp-panel pv-card-equal" id="progresso">
@@ -306,7 +306,7 @@
     </div>
 </div>
 
-<!-- ===== Modal: listar pagamentos ===== -->
+{% if mostrar_financeiro is not False %}<!-- ===== Modal: listar pagamentos ===== -->
 <div id="modalListarPagamentos" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-lg relative">
         <button id="fecharModalListar" class="pv-x" style="float:right" aria-label="Fechar">✕</button>
@@ -391,7 +391,7 @@
     </div>
 </div>
 
-<!-- ===== Modal: editar perfil ===== -->
+{% endif %}<!-- ===== Modal: editar perfil ===== -->
 <div id="editProfileModal" class="erp-modal hidden">
     <div class="erp-modal-card w-full max-w-md">
         <div class="flex justify-between items-start gap-4">
@@ -438,7 +438,7 @@
 <nav class="erp-bottombar" aria-label="Navegação principal">
     <a class="ativo" href="#perfil-topo"><i class="fas fa-home" aria-hidden="true"></i>Início</a>
     <a href="#treinos"><i class="fas fa-dumbbell" aria-hidden="true"></i>Treino</a>
-    <a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pix</a>
+    {% if mostrar_financeiro is not False %}<a href="#pagamentos"><i class="fas fa-credit-card" aria-hidden="true"></i>Pix</a>{% endif %}
     <a href="#progresso"><i class="fas fa-chart-line" aria-hidden="true"></i>Progresso</a>
     <button type="button" data-abrir-mais aria-expanded="false" aria-controls="maisAluno"><i class="fas fa-ellipsis-h" aria-hidden="true"></i>Mais</button>
 </nav>
@@ -560,7 +560,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (btnListarPagamentos) btnListarPagamentos.addEventListener('click', () => {
         modalListarPagamentos.classList.remove('hidden');
     });
-    fecharModalListar.addEventListener('click', () => {
+    fecharModalListar && fecharModalListar.addEventListener('click', () => {
         modalListarPagamentos.classList.add('hidden');
     });
 
@@ -571,7 +571,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (btnNovoPagamento) btnNovoPagamento.addEventListener('click', () => {
         modalPagamento.classList.remove('hidden');
     });
-    fecharModalPagamento.addEventListener('click', () => {
+    fecharModalPagamento && fecharModalPagamento.addEventListener('click', () => {
         modalPagamento.classList.add('hidden');
     });
 
@@ -579,7 +579,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const modalQrCode = document.getElementById('modalQrCode');
     const fecharModalQrCode = document.getElementById('fecharModalQrCode');
 
-    btnGerarPix.addEventListener('click', async () => {
+    btnGerarPix && btnGerarPix.addEventListener('click', async () => {
         const form = document.getElementById('formPagamento');
         if (!erpValidarFormulario(form)) return;
         btnGerarPix.disabled = true;
@@ -656,10 +656,10 @@ document.addEventListener('DOMContentLoaded', function () {
             botao.textContent = textoOriginal;
         }
     }
-    document.getElementById('btnCancelarPix').addEventListener('click', (e) => cancelarPix(e.currentTarget.dataset.mpId, e.currentTarget));
+    document.getElementById('btnCancelarPix') && document.getElementById('btnCancelarPix').addEventListener('click', (e) => cancelarPix(e.currentTarget.dataset.mpId, e.currentTarget));
     document.querySelectorAll('.btn-cancelar-pix').forEach((b) => b.addEventListener('click', () => cancelarPix(b.dataset.mpId, b)));
 
-    fecharModalQrCode.addEventListener('click', () => {
+    fecharModalQrCode && fecharModalQrCode.addEventListener('click', () => {
         modalQrCode.classList.add('hidden');
     });
 </script>

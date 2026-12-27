@@ -167,7 +167,7 @@
                 <h3 class="text-lg font-semibold">{{ aluno.nome_completo|default:aluno.nome }}</h3>
                 <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
               </div>
-              <button id="btn-ver-treinos-{{ aluno.cod_aluno }}" class="erp-btn erp-btn-ghost erp-btn-sm hidden" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver todos</button>
+              <button id="btn-ver-treinos-{{ aluno.cod_aluno }}" class="erp-btn erp-btn-ghost erp-btn-sm hidden" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome|escapejs }}')">Ver todos</button>
             </div>
             <div id="ultimosTreinos-{{ aluno.cod_aluno }}"><p class="erp-muted text-sm">Carregando...</p></div>
           </div>
@@ -420,7 +420,7 @@
             <p class="font-semibold">{{ aluno.nome_completo|default:aluno.nome }}</p>
             <p class="erp-muted text-sm">Código: {{ aluno.cod_aluno }}</p>
           </div>
-          <button class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome }}')">Ver treinos</button>
+          <button class="erp-btn erp-btn-ghost erp-btn-sm" onclick="abrirModalTreinos('{{ aluno.cod_aluno }}', '{{ aluno.nome|escapejs }}')">Ver treinos</button>
         </div>
       </div>
       {% empty %}

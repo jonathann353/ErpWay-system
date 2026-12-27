@@ -33,14 +33,14 @@ def dono_login(request):
     dados = request.POST if request.method == "POST" else None
     resultado = servicos_dono.autenticar_dono(
         dados, request.session.get("dono_2fa_pendente"),
-        request.META.get("REMOTE_ADDR"))
+        request)
     if "sessao" in resultado.dados:
         username = resultado.dados.get("limpar_falhas")
         if username:
             autenticacao.login_limpar_falhas(
-                request.META.get("REMOTE_ADDR"), username)
+                request, username)
             autenticacao.login_limpar_falhas(
-                request.META.get("REMOTE_ADDR"), username,
+                request, username,
                 area="dono-2fa")
         request.session.flush()
         for chave, valor in resultado.dados["sessao"].items():

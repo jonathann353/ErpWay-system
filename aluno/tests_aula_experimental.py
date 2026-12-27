@@ -214,9 +214,9 @@ class ConversaoAulaTests(SimpleTestCase):
                    'documento': '123.456.789-00'}]
         with patch.object(servicos.leituras_orm, 'alunos',
                           return_value=alunos):
-            self.assertEqual(
-                servicos._aluno_existente(
-                    '', '51999990000', '')['cod_aluno'], 5)
+            # S06: telefone compartilhado sozinho nao vincula.
+            self.assertIsNone(servicos._aluno_existente(
+                '', '51999990000', ''))
             self.assertEqual(
                 servicos._aluno_existente(
                     '', '', '12345678900')['cod_aluno'], 5)

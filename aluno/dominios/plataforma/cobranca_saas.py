@@ -301,7 +301,8 @@ def gerar_cobranca(academia, tipo, ator):
                   "gerada para a academia pagar por Pix."))
 
 
-def _baixar(cobranca, ator=None, motivo="", mp_payment_id=None):
+def _baixar(cobranca, ator=None, motivo="", mp_payment_id=None,
+            status_aceitos=None):
     """Baixa idempotente: só a primeira confirmação estende."""
     from ...models_plataforma import Academia, CobrancaSaaS
 
@@ -309,7 +310,8 @@ def _baixar(cobranca, ator=None, motivo="", mp_payment_id=None):
     with transaction.atomic(using=_alias()):
         atualizada = (CobrancaSaaS.objects.using(_alias())
                       .filter(pk=cobranca.pk,
-                              status=CobrancaSaaS.Status.PENDENTE)
+                              status__in=status_aceitos or
+                              (CobrancaSaaS.Status.PENDENTE,))
                       .update(
                           status=CobrancaSaaS.Status.PAGA,
                           pago_em=agora,
@@ -481,8 +483,29 @@ def processar_webhook(resposta, payment_id):
             cobranca.pk)
         return Resultado(dados={"status": "divergent"})
     status = pix_mod.normalizar_status(resposta.get("status"))
+    # S02: o webhook so mexe na cobranca se for o pagamento que
+    # geramos para ela (ou se nenhum foi gravado). Pagamento
+    # diferente com a mesma referencia e divergencia auditada,
+    # nunca cancela nem baixa por cima do esperado.
+    esperado = str(cobranca.mp_payment_id or "")
+    recebido = str(payment_id or "")
+    if esperado and recebido and esperado != recebido:
+        logger.warning(
+            "Webhook SaaS de pagamento divergente (cobranca %s)",
+            cobranca.pk)
+        _auditar("cobranca_saas_webhook_divergente",
+                 cobranca.academia, None, {
+                     "cobranca_id": cobranca.pk,
+                     "status_recebido": status})
+        return Resultado(dados={"status": "divergent"})
     if pix_mod.eh_aprovado(status):
-        _baixar(cobranca, mp_payment_id=str(payment_id))
+        # Aprovado sobre cancelada/expirada baixa e estende:
+        # o dinheiro entrou, o periodo nao pode se perder.
+        from ...models_plataforma import CobrancaSaaS as _C
+        _baixar(cobranca, mp_payment_id=recebido,
+                status_aceitos=(_C.Status.PENDENTE,
+                                _C.Status.CANCELADA,
+                                _C.Status.EXPIRADA))
     elif status in pix_mod.STATUS_CANCELADO + pix_mod.STATUS_EXPIRADO:
         (CobrancaSaaS.objects.using(_alias())
          .filter(pk=cobranca.pk, status=CobrancaSaaS.Status.PENDENTE)

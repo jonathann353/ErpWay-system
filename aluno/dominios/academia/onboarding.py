@@ -156,6 +156,9 @@ def completar(academia, papel, codigo, dados, ator):
         if reg is None:
             raise ErroOnboarding(
                 "Registro fora da academia. Nada foi gravado.")
+        if lgpd.registro_anonimizado(reg):
+            raise ErroOnboarding(
+                "Cadastro anonimizado; nada foi gravado.")
         pendentes_confirmacao = list(
             conferencia.campos_pendentes or [])
         antes = (

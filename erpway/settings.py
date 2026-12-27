@@ -69,7 +69,13 @@ X_FRAME_OPTIONS = "DENY"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 # Atras de proxy reverso (Render e afins): so confia no cabecalho
 # de protocolo quando o ambiente declara que ha proxy na frente.
-if _env_bool("DJANGO_TRUST_PROXY_HEADERS", False):
+TRUST_PROXY_HEADERS = _env_bool("DJANGO_TRUST_PROXY_HEADERS", False)
+# S07: quantos proxies confiaveis ha na frente (Render = 1). O IP
+# do cliente sai do X-Forwarded-For contando esses saltos de tras
+# para frente; sem isso o rate limit ve o IP do proxy para todos.
+PROXIES_CONFIAVEIS = max(0, int(os.environ.get(
+    "DJANGO_PROXIES_CONFIAVEIS", "1")))
+if TRUST_PROXY_HEADERS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     USE_X_FORWARDED_HOST = _env_bool("DJANGO_USE_X_FORWARDED_HOST", False)
 

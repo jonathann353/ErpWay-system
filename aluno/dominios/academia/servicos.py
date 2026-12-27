@@ -1372,15 +1372,20 @@ def _aluno_existente(email, telefone, documento):
             lambda: base._fallback_linhas('aluno'))
     except Exception:
         logger.exception('Falha ao conferir duplicidade de aluno')
-        return None
+        raise ErroDominio(
+            'Não foi possível conferir duplicidade agora; '
+            'nada foi gravado.', status=503)
     email = limpar_none(email).lower()
     telefone = _digitos(telefone)
     documento = _digitos(documento)
     for aluno in alunos or []:
         if email and limpar_none(aluno.get('email')).lower() == email:
             return aluno
-        if telefone and len(telefone) >= 10 and \
-                _digitos(aluno.get('telefone')) == telefone:
+        # Telefone compartilhado (familia/recepcao) sozinho nao
+        # vincula: exige e-mail ou documento junto (S06).
+        if telefone and len(telefone) >= 10 and email and \
+                _digitos(aluno.get('telefone')) == telefone and \
+                limpar_none(aluno.get('email')).lower() == email:
             return aluno
         if documento and \
                 _digitos(aluno.get('documento')) == documento:
@@ -1419,6 +1424,37 @@ def converter_aula_em_aluno(contexto, aula_id, dados_post):
                  or dados_post.get('documento') or '').strip()
     objetivo = (dados_post.get('objetivo')
                 or limpar_none(aula.get('objetivo'))).strip()
+    # S06: reivindica a aula atomicamente antes de criar aluno;
+    # a segunda conversao concorrente perde aqui e nao duplica.
+    status_anterior = status_aula(aula.get('status'))
+    _atualizar_aula(contexto, aula_id, {
+        'status': 'convertida',
+        'convertida_em': timezone.now(),
+    })
+    try:
+        return _converter_reivindicada(
+            contexto, aula, aula_id, nome, sobrenome, email,
+            telefone, documento, objetivo, dados_post)
+    except Exception:
+        # Devolve a aula ao estado anterior para tentar de novo.
+        try:
+            escritas_orm.atualizar_aula_experimental(
+                aula_id, {'status': status_anterior,
+                          'cod_aluno_convertido': None,
+                          'convertida_em': None},
+                lambda dados: base.supabase.table(
+                    'aulas_experimentais').update(dados).eq(
+                        'id', aula_id).execute())
+        except Exception:
+            logger.exception(
+                'Falha ao devolver aula %s apos erro', aula_id)
+        raise
+
+
+def _converter_reivindicada(contexto, aula, aula_id, nome,
+                            sobrenome, email, telefone, documento,
+                            objetivo, dados_post):
+    from django.utils import timezone
     existente = _aluno_existente(email, telefone, documento)
     if existente is not None:
         cod_aluno = existente.get('cod_aluno')
@@ -1455,11 +1491,15 @@ def converter_aula_em_aluno(contexto, aula_id, dados_post):
                            'nivel': resultado.dados.get(
                                'nivel', 'success')}
     try:
-        _atualizar_aula(contexto, aula_id, {
-            'status': 'convertida',
-            'cod_aluno_convertido': cod_aluno,
-            'convertida_em': timezone.now(),
-        })
+        escritas_orm.atualizar_aula_experimental(
+            aula_id, {
+                'status': 'convertida',
+                'cod_aluno_convertido': cod_aluno,
+                'convertida_em': timezone.now(),
+            },
+            lambda dados: base.supabase.table(
+                'aulas_experimentais').update(dados).eq(
+                    'id', aula_id).execute())
     except Exception:
         logger.exception(
             'Aluno %s criado, mas falhou vincular aula %s',

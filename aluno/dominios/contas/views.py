@@ -43,7 +43,7 @@ def login_view(request):
             resultado = servicos.autenticar(
                 request.POST.get('username'),
                 request.POST.get('password'),
-                request.META.get('REMOTE_ADDR'))
+                request)
         except ErroDominio as erro:
             if erro.dados.get('limpar_sessao'):
                 request.session.flush()
