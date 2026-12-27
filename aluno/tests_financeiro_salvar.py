@@ -81,6 +81,76 @@ class SalvarFinanceiroTests(TestCase):
         self.assertTrue(config.baixa_manual)
 
 
+class ChavePixCelularTests(TestCase):
+    def test_normaliza_celular_sem_duplicar_55(self):
+        from aluno.dominios.pagamentos.adaptadores import (
+            normalizar_chave_pix)
+        for entrada in ("51999998888", "(51) 99999-8888",
+                        "5551999998888", "+5551999998888",
+                        "+55 51 99999-8888", "5133334444"):
+            with self.subTest(entrada=entrada):
+                esperado = ("+555133334444"
+                            if entrada == "5133334444"
+                            else "+5551999998888")
+                self.assertEqual(
+                    normalizar_chave_pix(entrada), esperado)
+
+    def test_cpf_valido_continua_cpf(self):
+        from aluno.dominios.pagamentos.adaptadores import (
+            normalizar_chave_pix)
+        self.assertEqual(
+            normalizar_chave_pix("529.982.247-25"), "52998224725")
+        self.assertEqual(
+            normalizar_chave_pix("52998224725"), "52998224725")
+
+    def test_salvar_banco_direto_celular_e_gerar_pix_aluno(self):
+        from unittest import mock
+
+        from aluno.dominios.core.servicos import ContextoOperacao
+        from aluno.dominios.pagamentos import servicos_metodos
+        academia = Academia.objects.create(
+            nome="Academia Celular", slug="academia-celular",
+            email_responsavel="dono@teste.com",
+            status=Academia.Status.ATIVA)
+        ator = get_user_model().objects.create_user(
+            username="admincel", password="x")
+        dados = dict(
+            BASE, gateway="banco_direto",
+            chave_pix="51999998888",
+            nome_recebedor="Academia Celular",
+            cidade_recebedor="Porto Alegre")
+        resposta = financeiro_gateway(
+            _pedido(RequestFactory(), academia, ator, dados))
+        self.assertEqual(resposta.status_code, 302)
+        config = GatewayAcademia.objects.get(academia=academia)
+        self.assertEqual(config.chave_pix, "+5551999998888")
+        contexto = ContextoOperacao(
+            academia=academia, notificar=lambda *a, **k: 1)
+        with mock.patch.object(
+                servicos_metodos.base, "_linha",
+                return_value={"nome": "Ana", "sobrenome": "Souza",
+                              "email": "ana@teste.com",
+                              "cpf": "52998224725"}), \
+                mock.patch.object(
+                    servicos_metodos, "plano_atual_do_aluno",
+                    return_value={"Cod_plano": 1,
+                                  "valor_mensalidade": "149.90"}):
+            resultado = servicos_metodos.cobrar_via_gateway(
+                contexto, 7, {"metodo": "pix_manual"})
+        self.assertIn("+5551999998888",
+                      resultado.dados["qr_code"])
+
+    def test_template_popup_e_placeholder(self):
+        from pathlib import Path
+
+        from django.conf import settings
+        texto = (Path(settings.BASE_DIR) / "templates"
+                 / "financeiro_gateway.html").read_text()
+        self.assertIn('{% include "feedback.html" %}', texto)
+        self.assertIn("+55 51 99999-9999", texto)
+        self.assertIn("CPF/CNPJ, e-mail ou chave aleatória", texto)
+
+
 class AtorAliasTests(TestCase):
     def test_ator_lido_do_alias_da_plataforma(self):
         from unittest import mock

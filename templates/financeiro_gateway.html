@@ -13,7 +13,7 @@
   <p class="erp-eyebrow">{{ academia_nome }} · Financeiro</p>
   <h1 class="erp-title">Como sua academia recebe</h1>
   <p class="erp-muted">A mensalidade do aluno cai na conta da sua academia, no gateway que você conectar aqui. A assinatura do WayGym é separada e não passa por esta conta. Nenhum número de cartão fica guardado no WayGym.</p>
-  {% for message in messages %}<p class="erp-muted" role="status">{{ message }}</p>{% endfor %}
+
   {% if resumo.oauth.conectado %}
   <p class="erp-muted"><b>Conta Mercado Pago da academia conectada</b> por autorização{% if resumo.oauth.expira_em %}, renovada automaticamente antes de {{ resumo.oauth.expira_em|date:"d/m/Y" }}{% endif %}. A mensalidade do aluno cai direto nela.</p>
   <form method="post" action="{% url 'mercadopago_desconectar' %}" class="my-4">
@@ -63,7 +63,8 @@
     <div><label class="erp-muted" for="webhook_secret">Segredo do webhook</label>
       <input id="webhook_secret" name="webhook_secret" type="password" autocomplete="off" class="erp-input" placeholder="Cole para trocar; vazio mantém"></div>
       <div><label class="erp-muted" for="chave_pix">Banco direto — chave Pix da academia</label>
-        <input id="chave_pix" name="chave_pix" class="erp-input" value="{{ resumo.chave_pix }}" placeholder="CPF/CNPJ, e-mail, telefone ou chave aleatória"></div>
+        <input id="chave_pix" name="chave_pix" class="erp-input" value="{{ resumo.chave_pix }}" placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória">
+        <span class="erp-muted" style="display:block">Celular pode digitar só DDD + número: o +55 entra automático ao salvar.</span></div>
       <div><label class="erp-muted" for="nome_recebedor">Banco direto — nome do recebedor</label>
         <input id="nome_recebedor" name="nome_recebedor" class="erp-input" value="{{ resumo.nome_recebedor }}"></div>
       <div><label class="erp-muted" for="cidade_recebedor">Banco direto — cidade</label>
@@ -87,7 +88,7 @@
         <div><label class="erp-muted" for="psp_url">Pix Automático — URL da API Pix do PSP</label>
           <input id="psp_url" name="pix_automatico_psp_url" class="erp-input" value="{{ resumo.pix_automatico_psp_url }}" placeholder="https://api-pix.seubanco.com.br"></div>
         <div><label class="erp-muted" for="psp_chave">Pix Automático — chave Pix da academia</label>
-          <input id="psp_chave" name="pix_automatico_chave" class="erp-input" value="{{ resumo.pix_automatico_chave }}"></div>
+          <input id="psp_chave" name="pix_automatico_chave" class="erp-input" value="{{ resumo.pix_automatico_chave }}" placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"></div>
         <div><label class="erp-muted" for="psp_token">Pix Automático — token do PSP</label>
           <input id="psp_token" name="pix_automatico_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.pix_automatico_configurado %}Já configurado — cole para trocar{% else %}Cole o token OAuth do PSP{% endif %}"></div>
       </div>
@@ -107,5 +108,6 @@
   {% endfor %}
   {% include "rodape.html" %}
 </main>
+{% include "feedback.html" %}
 </body>
 </html>

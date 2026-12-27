@@ -315,8 +315,15 @@ def salvar_configuracao(academia, dados, ator=None):
     from ..plataforma.dois_fatores import cifrar_segredo
     from ...models_plataforma import GatewayAcademia
 
+    # Chave Pix preenchida normaliza em qualquer gateway (celular
+    # ganha +55), para trocar para banco direto depois nao gerar
+    # QR que o banco do aluno nao reconhece.
+    from .adaptadores import normalizar_chave_pix
+    for campo in ("chave_pix", "pix_automatico_chave"):
+        if (dados.get(campo) or "").strip():
+            dados = {**dados,
+                     campo: normalizar_chave_pix(dados.get(campo))}
     if (dados.get("gateway") or "mercadopago") == "banco_direto":
-        from .adaptadores import normalizar_chave_pix
         dados = {**dados,
                  "chave_pix": normalizar_chave_pix(
                      dados.get("chave_pix")),

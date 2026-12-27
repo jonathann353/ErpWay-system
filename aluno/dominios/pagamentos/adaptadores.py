@@ -83,22 +83,79 @@ def _ascii(texto, limite):
         or "ACADEMIA"
 
 
+def _cpf_valido(digitos):
+    if len(digitos) != 11 or len(set(digitos)) == 1:
+        return False
+    for tamanho in (9, 10):
+        soma = sum(int(digitos[i]) * (tamanho + 1 - i)
+                   for i in range(tamanho))
+        if (soma * 10) % 11 % 10 != int(digitos[tamanho]):
+            return False
+    return True
+
+
+def _telefone_br(digitos):
+    """DDD + numero (10/11 digitos), com ou sem o 55 na frente."""
+    nacional = digitos[2:] if digitos.startswith("55") \
+        and len(digitos) in (12, 13) else digitos
+    if len(nacional) not in (10, 11):
+        return None
+    if not 11 <= int(nacional[:2]) <= 99:
+        return None
+    if len(nacional) == 11 and nacional[2] != "9":
+        return None
+    if len(nacional) == 10 and nacional[2] not in "23456789":
+        return None
+    return "+55" + nacional
+
+
 def normalizar_chave_pix(chave):
-    """Chave Pix nos formatos que o DICT aceita, ou recusa clara."""
-    chave = re.sub(r"\s+", "", str(chave or ""))
+    """Chave Pix nos formatos que o DICT aceita, ou recusa clara.
+
+    Celular digitado so com DDD+numero ganha o +55 automatico
+    (sem +55 o banco nao encontra a chave); quem ja digitou
+    55/+55 nao duplica. CPF de 11 digitos continua CPF: so vira
+    telefone o numero com cara de celular (DDD + 9...) que nao
+    fecha como CPF, ou formatado com parenteses.
+    """
+    original = str(chave or "").strip()
+    chave = re.sub(r"\s+", "", original)
     digitos = re.sub(r"\D", "", chave)
     if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
                     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", chave):
         return chave.lower()
     if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", chave):
         return chave.lower()
-    if chave.startswith("+") and re.fullmatch(r"\+55\d{10,11}", chave):
-        return chave
+    if chave.startswith("+"):
+        telefone = _telefone_br(digitos) \
+            if re.fullmatch(r"\+[\d()\-]+", chave) else None
+        if telefone:
+            return telefone
+    elif re.fullmatch(r"[\d()\-]+", chave):
+        # 55 na frente sem o + tambem e telefone, nao documento.
+        if len(digitos) in (12, 13) and digitos.startswith("55"):
+            telefone = _telefone_br(digitos)
+            if telefone:
+                return telefone
+        if "(" in chave and len(digitos) in (10, 11):
+            telefone = _telefone_br(digitos)
+            if telefone:
+                return telefone
+        if len(digitos) == 10:
+            telefone = _telefone_br(digitos)
+            if telefone:
+                return telefone
+        if len(digitos) == 11 and "." not in chave \
+                and not _cpf_valido(digitos):
+            telefone = _telefone_br(digitos)
+            if telefone:
+                return telefone
     if len(digitos) in (11, 14) and re.fullmatch(r"[\d.\-/]+", chave):
         return digitos
     raise ErroDominio(
-        "Confira a chave Pix da academia em Financeiro: use CPF/CNPJ, "
-        "e-mail, telefone com +55 ou chave aleatória.", status=400)
+        "Confira a chave Pix da academia em Financeiro: use celular "
+        "(+55 DDD numero), CPF/CNPJ, e-mail ou chave aleatória.",
+        status=400)
 
 
 def br_code_pix(chave, nome, cidade, valor, txid):
