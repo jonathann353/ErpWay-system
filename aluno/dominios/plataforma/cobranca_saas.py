@@ -98,14 +98,79 @@ def cobrancas_da_academia(academia_id, limite=24):
 def resumo(academia):
     """Estado da assinatura para telas do dono e do admin."""
     assinatura = assinatura_da_academia(academia.pk)
+    # Sem assinatura salva, o formulario ja nasce com os valores da
+    # tabela do plano atual da academia; com assinatura salva, os
+    # valores dela (que podem ter desconto) nao sao sobrescritos.
+    # Trocar o plano no select preenche os valores do novo plano
+    # (dono.js); so o dia de vencimento e preenchido a mao.
+    plano_atual = (
+        assinatura.plano_saas if assinatura else academia.plano_saas)
+    mensal_padrao, implantacao_padrao = plataforma.precos_plano_saas(
+        plano_atual)
     return {
         "disponivel": disponivel(),
         "assinatura": assinatura,
+        "planos_precos": [
+            {"nome": nome,
+             "mensalidade": precos["mensalidade"],
+             "implantacao": precos["implantacao"]}
+            for nome, precos in plataforma.PRECOS_PLANO_SAAS.items()],
+        "valor_mensal_inicial": (
+            assinatura.valor_mensal if assinatura else mensal_padrao),
+        "valor_implantacao_inicial": (
+            assinatura.valor_implantacao if assinatura
+            else implantacao_padrao),
         "cobrancas": cobrancas_da_academia(academia.pk),
         "pendente": next(
             (c for c in cobrancas_da_academia(academia.pk)
              if c.status == "pendente"), None),
     }
+
+
+def resumo_plataforma():
+    """Resumo real da cobrança SaaS para o card do painel do dono.
+
+    Só números do banco: academias com assinatura, cobranças
+    pendentes (valor a receber) e pagas no mês atual. Sem a
+    migration 0017, disponivel=False e nenhum valor inventado.
+    """
+    vazio = {
+        "disponivel": False,
+        "academias_com_assinatura": 0,
+        "pendentes": 0,
+        "valor_a_receber": Decimal("0.00"),
+        "pagas_no_mes": 0,
+        "valor_recebido_no_mes": Decimal("0.00"),
+    }
+    if not disponivel():
+        return vazio
+    from django.db.models import Count, Sum
+
+    from ...models_plataforma import AssinaturaSaaS, CobrancaSaaS
+
+    try:
+        agora = timezone.localtime()
+        pendentes = CobrancaSaaS.objects.using(_alias()).filter(
+            status=CobrancaSaaS.Status.PENDENTE).aggregate(
+                total=Count("id"), valor=Sum("valor"))
+        pagas = CobrancaSaaS.objects.using(_alias()).filter(
+            status=CobrancaSaaS.Status.PAGA,
+            pago_em__year=agora.year,
+            pago_em__month=agora.month).aggregate(
+                total=Count("id"), valor=Sum("valor"))
+        return {
+            "disponivel": True,
+            "academias_com_assinatura": (
+                AssinaturaSaaS.objects.using(_alias()).count()),
+            "pendentes": pendentes["total"] or 0,
+            "valor_a_receber": (
+                pendentes["valor"] or Decimal("0.00")),
+            "pagas_no_mes": pagas["total"] or 0,
+            "valor_recebido_no_mes": (
+                pagas["valor"] or Decimal("0.00")),
+        }
+    except DatabaseError:
+        return vazio
 
 
 def _auditar(acao, academia, ator, detalhes):

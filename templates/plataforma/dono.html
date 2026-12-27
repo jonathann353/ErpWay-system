@@ -265,16 +265,24 @@
     </div>
 
     <section class="painel" id="assinatura" aria-label="Assinatura do sistema">
-      <h2>Assinatura do sistema<span class="badge-fase">Próxima fase</span></h2>
-      <p class="sub">A cobrança das academias pelo uso do ERP entra depois que o sistema estiver finalizado. Valores e regras serão definidos nessa etapa — nada é cobrado por aqui ainda.</p>
+      <h2>Assinatura do sistema</h2>
+      {% with a=assinatura_sistema %}
+      {% if not a.disponivel %}
+      <p class="sub">A cobrança da assinatura aguarda a migration 0017 ser aplicada no ritual de migrations. Nada é cobrado até lá.</p>
+      {% elif a.academias_com_assinatura %}
+      <p class="sub">Mensalidade do sistema paga pelas academias: Essencial R$ 149, Profissional R$ 249, Premium R$ 449; implantação R$ 499/799/1.199. Gere e acompanhe na aba Assinatura de cada academia.</p>
       <div class="proxima-fase">
-        <div class="cartao-fase"><b>Plano e vencimento</b>
-          <p>O plano SaaS de cada academia já fica registrado no cadastro; preço e vencimento entram com a cobrança.</p></div>
-        <div class="cartao-fase"><b>Cobrança da academia</b>
-          <p>Nenhuma cobrança é gerada nesta fase.</p></div>
-        <div class="cartao-fase"><b>Histórico da assinatura</b>
-          <p>Pagamentos e faturas do sistema aparecem aqui na fase comercial.</p></div>
+        <div class="cartao-fase"><b>{{ a.academias_com_assinatura }} academia(s) com assinatura</b>
+          <p>Assinatura salva na aba Assinatura do perfil de cada academia.</p></div>
+        <div class="cartao-fase"><b>{{ a.pendentes }} cobrança(s) pendente(s)</b>
+          <p>R$ {{ a.valor_a_receber|floatformat:2 }} a receber das academias.</p></div>
+        <div class="cartao-fase"><b>{{ a.pagas_no_mes }} paga(s) neste mês</b>
+          <p>R$ {{ a.valor_recebido_no_mes|floatformat:2 }} recebidos no mês atual.</p></div>
       </div>
+      {% else %}
+      <p class="sub">Nenhuma academia com assinatura salva ainda. Abra uma academia, aba Assinatura, selecione o plano — mensalidade e implantação vêm preenchidas — informe o dia de vencimento e salve. Tabela: Essencial R$ 149, Profissional R$ 249, Premium R$ 449; implantação R$ 499/799/1.199.</p>
+      {% endif %}
+      {% endwith %}
     </section>
 
     {% include "rodape.html" %}
@@ -592,17 +600,17 @@
         {% if s.assinatura %}
         <p class="nota">{{ s.assinatura.plano_saas }} · R$ {{ s.assinatura.valor_mensal|floatformat:2 }}/mês · {{ s.assinatura.situacao_rotulo }}{% if s.assinatura.periodo_termina_em %} · pago até {{ s.assinatura.periodo_termina_em|date:"d/m/Y" }}{% endif %}{% if s.assinatura.implantacao_paga_em %} · implantação paga{% endif %}</p>
         {% endif %}
-        <form method="post" action="{% url 'dono_academia_assinatura' academia.id 'salvar' %}">
+        <form method="post" data-form-assinatura-saas action="{% url 'dono_academia_assinatura' academia.id 'salvar' %}">
           {% csrf_token %}
           <div class="grade-campos">
             <div class="campo"><label>Plano SaaS</label>
-              <select name="plano_saas">{% for plano in planos %}<option value="{{ plano }}" {% if s.assinatura and s.assinatura.plano_saas == plano or not s.assinatura and academia.plano_saas == plano %}selected{% endif %}>{{ plano }}</option>{% endfor %}</select></div>
+              <select name="plano_saas">{% for plano in s.planos_precos %}<option value="{{ plano.nome }}" data-mensalidade="{{ plano.mensalidade }}" data-implantacao="{{ plano.implantacao }}" {% if s.assinatura and s.assinatura.plano_saas == plano.nome or not s.assinatura and academia.plano_saas == plano.nome %}selected{% endif %}>{{ plano.nome }}</option>{% endfor %}</select></div>
             <div class="campo"><label>Mensalidade (R$)</label>
-              <input name="valor_mensal" type="number" step="0.01" min="0.01" value="{% if s.assinatura %}{{ s.assinatura.valor_mensal }}{% endif %}" placeholder="Padrão do plano"></div>
+              <input name="valor_mensal" type="number" step="0.01" min="0.01" value="{{ s.valor_mensal_inicial|default_if_none:'' }}"></div>
             <div class="campo"><label>Implantação (R$)</label>
-              <input name="valor_implantacao" type="number" step="0.01" min="0" value="{% if s.assinatura %}{{ s.assinatura.valor_implantacao }}{% endif %}" placeholder="Padrão do plano"></div>
+              <input name="valor_implantacao" type="number" step="0.01" min="0" value="{{ s.valor_implantacao_inicial|default_if_none:'' }}"></div>
             <div class="campo"><label>Dia de vencimento (1 a 28)</label>
-              <input name="dia_vencimento" type="number" min="1" max="28" value="{% if s.assinatura %}{{ s.assinatura.dia_vencimento }}{% else %}10{% endif %}"></div>
+              <input name="dia_vencimento" type="number" min="1" max="28" required placeholder="Ex.: 10" value="{% if s.assinatura %}{{ s.assinatura.dia_vencimento }}{% endif %}"></div>
           </div>
           <button class="btn btn-primario btn-pequeno" type="submit">Salvar assinatura</button>
         </form>
@@ -729,7 +737,7 @@
   </div>
 </div>
 
-<script src="{% static 'js/dono.js' %}?v=20261222"></script>
+<script src="{% static 'js/dono.js' %}?v=20261227"></script>
 {% include "feedback.html" %}
 </body>
 </html>

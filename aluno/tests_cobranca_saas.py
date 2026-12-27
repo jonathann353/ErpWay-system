@@ -70,6 +70,84 @@ class PrecosEAssinaturaTests(CobrancaSaaSBase):
         self.assertEqual(self.assinatura.valor_mensal,
                          Decimal("199.90"))
 
+    def test_formulario_nasce_com_valores_do_plano(self):
+        # Sem assinatura salva: valores iniciais sao os da tabela
+        # do plano atual da academia (Essencial na academia B).
+        self.academia_b.plano_saas = "Essencial"
+        self.academia_b.save(update_fields=["plano_saas"])
+        resumo_b = cobranca_saas.resumo(self.academia_b)
+        self.assertIsNone(resumo_b["assinatura"])
+        self.assertEqual(resumo_b["valor_mensal_inicial"],
+                         Decimal("149.00"))
+        self.assertEqual(resumo_b["valor_implantacao_inicial"],
+                         Decimal("499.00"))
+        self.assertEqual(
+            [(p["nome"], p["mensalidade"], p["implantacao"])
+             for p in resumo_b["planos_precos"]],
+            [("Essencial", "149.00", "499.00"),
+             ("Profissional", "249.00", "799.00"),
+             ("Premium", "449.00", "1199.00")])
+
+    def test_assinatura_salva_nao_e_sobrescrita(self):
+        # Desconto salvo continua sendo o valor inicial do
+        # formulario, sem voltar para a tabela do plano.
+        cobranca_saas.salvar_assinatura(
+            self.academia_a,
+            {"plano_saas": "Profissional",
+             "valor_mensal": "199,90",
+             "valor_implantacao": "399,90"},
+            self.dono)
+        resumo_a = cobranca_saas.resumo(self.academia_a)
+        self.assertEqual(resumo_a["valor_mensal_inicial"],
+                         Decimal("199.90"))
+        self.assertEqual(resumo_a["valor_implantacao_inicial"],
+                         Decimal("399.90"))
+
+    def test_trocar_plano_preenche_valores_no_js(self):
+        from pathlib import Path
+
+        from django.conf import settings as dj_settings
+
+        js = (Path(dj_settings.BASE_DIR) / "static" / "js"
+              / "dono.js").read_text(encoding="utf-8")
+        self.assertIn("data-form-assinatura-saas", js)
+        self.assertIn('getAttribute("data-mensalidade")', js)
+        self.assertIn('getAttribute("data-implantacao")', js)
+        template = (Path(dj_settings.BASE_DIR) / "templates"
+                    / "plataforma" / "dono.html").read_text(
+                        encoding="utf-8")
+        self.assertIn("data-form-assinatura-saas", template)
+        self.assertIn('data-mensalidade="{{ plano.mensalidade }}"',
+                      template)
+        self.assertIn(
+            'data-implantacao="{{ plano.implantacao }}"', template)
+
+    def test_card_assinatura_sistema_resumo_real(self):
+        cobranca_saas.gerar_cobranca(
+            self.academia_a, "mensalidade", self.dono)
+        resumo = cobranca_saas.resumo_plataforma()
+        self.assertTrue(resumo["disponivel"])
+        self.assertEqual(resumo["academias_com_assinatura"], 1)
+        self.assertEqual(resumo["pendentes"], 1)
+        self.assertEqual(resumo["valor_a_receber"],
+                         Decimal("249.00"))
+        self.assertEqual(resumo["pagas_no_mes"], 0)
+        self.assertEqual(resumo["valor_recebido_no_mes"],
+                         Decimal("0.00"))
+
+    def test_card_sem_texto_de_fase_futura(self):
+        from pathlib import Path
+
+        from django.conf import settings as dj_settings
+
+        template = (Path(dj_settings.BASE_DIR) / "templates"
+                    / "plataforma" / "dono.html").read_text(
+                        encoding="utf-8")
+        self.assertNotIn("Próxima fase", template)
+        self.assertNotIn("nada é cobrado por aqui", template)
+        self.assertIn("assinatura_sistema", template)
+        self.assertIn("valor_a_receber", template)
+
     def test_geracao_nao_duplica_pendente(self):
         um = cobranca_saas.gerar_cobranca(
             self.academia_a, "mensalidade", self.dono)

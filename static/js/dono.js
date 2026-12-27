@@ -120,6 +120,26 @@
     }
   });
 
+  // Assinatura SaaS: selecionar o plano preenche mensalidade e
+  // implantacao com os valores da tabela; os campos continuam
+  // editaveis (desconto por academia) e so o dia de vencimento
+  // e preenchido a mao. Sem trocar o plano, nada e sobrescrito:
+  // assinatura salva abre com os valores dela.
+  document.querySelectorAll("[data-form-assinatura-saas]")
+    .forEach(function (form) {
+      var plano = form.querySelector("[name=plano_saas]");
+      var mensalidade = form.querySelector("[name=valor_mensal]");
+      var implantacao = form.querySelector(
+        "[name=valor_implantacao]");
+      if (!plano || !mensalidade || !implantacao) return;
+      plano.addEventListener("change", function () {
+        var opcao = plano.options[plano.selectedIndex];
+        if (!opcao) return;
+        mensalidade.value = opcao.getAttribute("data-mensalidade");
+        implantacao.value = opcao.getAttribute("data-implantacao");
+      });
+    });
+
   // Confirmacao empilhada: status da academia e cancelar convite.
   var formConfirmacao = document.getElementById("form-confirmacao");
   document.querySelectorAll("[data-confirmar]").forEach(function (botao) {

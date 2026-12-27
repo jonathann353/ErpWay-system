@@ -169,6 +169,14 @@ def autenticar_dono(dados_post, pendente, ip):
                             "limpar_sessao": True})
 
 
+def _resumo_assinatura_sistema():
+    try:
+        from . import cobranca_saas
+        return cobranca_saas.resumo_plataforma()
+    except Exception:
+        return {"disponivel": False}
+
+
 def contexto_dashboard(usuario, parametros,
                        formulario_erro):
     estado_plataforma = base_dono._estado_plataforma()
@@ -185,6 +193,7 @@ def contexto_dashboard(usuario, parametros,
         "plataforma_transitoria": (
             estado_plataforma == schema.TRANSITORIO),
         "planos": PLANOS_SAAS,
+        "assinatura_sistema": _resumo_assinatura_sistema(),
         "modulos_opcoes": MODULOS_PAGAMENTO,
         "status_opcoes": Academia.Status.choices,
         "abrir": parametros.get("abrir") or "",
