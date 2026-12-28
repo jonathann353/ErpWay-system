@@ -36,7 +36,7 @@ function numero(valor: number | string | null | undefined): number | null {
 }
 
 export default function EvolucaoScreen() {
-  const buscar = useCallback(() => api.avaliacoes(), []);
+  const buscar = useCallback((forcar: boolean) => api.avaliacoes(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
   const [metrica, setMetrica] = useState<'peso' | 'imc'>('peso');
 

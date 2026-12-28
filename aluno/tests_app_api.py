@@ -242,6 +242,40 @@ class AppDadosTests(AppApiBase):
         self.assertEqual(
             avaliacoes["ultima_avaliacao"]["peso"], 70)
 
+    def test_inicio_alimenta_todas_as_telas_numa_leitura(self):
+        # Abertura do app: um dados_perfil so para inicio,
+        # treino, evolucao, pagamento e avisos (antes cada aba
+        # relia o perfil inteiro e estourava o pooler).
+        par = self.login()
+        from aluno.dominios.app import views as app_views
+        original = app_views.servicos_telas.dados_perfil
+        with patch.object(base, "supabase", self.fake()), patch.object(
+                app_views.servicos_telas, "dados_perfil",
+                wraps=original) as ler_perfil:
+            resposta = self.get_token(
+                "app_inicio", par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(ler_perfil.call_count, 1)
+        dados = resposta.json()
+        self.assertEqual(dados["eu"]["aluno"]["nome"], "MariaA Silva")
+        self.assertTrue(dados["treinos"])
+        self.assertEqual(
+            dados["avaliacoes"]["ultima_avaliacao"]["peso"], 70)
+        self.assertIn("pagamentos", dados["pagamentos"])
+        self.assertEqual(dados["notificacoes"]["nao_lidas"], 1)
+        self.assertNotIn("MariaB", json.dumps(dados))
+        self.assertNotIn("Da outra academia", json.dumps(dados))
+
+    def test_paralelo_fecha_conexoes_das_threads(self):
+        # Conexao do Django e por thread: sem fechar no fim da
+        # tarefa, cada tela vazava conexoes TLS para o pooler
+        # ate ele recusar (OperationalError frequente).
+        with patch.object(base, "connections") as conexoes:
+            resultado = base._paralelo(
+                um=lambda: 1, dois=lambda: 2, tres=lambda: 3)
+        self.assertEqual(resultado, {"um": 1, "dois": 2, "tres": 3})
+        self.assertEqual(conexoes.close_all.call_count, 3)
+
     def test_concluir_exercicio_definitivo_e_alheio_recusado(self):
         par = self.login()
         exercicio = self.dados["a"]["exercicio"]

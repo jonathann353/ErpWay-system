@@ -368,21 +368,16 @@ def logout(request):
 
 # ---------------------------------------------------------------- dados
 
-@_com_aluno
-def eu(request, claims):
-    recusa = _metodo(request, "GET")
-    if recusa:
-        return recusa
-    erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+def _eu_json(claims, erros, tela, notificacoes):
+    # Payload do /eu/ a partir de um dados_perfil ja carregado:
+    # o /inicio/ reusa sem reler o perfil inteiro por tela.
     aluno = tela.get("aluno") or {}
     treinos = tela.get("treinos") or []
     exercicios = [ex for t in treinos
                   for ex in t.get("exercicios") or []]
     concluidos = sum(1 for ex in exercicios if ex.get("concluido"))
-    notificacoes = servicos_notificacoes.listar(
-        base.supabase, "aluno", claims["cod_aluno"], 0)
     pix = tela.get("pix_pendente")
-    return _resposta({
+    return {
         "aluno": {
             "cod_aluno": claims["cod_aluno"],
             "nome": aluno.get("nome_completo")
@@ -416,7 +411,98 @@ def eu(request, claims):
             "pix_pendente": _pagamento_json(pix),
         },
         "avisos_carregamento": erros,
+    }
+
+
+def _treinos_json(tela):
+    return {
+        "treinos": [_treino_json(t)
+                    for t in tela.get("treinos") or []],
+        "treino_hoje": _treino_json(tela.get("treino_hoje")),
+    }
+
+
+def _avaliacoes_json(tela):
+    return _serializar({
+        "avaliacoes": [_avaliacao_json(a)
+                       for a in tela.get("avaliacoes") or []],
+        "ultima_avaliacao": _avaliacao_json(
+            tela.get("ultima_avaliacao")),
+        "grafico": {
+            "labels": tela.get("grafico_labels") or [],
+            "pesos": tela.get("grafico_pesos") or [],
+            "imcs": tela.get("grafico_imcs") or [],
+        },
+        "peso_diferenca": tela.get("peso_diferenca"),
+        "imc_diferenca": tela.get("imc_diferenca"),
+        "meta_peso": tela.get("meta_peso"),
     })
+
+
+def _pagamentos_json(tela):
+    return {
+        "plano": _plano_json(tela),
+        "pagamentos": [_pagamento_json(p)
+                       for p in tela.get("pagamentos") or []],
+        "pix_pendente": _pagamento_json(tela.get("pix_pendente")),
+        "status": tela.get("status") or "",
+    }
+
+
+def _notificacoes_json(dados, desde=0):
+    return {
+        "notificacoes": [{
+            "id": item.get("id"),
+            "tipo": item.get("tipo") or "",
+            "titulo": item.get("titulo") or "",
+            "mensagem": item.get("mensagem") or "",
+            "quando": item.get("quando") or "",
+            "criado_em": item.get("quando") or "",
+            "lida": bool(item.get("lida")),
+            "nova": not item.get("lida"),
+        } for item in dados.get("itens") or []],
+        "nao_lidas": dados.get("nao_lidas", 0),
+        "ultimo_id": dados.get("ultimo_id", desde),
+        "disponivel": bool(dados.get("disponivel")),
+    }
+
+
+@_com_aluno
+def inicio(request, claims):
+    """Abertura do app numa chamada so.
+
+    Antes cada tela (inicio, treino, evolucao, pagamento,
+    avisos) chamava um endpoint que relia dados_perfil inteiro;
+    trocar de aba somava varias leituras completas e estourava
+    o pooler. Aqui um dados_perfil + notificacoes alimentam
+    todas as telas; o app guarda em cache curto e so recarrega
+    ao puxar para atualizar ou apos uma acao.
+    """
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    notificacoes = servicos_notificacoes.listar(
+        base.supabase, "aluno", claims["cod_aluno"], 0)
+    return _resposta({
+        "eu": _eu_json(claims, erros, tela, notificacoes),
+        "treinos": _treinos_json(tela)["treinos"],
+        "treino_hoje": _treinos_json(tela)["treino_hoje"],
+        "avaliacoes": _avaliacoes_json(tela),
+        "pagamentos": _pagamentos_json(tela),
+        "notificacoes": _notificacoes_json(notificacoes),
+    })
+
+
+@_com_aluno
+def eu(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    notificacoes = servicos_notificacoes.listar(
+        base.supabase, "aluno", claims["cod_aluno"], 0)
+    return _resposta(_eu_json(claims, erros, tela, notificacoes))
 
 
 @_com_aluno
@@ -425,11 +511,7 @@ def treinos(request, claims):
     if recusa:
         return recusa
     _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
-    return _resposta({
-        "treinos": [_treino_json(t)
-                    for t in tela.get("treinos") or []],
-        "treino_hoje": _treino_json(tela.get("treino_hoje")),
-    })
+    return _resposta(_treinos_json(tela))
 
 
 @_com_aluno
@@ -468,20 +550,7 @@ def avaliacoes(request, claims):
     if recusa:
         return recusa
     _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
-    return _resposta(_serializar({
-        "avaliacoes": [_avaliacao_json(a)
-                       for a in tela.get("avaliacoes") or []],
-        "ultima_avaliacao": _avaliacao_json(
-            tela.get("ultima_avaliacao")),
-        "grafico": {
-            "labels": tela.get("grafico_labels") or [],
-            "pesos": tela.get("grafico_pesos") or [],
-            "imcs": tela.get("grafico_imcs") or [],
-        },
-        "peso_diferenca": tela.get("peso_diferenca"),
-        "imc_diferenca": tela.get("imc_diferenca"),
-        "meta_peso": tela.get("meta_peso"),
-    }))
+    return _resposta(_avaliacoes_json(tela))
 
 
 @_com_aluno
@@ -496,21 +565,7 @@ def notificacoes(request, claims):
     desde = min(max(desde, 0), 10 ** 18)
     dados = servicos_notificacoes.listar(
         base.supabase, "aluno", claims["cod_aluno"], desde)
-    return _resposta({
-        "notificacoes": [{
-            "id": item.get("id"),
-            "tipo": item.get("tipo") or "",
-            "titulo": item.get("titulo") or "",
-            "mensagem": item.get("mensagem") or "",
-            "quando": item.get("quando") or "",
-            "criado_em": item.get("quando") or "",
-            "lida": bool(item.get("lida")),
-            "nova": not item.get("lida"),
-        } for item in dados.get("itens") or []],
-        "nao_lidas": dados.get("nao_lidas", 0),
-        "ultimo_id": dados.get("ultimo_id", desde),
-        "disponivel": bool(dados.get("disponivel")),
-    })
+    return _resposta(_notificacoes_json(dados, desde))
 
 
 @_com_aluno
@@ -533,13 +588,7 @@ def pagamentos(request, claims):
     if recusa:
         return recusa
     _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
-    return _resposta({
-        "plano": _plano_json(tela),
-        "pagamentos": [_pagamento_json(p)
-                       for p in tela.get("pagamentos") or []],
-        "pix_pendente": _pagamento_json(tela.get("pix_pendente")),
-        "status": tela.get("status") or "",
-    })
+    return _resposta(_pagamentos_json(tela))
 
 
 @_com_aluno

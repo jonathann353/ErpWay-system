@@ -47,7 +47,7 @@ export default function AvisosScreen({
 }: {
   aoMudarNaoLidas: (n: number) => void;
 }) {
-  const buscar = useCallback(() => api.notificacoes(), []);
+  const buscar = useCallback((forcar: boolean) => api.notificacoes(forcar), []);
   const { dados, setDados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
   const [marcando, setMarcando] = useState(false);

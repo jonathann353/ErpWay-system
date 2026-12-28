@@ -110,7 +110,10 @@ def dados_perfil(cod_aluno):
     if aluno:
         # Completa campos e mapeia nomes
         # que a tela le (cpf, foto_url, data_cadastro, documento Pix).
-        linha_aluno = base._linhas_supabase('aluno', 'cod_aluno', [cod_aluno]).get(cod_aluno, {})
+        # aluno_por_id ja le a linha inteira da tabela; reler a
+        # mesma linha so para completar campos duplicava uma
+        # consulta (e uma conexao) a cada abertura de tela.
+        linha_aluno = aluno
         _completar(aluno, linha_aluno, ('documento', 'foto', 'foto_url', 'data_cadastro',
                                         'criado_em', 'created_at', 'Cod_plano', 'status'))
         # Cod_plano da tabela manda sobre qualquer valor antigo.

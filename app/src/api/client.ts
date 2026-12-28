@@ -5,8 +5,9 @@ import type {
   AvaliacoesResposta,
   CatalogoExercicio,
   EuResposta,
+  InicioResposta,
+  NotificacoesResposta,
   LoginResposta,
-  Notificacao,
   PagamentosResposta,
   PixResposta,
   Tokens,
@@ -226,6 +227,66 @@ async function tentarRenovar(
   }
 }
 
+
+// Cache curto das leituras: trocar de aba remontava a tela e
+// relia tudo do servidor (cada endpoint relia o perfil inteiro),
+// com skeleton a cada troca. Agora a tela abre na hora com o
+// dado guardado e revalida em segundo plano; puxar para
+// atualizar forca a rede. Acao que muda dado invalida o cache
+// relacionado. Nada de dado de outro aluno: login/logout limpa.
+const CACHE_TTL_MS = 45_000;
+const CACHE_MAX_MS = 5 * 60_000;
+const cacheLeituras = new Map<string, { quando: number; dados: unknown }>();
+const leiturasEmAndamento = new Map<string, Promise<unknown>>();
+
+function guardarCache(chave: string, dados: unknown): void {
+  cacheLeituras.set(chave, { quando: Date.now(), dados });
+}
+
+function invalidarCache(...chaves: string[]): void {
+  for (const chave of chaves) cacheLeituras.delete(chave);
+}
+
+export function limparCacheLeituras(): void {
+  cacheLeituras.clear();
+  leiturasEmAndamento.clear();
+}
+
+async function leituraComCache<T>(
+  chave: string,
+  buscar: () => Promise<T>,
+  forcar = false,
+  ttlMs = CACHE_TTL_MS,
+): Promise<T> {
+  const guardado = cacheLeituras.get(chave);
+  const idade = guardado ? Date.now() - guardado.quando : Infinity;
+  if (!forcar && guardado && idade < CACHE_MAX_MS) {
+    if (idade >= ttlMs && !leiturasEmAndamento.has(chave)) {
+      // Revalida sem travar a tela; a proxima abertura ja pega
+      // o dado novo. Falha mantem o guardado.
+      const promessa = buscar()
+        .then((dados) => {
+          guardarCache(chave, dados);
+          return dados;
+        })
+        .catch(() => guardado.dados as T)
+        .finally(() => leiturasEmAndamento.delete(chave));
+      leiturasEmAndamento.set(chave, promessa);
+    }
+    return guardado.dados as T;
+  }
+  const emAndamento = leiturasEmAndamento.get(chave);
+  if (!forcar && emAndamento) return emAndamento as Promise<T>;
+  const promessa = buscar()
+    .then((dados) => {
+      guardarCache(chave, dados);
+      return dados;
+    })
+    .finally(() => leiturasEmAndamento.delete(chave));
+  leiturasEmAndamento.set(chave, promessa);
+  return promessa;
+}
+
 export const api = {
   async login(username: string, password: string): Promise<LoginResposta> {
     const resposta = await requisicao<LoginResposta>(
@@ -237,6 +298,7 @@ export const api = {
       },
       true,
     );
+    limparCacheLeituras();
     await salvarTokens(resposta);
     return resposta;
   },
@@ -254,44 +316,122 @@ export const api = {
     } catch {
       // Mesmo se o servidor não responder, os tokens locais são apagados.
     } finally {
+      limparCacheLeituras();
       await limparTokens();
     }
   },
 
-  eu: () => requisicao<EuResposta>('/api/app/v1/eu/'),
-
-  treinos: async (): Promise<Treino[]> =>
-    (await requisicao<{ treinos: Treino[] }>('/api/app/v1/treinos/')).treinos ?? [],
-
-  concluirExercicio: (id: number) =>
-    requisicao<{ mensagem: string; concluido: boolean }>(
-      `/api/app/v1/exercicios/${id}/concluir/`,
-      { method: 'POST', body: {} },
+  // Abertura: uma chamada alimenta inicio, treino, evolucao,
+  // pagamento e avisos; cada tela depois le do cache.
+  inicio: (forcar = false) =>
+    leituraComCache<InicioResposta>(
+      'inicio',
+      async () => {
+        const dados = await requisicao<InicioResposta>('/api/app/v1/inicio/');
+        guardarCache('eu', dados.eu);
+        guardarCache('treinos', dados.treinos ?? []);
+        guardarCache('avaliacoes', dados.avaliacoes);
+        guardarCache('pagamentos', dados.pagamentos);
+        guardarCache('notificacoes', dados.notificacoes);
+        return dados;
+      },
+      forcar,
     ),
 
-  catalogo: async (): Promise<CatalogoExercicio[]> =>
-    (await requisicao<{ exercicios: CatalogoExercicio[] }>('/api/app/v1/catalogo/')).exercicios ??
-    [],
+  eu: (forcar = false) =>
+    leituraComCache<EuResposta>(
+      'eu',
+      () => requisicao<EuResposta>('/api/app/v1/eu/'),
+      forcar,
+    ),
 
-  avaliacoes: () => requisicao<AvaliacoesResposta>('/api/app/v1/avaliacoes/'),
+  treinos: (forcar = false) =>
+    leituraComCache<Treino[]>(
+      'treinos',
+      async () =>
+        (await requisicao<{ treinos: Treino[] }>('/api/app/v1/treinos/'))
+          .treinos ?? [],
+      forcar,
+    ),
 
-  notificacoes: () =>
-    requisicao<{ notificacoes: Notificacao[]; nao_lidas: number }>('/api/app/v1/notificacoes/'),
-
-  marcarLidas: (ids?: number[]) =>
-    requisicao<{ nao_lidas?: number }>('/api/app/v1/notificacoes/lidas/', {
+  concluirExercicio: async (id: number) => {
+    const resposta = await requisicao<{
+      mensagem: string;
+      concluido: boolean;
+    }>(`/api/app/v1/exercicios/${id}/concluir/`, {
       method: 'POST',
-      body: ids && ids.length > 0 ? { ids } : {},
-    }),
+      body: {},
+    });
+    invalidarCache('inicio', 'eu', 'treinos', 'notificacoes');
+    return resposta;
+  },
 
-  pagamentos: () => requisicao<PagamentosResposta>('/api/app/v1/pagamentos/'),
+  catalogo: (forcar = false) =>
+    leituraComCache<CatalogoExercicio[]>(
+      'catalogo',
+      async () =>
+        (
+          await requisicao<{ exercicios: CatalogoExercicio[] }>(
+            '/api/app/v1/catalogo/',
+          )
+        ).exercicios ?? [],
+      forcar,
+      10 * 60_000,
+    ),
 
-  gerarPix: () =>
-    requisicao<PixResposta>('/api/app/v1/pagamentos/pix/', { method: 'POST', body: {} }),
+  avaliacoes: (forcar = false) =>
+    leituraComCache<AvaliacoesResposta>(
+      'avaliacoes',
+      () => requisicao<AvaliacoesResposta>('/api/app/v1/avaliacoes/'),
+      forcar,
+    ),
 
-  cancelarPix: (mpPaymentId: string | number) =>
-    requisicao<{ mensagem?: string }>('/api/app/v1/pagamentos/pix/cancelar/', {
-      method: 'POST',
-      body: { mp_payment_id: mpPaymentId },
-    }),
+  notificacoes: (forcar = false) =>
+    leituraComCache<NotificacoesResposta>(
+      'notificacoes',
+      () =>
+        requisicao<NotificacoesResposta>('/api/app/v1/notificacoes/'),
+      forcar,
+      10_000,
+    ),
+
+  marcarLidas: async (ids?: number[]) => {
+    const resposta = await requisicao<{ nao_lidas?: number }>(
+      '/api/app/v1/notificacoes/lidas/',
+      {
+        method: 'POST',
+        body: ids && ids.length > 0 ? { ids } : {},
+      },
+    );
+    invalidarCache('inicio', 'eu', 'notificacoes');
+    return resposta;
+  },
+
+  pagamentos: (forcar = false) =>
+    leituraComCache<PagamentosResposta>(
+      'pagamentos',
+      () => requisicao<PagamentosResposta>('/api/app/v1/pagamentos/'),
+      forcar,
+    ),
+
+  gerarPix: async () => {
+    const resposta = await requisicao<PixResposta>(
+      '/api/app/v1/pagamentos/pix/',
+      { method: 'POST', body: {} },
+    );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
+  cancelarPix: async (mpPaymentId: string | number) => {
+    const resposta = await requisicao<{ mensagem?: string }>(
+      '/api/app/v1/pagamentos/pix/cancelar/',
+      {
+        method: 'POST',
+        body: { mp_payment_id: mpPaymentId },
+      },
+    );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
 };

@@ -27,7 +27,7 @@ import {
 import { colors, radius, spacing } from '../theme';
 
 export default function CatalogoScreen({ aoVoltar }: { aoVoltar: () => void }) {
-  const buscar = useCallback(() => api.catalogo(), []);
+  const buscar = useCallback((forcar: boolean) => api.catalogo(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState<string | null>(null);

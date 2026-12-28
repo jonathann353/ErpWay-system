@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  FlatList,
   Modal,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { api } from '../api/client';
@@ -144,7 +147,7 @@ export default function TreinoScreen({
 }: {
   aoAbrirCatalogo: () => void;
 }) {
-  const buscar = useCallback(() => api.treinos(), []);
+  const buscar = useCallback((forcar: boolean) => api.treinos(forcar), []);
   const { dados, setDados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
   const [treinoAberto, setTreinoAberto] = useState<number | null>(null);
@@ -158,6 +161,15 @@ export default function TreinoScreen({
       : (dados ?? []).find((t) => t.cod_treino === treinoAberto) ?? null;
   const exercicioAtual = treinoAtual?.exercicios[indice] ?? null;
 
+  // Exercicio a exercicio paginado na horizontal: arrastar o
+  // card para o lado passa para o proximo (paging nativo), e
+  // botoes/segmentos rolam a lista ate a pagina. O PanResponder
+  // anterior disputava o gesto com o deslize de abas e com os
+  // botoes, e na pratica so o botao avancava.
+  const { width: larguraTela } = useWindowDimensions();
+  const larguraPagina = Math.max(280, larguraTela - spacing.md * 2);
+  const listaRef = useRef<FlatList<ExercicioTreino>>(null);
+
   const irPara = useCallback(
     (novo: number) => {
       if (!treinoAtual) return;
@@ -169,24 +181,25 @@ export default function TreinoScreen({
         vibrar(12);
         setIndice(limitado);
       }
+      listaRef.current?.scrollToIndex({
+        index: limitado,
+        animated: true,
+      });
     },
     [treinoAtual, indice],
   );
 
-  const gesto = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) =>
-        Math.abs(g.dx) > 26 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderRelease: (_e, g) => {
-        if (g.dx < -55) irParaRef.current(indiceRef.current + 1);
-        else if (g.dx > 55) irParaRef.current(indiceRef.current - 1);
-      },
-    }),
-  ).current;
-  const indiceRef = useRef(indice);
-  indiceRef.current = indice;
-  const irParaRef = useRef(irPara);
-  irParaRef.current = irPara;
+  function aoDeslizarExercicio(
+    evento: NativeSyntheticEvent<NativeScrollEvent>,
+  ) {
+    const novo = Math.round(
+      evento.nativeEvent.contentOffset.x / larguraPagina,
+    );
+    if (novo !== indice) {
+      vibrar(12);
+      setIndice(novo);
+    }
+  }
 
   function abrirTreino(treino: Treino, comecarEm = 0) {
     const primeiroPendente = treino.exercicios.findIndex((e) => !e.concluido);
@@ -437,42 +450,70 @@ export default function TreinoScreen({
                   />
                 </View>
               ) : exercicioAtual ? (
-                <View style={styles.playerCorpo} {...gesto.panHandlers}>
-                  <View style={styles.gifCaixa}>
-                    <GifExercicio exercicio={exercicioAtual} altura={330} />
-                    <View style={styles.gifSelo}>
-                      <Text style={styles.gifSeloTexto}>
-                        {exercicioAtual.concluido
-                          ? '✓ Concluído'
-                          : `Exercício ${indice + 1}`}
-                      </Text>
-                    </View>
-                    <Text style={styles.dicaSwipe}>‹ deslize ›</Text>
-                  </View>
+                <View style={styles.playerCorpo}>
+                  <FlatList
+                    ref={listaRef}
+                    data={treinoAtual.exercicios}
+                    keyExtractor={(e) => String(e.cod_exercicio)}
+                    horizontal
+                    pagingEnabled
+                    snapToInterval={larguraPagina}
+                    decelerationRate="fast"
+                    showsHorizontalScrollIndicator={false}
+                    initialScrollIndex={indice}
+                    getItemLayout={(_dados, i) => ({
+                      length: larguraPagina,
+                      offset: larguraPagina * i,
+                      index: i,
+                    })}
+                    onMomentumScrollEnd={aoDeslizarExercicio}
+                    style={styles.paginas}
+                    renderItem={({ item: exercicio, index: i }) => (
+                      <View
+                        style={[styles.pagina, { width: larguraPagina }]}
+                      >
+                        <View style={styles.gifCaixa}>
+                          <GifExercicio exercicio={exercicio} altura={330} />
+                          <View style={styles.gifSelo}>
+                            <Text style={styles.gifSeloTexto}>
+                              {exercicio.concluido
+                                ? '✓ Concluído'
+                                : `Exercício ${i + 1}`}
+                            </Text>
+                          </View>
+                          <Text style={styles.dicaSwipe}>‹ deslize ›</Text>
+                        </View>
 
-                  <Text style={styles.exercicioGrande}>
-                    {exercicioAtual.nome_exercicio}
-                  </Text>
+                        <Text style={styles.exercicioGrande}>
+                          {exercicio.nome_exercicio}
+                        </Text>
 
-                  <View style={styles.metricas}>
-                    {partesExercicio(exercicioAtual).map((parte) => (
-                      <View key={parte.rotulo} style={styles.metrica}>
-                        <Text style={styles.metricaValor}>{parte.valor}</Text>
-                        <Text style={styles.metricaRotulo}>{parte.rotulo}</Text>
+                        <View style={styles.metricas}>
+                          {partesExercicio(exercicio).map((parte) => (
+                            <View key={parte.rotulo} style={styles.metrica}>
+                              <Text style={styles.metricaValor}>
+                                {parte.valor}
+                              </Text>
+                              <Text style={styles.metricaRotulo}>
+                                {parte.rotulo}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+
+                        {exercicio.observacao ? (
+                          <Text style={ui.muted}>
+                            Observação: {exercicio.observacao}
+                          </Text>
+                        ) : null}
+                        {exercicio.gif_instrucao ? (
+                          <Text style={styles.dica}>
+                            💡 {exercicio.gif_instrucao}
+                          </Text>
+                        ) : null}
                       </View>
-                    ))}
-                  </View>
-
-                  {exercicioAtual.observacao ? (
-                    <Text style={ui.muted}>
-                      Observação: {exercicioAtual.observacao}
-                    </Text>
-                  ) : null}
-                  {exercicioAtual.gif_instrucao ? (
-                    <Text style={styles.dica}>
-                      💡 {exercicioAtual.gif_instrucao}
-                    </Text>
-                  ) : null}
+                    )}
+                  />
 
                   <View style={styles.playerAcoes}>
                     <Pressable
@@ -617,6 +658,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
     gap: spacing.md,
   },
+  paginas: { flexGrow: 0 },
+  pagina: { gap: spacing.md, paddingRight: 0 },
   gifCaixa: { borderRadius: radius.lg, overflow: 'hidden' },
   gif: { width: '100%', backgroundColor: colors.surfaceAlt },
   gifVazio: {

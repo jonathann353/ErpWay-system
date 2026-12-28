@@ -23,7 +23,7 @@ export function vibrar(padrao: number | number[] = 18) {
   }
 }
 
-export function useDados<T>(buscar: () => Promise<T>) {
+export function useDados<T>(buscar: (forcar: boolean) => Promise<T>) {
   const [dados, setDados] = useState<T | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [atualizando, setAtualizando] = useState(false);
@@ -35,7 +35,7 @@ export function useDados<T>(buscar: () => Promise<T>) {
       else setCarregando(true);
       setErro(null);
       try {
-        setDados(await buscar());
+        setDados(await buscar(puxar));
       } catch (e) {
         setErro(e instanceof Error ? e.message : 'Algo deu errado. Tente de novo.');
       } finally {

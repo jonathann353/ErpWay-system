@@ -175,7 +175,7 @@ function Conteudo() {
     let ativo = true;
     async function consultar(inicial: boolean) {
       try {
-        const r = await api.notificacoes();
+        const r = await api.notificacoes(true);
         if (!ativo) return;
         const anteriores = naoLidasRef.current;
         naoLidasRef.current = r.nao_lidas;
@@ -204,6 +204,16 @@ function Conteudo() {
       clearInterval(intervalo);
       assinatura.remove();
     };
+  }, [aluno, bloqueado]);
+
+  // Pre-carrega o catalogo em segundo plano: abrir o catalogo
+  // depois e instantaneo (cache de 10 min no cliente).
+  useEffect(() => {
+    if (!aluno || bloqueado) return;
+    const relogio = setTimeout(() => {
+      void api.catalogo().catch(() => null);
+    }, 2500);
+    return () => clearTimeout(relogio);
   }, [aluno, bloqueado]);
 
   useEffect(() => {

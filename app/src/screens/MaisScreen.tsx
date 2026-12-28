@@ -55,7 +55,7 @@ export default function MaisScreen({
   aoAbrirPagamento: () => void;
 }) {
   const { aluno, sair } = useAuth();
-  const buscar = useCallback(() => api.eu(), []);
+  const buscar = useCallback((forcar: boolean) => api.eu(forcar), []);
   const { dados, erro, recarregar, atualizando } = useDados(buscar);
   const [biometria, setBiometria] = useState(false);
   const [biometriaDisponivel, setBiometriaDisponivel] = useState(false);

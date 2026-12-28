@@ -33,6 +33,7 @@ dados vêm dos mesmos serviços das telas.
 
 | Rota | O que devolve/faz |
 | --- | --- |
+| `GET inicio/` | abertura numa chamada: eu + treinos + avaliações + pagamentos + notificações (um `dados_perfil` só; o app guarda em cache curto por tela) |
 | `GET eu/` | aluno, plano, KPIs, treino de hoje, última avaliação, pagamento |
 | `GET treinos/` | treinos com exercícios e GIF do catálogo |
 | `POST exercicios/<id>/concluir/` | conclusão definitiva (não desmarca) |

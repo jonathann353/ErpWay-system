@@ -32,7 +32,7 @@ function seloStatus(status: string): { texto: string; cor: string; fundo: string
 }
 
 export default function PagamentoScreen() {
-  const buscar = useCallback(() => api.pagamentos(), []);
+  const buscar = useCallback((forcar: boolean) => api.pagamentos(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
   const [pixNovo, setPixNovo] = useState<PixResposta | null>(null);
   const [gerando, setGerando] = useState(false);

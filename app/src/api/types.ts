@@ -153,3 +153,20 @@ export interface PixResposta {
   valor_fmt: string | null;
   mp_payment_id: string | number;
 }
+
+export interface NotificacoesResposta {
+  notificacoes: Notificacao[];
+  nao_lidas: number;
+  ultimo_id?: number;
+  disponivel?: boolean;
+}
+
+/** Abertura do app numa chamada: alimenta todas as telas. */
+export interface InicioResposta {
+  eu: EuResposta;
+  treinos: Treino[];
+  treino_hoje: Treino | null;
+  avaliacoes: AvaliacoesResposta;
+  pagamentos: PagamentosResposta;
+  notificacoes: NotificacoesResposta;
+}

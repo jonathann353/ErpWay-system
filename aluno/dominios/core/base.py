@@ -54,7 +54,8 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
 from django.contrib.auth import get_user_model
 from django.core.validators import validate_email
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import (
+    DatabaseError, IntegrityError, connections, transaction)
 from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from xml.sax.saxutils import escape as xml_escape
@@ -140,6 +141,17 @@ def _paralelo(**tarefas):
             return fn()
         except Exception as e:
             return e
+        finally:
+            # Conexao do Django e por thread: a thread do pool
+            # morre no fim da requisicao e, sem fechar aqui, a
+            # conexao TLS com o pooler do Supabase vazava a cada
+            # tela (3 por dados_perfil). Acumulando, o pooler
+            # derrubava/recusava e a leitura ORM caia no fallback
+            # com OperationalError frequente (2026-12-28).
+            try:
+                connections.close_all()
+            except Exception:
+                pass
     # Tenant da requisicao precisa atravessar para as threads,
     # senao a busca paralela leria sem escopo (B01). Um Context
     # por tarefa: o mesmo Context nao pode ser entered por duas

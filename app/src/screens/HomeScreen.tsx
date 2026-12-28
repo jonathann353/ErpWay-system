@@ -53,12 +53,11 @@ export default function HomeScreen({
   aoAbrirPagamento: () => void;
   aoAbrirEvolucao: () => void;
 }) {
-  const buscar = useCallback(async () => {
-    const [eu, avaliacoes] = await Promise.all([
-      api.eu(),
-      api.avaliacoes().catch(() => null),
-    ]);
-    return { eu, avaliacoes };
+  const buscar = useCallback(async (forcar: boolean) => {
+    // Uma chamada alimenta todas as telas (cache no cliente):
+    // abrir o app nao le mais o perfil inteiro por aba.
+    const dados = await api.inicio(forcar);
+    return { eu: dados.eu, avaliacoes: dados.avaliacoes };
   }, []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
 

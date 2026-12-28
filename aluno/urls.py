@@ -21,6 +21,8 @@ urlpatterns = [
     path('api/app/v1/refresh/', app_views.refresh,
          name='app_refresh'),
     path('api/app/v1/logout/', app_views.logout, name='app_logout'),
+    path('api/app/v1/inicio/', app_views.inicio,
+         name='app_inicio'),
     path('api/app/v1/eu/', app_views.eu, name='app_eu'),
     path('api/app/v1/treinos/', app_views.treinos,
          name='app_treinos'),
