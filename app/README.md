@@ -7,29 +7,55 @@ evolução, pagamento Pix e avisos. Consome a API `/api/app/v1/` do ERP
 ## Testar no seu celular com Expo Go (roteiro)
 
 1. **No celular:** instale o app **Expo Go** (Play Store / App Store).
-2. **Na sua máquina:** suba o ERP acessível na rede local, por exemplo:
+2. Descubra o **IP da sua máquina** na rede Wi-Fi:
+   - Windows: `ipconfig` → "Endereço IPv4" do adaptador Wi-Fi
+     (ex.: `192.168.1.9`; ignore adaptadores virtuais/desconectados)
+   - Linux/macOS: `hostname -I` ou `ipconfig getifaddr en0`
+3. No `.env` da **raiz do ERP** (não o de `app/`), libere esse IP no
+   Django **mantendo** os endereços locais que já funcionam — definir a
+   variável substitui o padrão inteiro:
+   ```
+   DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,192.168.1.9
+   ```
+   trocando `192.168.1.9` pelo IP da sua máquina. Sem isso o Django
+   responde "Host não permitido" para o celular; só com o IP, o
+   navegador da própria máquina (`127.0.0.1`) quebra.
+4. **Na sua máquina:** suba o ERP acessível na rede local:
    `python manage.py runserver 0.0.0.0:8000`
    (o `0.0.0.0` é importante: sem ele o celular não alcança o servidor).
-3. Descubra o **IP da sua máquina** na rede Wi-Fi:
-   - Windows: `ipconfig` → "Endereço IPv4" (ex.: `192.168.0.10`)
-   - Linux/macOS: `hostname -I` ou `ipconfig getifaddr en0`
-4. Nesta pasta (`app/`), crie o arquivo `.env` (copie de `.env.example`) com:
+   Confira no navegador do celular: `http://192.168.1.9:8000/healthz/`
+   deve responder `{"status": "ok", ...}`.
+5. Instale e inicie o app:
    ```
-   EXPO_PUBLIC_API_URL=http://192.168.0.10:8000
-   ```
-   trocando pelo IP da sua máquina. Celular e máquina precisam estar na
-   **mesma rede Wi-Fi**.
-5. Instale e inicie:
-   ```
+   cd app
    npm install
    npx expo start
    ```
+   Não precisa criar `app/.env` para testar na rede local: em
+   desenvolvimento o app descobre sozinho o IP da máquina que serve o
+   Expo e usa `http://<esse IP>:8000`. A tela de login mostra
+   "Servidor: ..." em desenvolvimento para conferir o endereço.
+   Celular e máquina precisam estar na **mesma rede Wi-Fi**.
 6. **Escaneie o QR Code** que aparece no terminal com a câmera do celular
    (Android: pelo próprio Expo Go). O app abre no aparelho.
-7. Entre com o usuário/senha de um aluno cadastrado no ERP.
+7. Entre com o usuário/senha de um aluno cadastrado no ERP. No terminal
+   do `runserver` deve aparecer a linha `POST /api/app/v1/login/`.
 
-Se mudar o `.env`, pare o Expo (`Ctrl+C`) e rode `npx expo start` de novo —
-variável `EXPO_PUBLIC_*` só é lida na inicialização.
+### Se o login não chegar ao servidor
+
+- `/healthz/` abre no celular mas nenhuma linha `/api/app/` aparece no
+  `runserver`: o app está apontando para outro endereço. Confira o
+  "Servidor: ..." na tela de login — tem que ser o IP da sua máquina.
+- `EXPO_PUBLIC_API_URL` (em `app/.env`) só é lida quando o Expo inicia e
+  fica embutida no bundle: mudar o arquivo com o Expo rodando **não**
+  muda o app aberto. Pare (`Ctrl+C`) e rode `npx expo start --clear`.
+  Endereço `https://` (staging/produção) sempre tem prioridade; na rede
+  local o IP descoberto do Expo vem antes do `http://` manual.
+- Erro nomeando o servidor após ~15 segundos: endereço inalcançável
+  (IP trocou, Wi-Fi diferente ou ERP parado), não senha errada.
+- CORS não se aplica: o app nativo não é navegador. HTTP sem
+  criptografia só é usado na rede local de desenvolvimento pelo Expo
+  Go; staging/produção são sempre `https://`.
 
 ## Emulador Android
 

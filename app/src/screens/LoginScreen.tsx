@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
+import { API_URL, EM_DESENVOLVIMENTO } from '../api/client';
 import { Botao } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
 
@@ -82,6 +83,7 @@ export default function LoginScreen() {
           <Text style={styles.ajuda}>
             Esqueceu a senha? Fale com a recepção da sua academia para redefinir.
           </Text>
+          {EM_DESENVOLVIMENTO ? <Text style={styles.ajuda}>Servidor: {API_URL}</Text> : null}
         </View>
       </View>
     </KeyboardAvoidingView>

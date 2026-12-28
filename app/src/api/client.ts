@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import type {
   AvaliacoesResposta,
@@ -12,16 +13,42 @@ import type {
   Treino,
 } from './types';
 
-// EXPO_PUBLIC_API_URL vem do .env (veja .env.example / README).
-// Sem ela: emulador Android enxerga a máquina em 10.0.2.2; iOS usa localhost.
-const configurada = process.env.EXPO_PUBLIC_API_URL?.trim();
-export const API_URL = (
-  configurada && configurada.length > 0
+// Endereço da API, nesta ordem:
+// 1. EXPO_PUBLIC_API_URL em https:// (staging/produção) — sempre respeitada.
+// 2. Desenvolvimento (Expo Go): o IP da máquina que serve o bundle
+//    (hostUri, ex. "192.168.1.9:8081") com a porta do Django (8000).
+//    Isso dispensa editar app/.env e evita o erro clássico de mudar o
+//    .env depois do `expo start`, quando a variável já foi embutida no
+//    bundle e o app continuava apontando para o padrão do emulador
+//    (10.0.2.2), que o celular físico não alcança — o login nem chegava
+//    ao runserver.
+// 3. EXPO_PUBLIC_API_URL em http:// (rede local informada à mão).
+// 4. Padrão do emulador Android (10.0.2.2) / localhost no iOS.
+// Em produção o endereço é https://; http:// só existe na rede local de
+// desenvolvimento, servido pelo Expo Go.
+const configurada = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+
+function urlDoServidorDeDesenvolvimento(): string | null {
+  if (process.env.NODE_ENV === 'production') return null;
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (!hostUri) return null;
+  const host = hostUri.replace(/^\w+:\/\//, '').split(/[:/]/)[0] ?? '';
+  // Túneis (exp.direct etc.) não são a máquina do Django; só IP da rede local.
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === '127.0.0.1') return null;
+  return `http://${host}:8000`;
+}
+
+export const EM_DESENVOLVIMENTO = process.env.NODE_ENV !== 'production';
+
+export const API_URL =
+  configurada && configurada.startsWith('https://')
     ? configurada
-    : Platform.OS === 'android'
-      ? 'http://10.0.2.2:8000'
-      : 'http://localhost:8000'
-).replace(/\/+$/, '');
+    : (urlDoServidorDeDesenvolvimento() ??
+      (configurada && configurada.length > 0
+        ? configurada
+        : Platform.OS === 'android'
+          ? 'http://10.0.2.2:8000'
+          : 'http://localhost:8000'));
 
 const CHAVE_ACCESS = 'waygym.access_token';
 const CHAVE_REFRESH = 'waygym.refresh_token';
@@ -71,6 +98,10 @@ async function requisicao<T>(
 ): Promise<T> {
   const { method = 'GET', body, autenticado = true } = opcoes;
   let resposta: Response;
+  // Sem timeout, um endereço inalcançável deixava o login "pensando"
+  // por muito tempo sem dizer nada. 15s e erro nomeando o endereço.
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), 15000);
   try {
     resposta = await fetch(`${API_URL}${caminho}`, {
       method,
@@ -79,12 +110,18 @@ async function requisicao<T>(
         ...(autenticado && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: controle.signal,
     });
-  } catch {
+  } catch (e) {
+    const estourou = e instanceof Error && e.name === 'AbortError';
     throw new ApiError(
-      'Sem conexão com o servidor. Confira se o celular está na mesma rede Wi-Fi e se o ERP está rodando.',
+      estourou
+        ? `O servidor ${API_URL} não respondeu em 15 segundos. Confira se o ERP está rodando nessa máquina e se o celular está na mesma rede Wi-Fi.`
+        : `Sem conexão com o servidor ${API_URL}. Confira se o celular está na mesma rede Wi-Fi e se o ERP está rodando.`,
       0,
     );
+  } finally {
+    clearTimeout(relogio);
   }
 
   if (resposta.status === 401 && autenticado && !jaTentouRefresh) {
