@@ -569,11 +569,15 @@ export default function TreinoScreen({
   function selecionarDia(dia: Date) {
     if (!mesmoDia(dia, diaSelecionado)) vibrar(12);
     // Busca/filtro sao daquele dia: trocar de dia (semana ou
-    // calendario) limpa os dois e fecha a folha, para os cards
-    // abaixo corresponderem ao dia recem-selecionado.
+    // calendario) limpa os dois e fecha folha/player/descanso,
+    // para nada do dia anterior vazar para o dia selecionado -
+    // em dia sem treino fica so o card indicativo.
     setBusca('');
     setFiltro('todos');
     setExercicioSheet(null);
+    setTreinoAberto(null);
+    setDescansando(null);
+    setDialogo(null);
     setDiaSelecionado(meioDia(dia));
   }
 
@@ -853,6 +857,9 @@ export default function TreinoScreen({
           </View>
         </Entrada>
 
+        {/* Dia sem treino: SO o card indicativo. Progresso,
+            timer, busca, filtros, exercicios, carga e proximo
+            treino vivem todos no outro ramo (com treino). */}
         {!treinoDia ? (
           <Entrada atraso={40}>
             <Card style={styles.semTreino}>
@@ -1086,38 +1093,36 @@ export default function TreinoScreen({
               })}
             </View>
           )}
+        {cargasDoTreino(treinoDia).valores.some((v) => v !== null) ? (
+          <Entrada atraso={120}>
+            <Card>
+              <Text style={styles.graficoTitulo}>Carga dos exercícios</Text>
+              <GraficoLinha
+                labels={cargasDoTreino(treinoDia).labels}
+                valores={cargasDoTreino(treinoDia).valores}
+                unidade=" kg"
+                altura={140}
+              />
+              <Text style={styles.graficoLegenda}>
+                Carga prescrita de cada exercício, na ordem da lista.
+              </Text>
+            </Card>
+          </Entrada>
+        ) : null}
+
+        {proximoTreino ? (
+          <Botao
+            texto="Ver próximo treino ›"
+            variante="secundario"
+            aoTocar={() => {
+              const inicio = parseData(proximoTreino.data_inicio);
+              if (inicio) selecionarDia(inicio);
+            }}
+          />
+        ) : null}
           </>
         )}
       </>
-
-      {treinoDia &&
-      cargasDoTreino(treinoDia).valores.some((v) => v !== null) ? (
-        <Entrada atraso={120}>
-          <Card>
-            <Text style={styles.graficoTitulo}>Carga dos exercícios</Text>
-            <GraficoLinha
-              labels={cargasDoTreino(treinoDia).labels}
-              valores={cargasDoTreino(treinoDia).valores}
-              unidade=" kg"
-              altura={140}
-            />
-            <Text style={styles.graficoLegenda}>
-              Carga prescrita de cada exercício, na ordem da lista.
-            </Text>
-          </Card>
-        </Entrada>
-      ) : null}
-
-      {treinoDia && proximoTreino ? (
-        <Botao
-          texto="Ver próximo treino ›"
-          variante="secundario"
-          aoTocar={() => {
-            const inicio = parseData(proximoTreino.data_inicio);
-            if (inicio) selecionarDia(inicio);
-          }}
-        />
-      ) : null}
 
       {treinoAtual === null ? (
         <Dialogo
@@ -1141,7 +1146,7 @@ export default function TreinoScreen({
       />
 
       <Modal
-        visible={exercicioSheet !== null}
+        visible={treinoDia !== null && exercicioSheet !== null}
         transparent
         animationType="slide"
         onRequestClose={() => setExercicioSheet(null)}
@@ -1233,7 +1238,7 @@ export default function TreinoScreen({
       </Modal>
 
       <Modal
-        visible={treinoAtual !== null}
+        visible={treinoDia !== null && treinoAtual !== null}
         animationType="slide"
         onRequestClose={() => (dialogo ? setDialogo(null) : setTreinoAberto(null))}
       >
