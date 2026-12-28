@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
+  Dimensions,
   Easing,
   PanResponder,
   Pressable,
@@ -13,7 +14,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { Botao, vibrar } from './src/components/ui';
+import { Avatar, Botao, vibrar } from './src/components/ui';
 import AvisosScreen from './src/screens/AvisosScreen';
 import CatalogoScreen from './src/screens/CatalogoScreen';
 import EvolucaoScreen from './src/screens/EvolucaoScreen';
@@ -24,15 +25,14 @@ import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
-type Aba = 'inicio' | 'treino' | 'evolucao' | 'avisos' | 'mais';
-type TelaExtra = 'catalogo' | 'pagamento' | null;
+type Aba = 'inicio' | 'treino' | 'evolucao' | 'mais';
+type TelaExtra = 'catalogo' | 'pagamento' | 'avisos' | null;
 
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
   { id: 'evolucao', rotulo: 'Evolução', icone: '↗' },
-  { id: 'avisos', rotulo: 'Avisos', icone: '🔔' },
-  { id: 'mais', rotulo: 'Mais', icone: '•••' },
+  { id: 'mais', rotulo: 'Menu', icone: '•••' },
 ];
 
 function TelaBloqueio() {
@@ -152,8 +152,11 @@ function Conteudo() {
   // Deslizar para o lado troca de aba, como nos apps nativos.
   const gestoAbas = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) =>
+      onMoveShouldSetPanResponder: (e, g) =>
         extraRef.current === null &&
+        (e.nativeEvent.pageX - g.dx < 28 ||
+          e.nativeEvent.pageX - g.dx >
+            Dimensions.get('window').width - 28) &&
         Math.abs(g.dx) > 42 &&
         Math.abs(g.dx) > Math.abs(g.dy) * 2.2,
       onPanResponderRelease: (_e, g) => {
@@ -184,7 +187,7 @@ function Conteudo() {
           !inicial &&
           anteriores !== null &&
           r.nao_lidas > anteriores &&
-          abaRef.current !== 'avisos'
+          extraRef.current !== 'avisos'
         ) {
           const nova = r.notificacoes.find((n) => !n.lida);
           vibrar([0, 70, 60, 70]);
@@ -227,9 +230,53 @@ function Conteudo() {
   if (bloqueado) return <TelaBloqueio />;
 
   const larguraAba = larguraBarra > 0 ? larguraBarra / ABAS.length : 0;
+  const hora = new Date().getHours();
+  const saudacao =
+    hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const primeiroNome = aluno.nome.split(' ')[0] ?? aluno.nome;
 
   return (
     <View style={styles.fundo}>
+      {/* Cabecalho fixo: foto, nome, mensagem e sino de avisos
+          sempre visiveis; aviso nao ocupa o menu inferior. */}
+      <View style={styles.cabecalho}>
+        <Pressable
+          style={styles.cabecalhoPerfil}
+          onPress={() => trocarAba('mais')}
+          accessibilityLabel="Abrir meu perfil e menu"
+        >
+          <Avatar nome={aluno.nome} tamanho={48} />
+          <View style={styles.cabecalhoTexto}>
+            <Text style={styles.cabecalhoSaudacao} numberOfLines={1}>
+              {saudacao}, {primeiroNome}
+            </Text>
+            <Text style={styles.cabecalhoAcademia} numberOfLines={1}>
+              {aluno.academia_nome || 'WayGym'}
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable
+          style={[
+            styles.sino,
+            extra === 'avisos' && styles.sinoAtivo,
+          ]}
+          onPress={() => setExtra(extra === 'avisos' ? null : 'avisos')}
+          accessibilityLabel={
+            naoLidas > 0
+              ? `Avisos, ${naoLidas} novo(s)`
+              : 'Avisos'
+          }
+        >
+          <Text style={styles.sinoIcone}>🔔</Text>
+          {naoLidas > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeTexto}>
+                {naoLidas > 9 ? '9+' : naoLidas}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
       {avisoNovo ? (
         <Animated.View
           style={[
@@ -251,7 +298,7 @@ function Conteudo() {
             style={styles.faixaToque}
             onPress={() => {
               setAvisoNovo(null);
-              trocarAba('avisos');
+              setExtra('avisos');
             }}
           >
             <Text style={styles.faixaIcone}>🔔</Text>
@@ -285,6 +332,13 @@ function Conteudo() {
       >
         {extra === 'catalogo' ? (
           <CatalogoScreen aoVoltar={() => setExtra(null)} />
+        ) : extra === 'avisos' ? (
+          <AvisosScreen
+            aoMudarNaoLidas={(n) => {
+              naoLidasRef.current = n;
+              setNaoLidas(n);
+            }}
+          />
         ) : extra === 'pagamento' ? (
           <View style={styles.area}>
             <Pressable
@@ -301,23 +355,20 @@ function Conteudo() {
             aoAbrirTreino={() => trocarAba('treino')}
             aoAbrirPagamento={() => setExtra('pagamento')}
             aoAbrirEvolucao={() => trocarAba('evolucao')}
+            aoAbrirCatalogo={() => setExtra('catalogo')}
+            aoAbrirAvisos={() => setExtra('avisos')}
           />
         ) : aba === 'treino' ? (
           <TreinoScreen aoAbrirCatalogo={() => setExtra('catalogo')} />
         ) : aba === 'evolucao' ? (
           <EvolucaoScreen />
-        ) : aba === 'avisos' ? (
-          <AvisosScreen
-            aoMudarNaoLidas={(n) => {
-              naoLidasRef.current = n;
-              setNaoLidas(n);
-            }}
-          />
         ) : (
           <MaisScreen
+            aoAbrirTreino={() => trocarAba('treino')}
             aoAbrirCatalogo={() => setExtra('catalogo')}
             aoAbrirEvolucao={() => trocarAba('evolucao')}
             aoAbrirPagamento={() => setExtra('pagamento')}
+            aoAbrirAvisos={() => setExtra('avisos')}
           />
         )}
       </Animated.View>
@@ -356,18 +407,9 @@ function Conteudo() {
                 accessibilityState={{ selected: ativa }}
                 accessibilityLabel={item.rotulo}
               >
-                <View>
-                  <Text style={[styles.abaIcone, ativa && styles.abaAtiva]}>
-                    {item.icone}
-                  </Text>
-                  {item.id === 'avisos' && naoLidas > 0 ? (
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeTexto}>
-                        {naoLidas > 9 ? '9+' : naoLidas}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
+                <Text style={[styles.abaIcone, ativa && styles.abaAtiva]}>
+                  {item.icone}
+                </Text>
                 <Text style={[styles.abaRotulo, ativa && styles.abaAtiva]}>
                   {item.rotulo}
                 </Text>
@@ -421,7 +463,7 @@ const styles = StyleSheet.create({
   aberturaTexto: { color: colors.muted, fontSize: 15 },
   faixaAviso: {
     position: 'absolute',
-    top: spacing.sm,
+    top: 84,
     left: spacing.md,
     right: spacing.md,
     zIndex: 20,
@@ -448,9 +490,45 @@ const styles = StyleSheet.create({
   },
   faixaTexto: { color: colors.text, fontWeight: '700', fontSize: 15 },
   faixaAbrir: { color: colors.accent, fontWeight: '900' },
+  cabecalho: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+    backgroundColor: colors.bg,
+    zIndex: 15,
+  },
+  cabecalhoPerfil: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  cabecalhoTexto: { flex: 1, gap: 1 },
+  cabecalhoSaudacao: {
+    color: colors.text,
+    fontSize: 19,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  cabecalhoAcademia: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+  sino: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sinoAtivo: { backgroundColor: colors.accent, borderColor: colors.accent },
+  sinoIcone: { fontSize: 21 },
   voltarFlutuante: {
     position: 'absolute',
-    top: spacing.md,
+    top: spacing.sm,
     right: spacing.md,
     zIndex: 10,
     width: 44,

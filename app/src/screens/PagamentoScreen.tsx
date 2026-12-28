@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../api/client';
 import type { PixResposta } from '../api/types';
 import {
   Botao,
   Card,
+  Dialogo,
+  type DialogoDados,
   Carregando,
   Entrada,
   EstadoErro,
@@ -19,16 +21,24 @@ import {
   vibrar,
 } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
+import { comReais, rotuloStatusPagamento } from './HomeScreen';
 
 function seloStatus(status: string): { texto: string; cor: string; fundo: string } {
   const s = status.toLowerCase();
-  if (s.includes('aprov') || s.includes('pago') || s.includes('paid'))
-    return { texto: '✓ Pago', cor: '#062B16', fundo: colors.success };
+  const rotulo = rotuloStatusPagamento(status);
+  if (s.includes('aprov') || s.includes('pago') || s.includes('paid') || s === 'paga')
+    return { texto: `✓ ${rotulo}`, cor: '#062B16', fundo: colors.success };
   if (s.includes('pend'))
-    return { texto: '◷ Pendente', cor: colors.onAccent, fundo: colors.accent };
-  if (s.includes('cancel') || s.includes('recus') || s.includes('rejeit'))
-    return { texto: '✕ ' + status, cor: '#FFFFFF', fundo: colors.danger };
-  return { texto: status, cor: colors.text, fundo: colors.surfaceAlt };
+    return { texto: `◷ ${rotulo}`, cor: colors.onAccent, fundo: colors.accent };
+  if (
+    s.includes('cancel') ||
+    s.includes('recus') ||
+    s.includes('rejeit') ||
+    s.includes('expir') ||
+    s.includes('estorn')
+  )
+    return { texto: `✕ ${rotulo}`, cor: '#FFFFFF', fundo: colors.danger };
+  return { texto: rotulo, cor: colors.text, fundo: colors.surfaceAlt };
 }
 
 export default function PagamentoScreen() {
@@ -38,6 +48,7 @@ export default function PagamentoScreen() {
   const [gerando, setGerando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
 
   async function gerarPix() {
     setGerando(true);
@@ -47,27 +58,47 @@ export default function PagamentoScreen() {
       vibrar([0, 60, 50, 90]);
       await recarregar(true);
     } catch (e) {
-      Alert.alert(
-        'Não foi possível gerar o Pix',
-        e instanceof Error ? e.message : 'Tente de novo.',
-      );
+      setDialogo({
+        titulo: 'Não foi possível gerar o Pix',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        perigo: true,
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
     } finally {
       setGerando(false);
     }
   }
 
-  async function cancelar(mpPaymentId: string | number) {
+  async function cancelar() {
     setCancelando(true);
     try {
-      await api.cancelarPix(mpPaymentId);
+      // Banco direto nao tem mp_payment_id: vai o cobranca_id
+      // (ou nenhum id, e o servidor acha o Pix pendente dele).
+      await api.cancelarPix({
+        mp_payment_id: pendente?.mp_payment_id ?? '',
+        cobranca_id: pendente?.cobranca_id ?? null,
+      });
       setPixNovo(null);
+      setDialogo(null);
       await recarregar(true);
-      Alert.alert('Pix cancelado', 'O Pix pendente foi cancelado.');
+      setDialogo({
+        titulo: 'Pix cancelado',
+        mensagem: 'O Pix pendente foi cancelado. Você pode gerar um novo quando quiser.',
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'Pronto',
+      });
     } catch (e) {
-      Alert.alert(
-        'Não foi possível cancelar',
-        e instanceof Error ? e.message : 'Tente de novo.',
-      );
+      setDialogo({
+        titulo: 'Não foi possível cancelar',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        perigo: true,
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
     } finally {
       setCancelando(false);
     }
@@ -92,9 +123,9 @@ export default function PagamentoScreen() {
   const pendente = pixNovo ?? dados.pix_pendente;
   const qrBase64 = pendente?.qr_code_base64 ?? null;
   const qrCodigo = pendente?.qr_code ?? null;
-  const pendenteId = pendente?.mp_payment_id ?? null;
 
   return (
+    <>
     <Tela
       titulo="Pagamento"
       subtitulo="Mensalidade do seu plano"
@@ -113,7 +144,7 @@ export default function PagamentoScreen() {
             {dados.plano.nome ?? 'Sem plano ativo'}
           </Text>
           {dados.plano.valor_fmt ? (
-            <Text style={styles.cartaoValor}>{dados.plano.valor_fmt}</Text>
+            <Text style={styles.cartaoValor}>{comReais(dados.plano.valor_fmt)}</Text>
           ) : null}
           <Text style={styles.cartaoTexto}>
             {dados.plano.nome
@@ -133,7 +164,7 @@ export default function PagamentoScreen() {
               </View>
             </View>
             {pendente.valor_fmt ? (
-              <Text style={styles.valor}>{pendente.valor_fmt}</Text>
+              <Text style={styles.valor}>{comReais(pendente.valor_fmt)}</Text>
             ) : null}
             {qrBase64 ? (
               <View style={styles.qrCaixa}>
@@ -149,6 +180,14 @@ export default function PagamentoScreen() {
                 abaixo ou cancele e gere um novo.
               </Text>
             )}
+            <Text style={[ui.muted, styles.pixDica]}>
+              {pendente.vencimento
+                ? `Vencimento em ${pendente.vencimento.split('-').reverse().join('/')}. `
+                : ''}
+              {pendente.cobranca_id
+                ? 'Pix direto na chave da academia; a baixa acontece na conferência.'
+                : 'A baixa é automática após a confirmação do pagamento.'}
+            </Text>
             <Text style={[ui.muted, styles.pixDica]}>
               Aponte a câmera do seu banco ou copie o código. Depois de pagar,
               puxe a tela para baixo para atualizar.
@@ -169,23 +208,23 @@ export default function PagamentoScreen() {
                 />
               </>
             ) : null}
-            {pendenteId !== null ? (
-              <Botao
-                texto="Cancelar este Pix"
-                aoTocar={() =>
-                  Alert.alert('Cancelar Pix?', 'Este Pix pendente será cancelado.', [
-                    { text: 'Voltar', style: 'cancel' },
-                    {
-                      text: 'Cancelar Pix',
-                      style: 'destructive',
-                      onPress: () => void cancelar(pendenteId),
-                    },
-                  ])
-                }
-                variante="perigo"
-                carregando={cancelando}
-              />
-            ) : null}
+            <Botao
+              texto="Cancelar este Pix"
+              aoTocar={() =>
+                setDialogo({
+                  titulo: 'Cancelar Pix?',
+                  mensagem:
+                    'Este Pix pendente será cancelado e o QR Code deixará de valer. Você poderá gerar um novo.',
+                  icone: '✕',
+                  perigo: true,
+                  textoCancelar: 'Voltar',
+                  textoConfirmar: 'Cancelar Pix',
+                  aoConfirmar: () => void cancelar(),
+                })
+              }
+              variante="perigo"
+              carregando={cancelando}
+            />
           </Card>
         </Entrada>
       ) : dados.plano.nome ? (
@@ -220,7 +259,7 @@ export default function PagamentoScreen() {
                   </View>
                   <View style={styles.historicoTexto}>
                     <Text style={styles.historicoValor}>
-                      {pagamento.valor_fmt ?? 'Valor não informado'}
+                      {pagamento.valor_fmt ? comReais(pagamento.valor_fmt) : 'Valor não informado'}
                     </Text>
                     <Text style={ui.muted}>
                       {formatarDataHora(pagamento.criado_em)}
@@ -238,6 +277,12 @@ export default function PagamentoScreen() {
         </View>
       )}
     </Tela>
+    <Dialogo
+      dados={dialogo}
+      aoFechar={() => setDialogo(null)}
+      carregando={cancelando}
+    />
+    </>
   );
 }
 

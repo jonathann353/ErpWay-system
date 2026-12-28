@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
   type NativeScrollEvent,
@@ -21,6 +22,8 @@ import {
   Card,
   Carregando,
   Chip,
+  Dialogo,
+  type DialogoDados,
   Entrada,
   EstadoErro,
   EstadoVazio,
@@ -33,6 +36,37 @@ import {
   vibrar,
 } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
+
+
+const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const MESES = [
+  'jan', 'fev', 'mar', 'abr', 'mai', 'jun',
+  'jul', 'ago', 'set', 'out', 'nov', 'dez',
+];
+
+function dataDoTreino(treino: Treino): Date | null {
+  const bruto = treino.data_inicio;
+  if (!bruto) return null;
+  const data = new Date(
+    bruto.length === 10 ? `${bruto}T12:00:00` : bruto,
+  );
+  return Number.isNaN(data.getTime()) ? null : data;
+}
+
+function semAcento(texto: string): string {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function percentualTreino(treino: Treino): number {
+  const total = treino.exercicios.length;
+  if (total === 0) return 0;
+  return Math.round(
+    (treino.exercicios.filter((e) => e.concluido).length / total) * 100,
+  );
+}
 
 function partesExercicio(e: ExercicioTreino): { rotulo: string; valor: string }[] {
   const partes: { rotulo: string; valor: string }[] = [];
@@ -154,6 +188,78 @@ export default function TreinoScreen({
   const [indice, setIndice] = useState(0);
   const [descansando, setDescansando] = useState<number | null>(null);
   const [concluindo, setConcluindo] = useState<number | null>(null);
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  const [busca, setBusca] = useState('');
+  const [filtro, setFiltro] = useState<'todos' | 'pendentes' | 'concluidos'>(
+    'todos',
+  );
+  const [diaIndice, setDiaIndice] = useState(0);
+  const diaInicialRef = useRef(false);
+  const diasRef = useRef<{
+    scrollTo: (opcoes: { x: number; animated?: boolean }) => void;
+  } | null>(null);
+  const treinosRef = useRef<FlatList<Treino>>(null);
+
+  // Calendario por dia: antigos a esquerda, proximos a direita.
+  const ordenados = useMemo(
+    () =>
+      [...(dados ?? [])].sort((a, b) => {
+        const da = dataDoTreino(a)?.getTime() ?? 0;
+        const db = dataDoTreino(b)?.getTime() ?? 0;
+        return da - db || a.cod_treino - b.cod_treino;
+      }),
+    [dados],
+  );
+  const diaSeguro = Math.min(diaIndice, Math.max(ordenados.length - 1, 0));
+  const treinoDia = ordenados[diaSeguro] ?? null;
+
+  useEffect(() => {
+    if (diaInicialRef.current || ordenados.length === 0) return;
+    diaInicialRef.current = true;
+    const hoje = new Date();
+    hoje.setHours(23, 59, 59, 999);
+    let escolhido = 0;
+    ordenados.forEach((treino, i) => {
+      const data = dataDoTreino(treino);
+      if (data && data.getTime() <= hoje.getTime()) escolhido = i;
+    });
+    setDiaIndice(escolhido);
+    requestAnimationFrame(() => {
+      treinosRef.current?.scrollToIndex({
+        index: escolhido,
+        animated: false,
+      });
+      diasRef.current?.scrollTo({
+        x: Math.max(0, escolhido * 72 - 90),
+        animated: false,
+      });
+    });
+  }, [ordenados]);
+
+  const exerciciosVisiveis = useMemo(() => {
+    const termo = semAcento(busca.trim());
+    return (treinoDia?.exercicios ?? [])
+      .map((exercicio, indiceOriginal) => ({ exercicio, indiceOriginal }))
+      .filter(({ exercicio }) => {
+        if (filtro === 'pendentes' && exercicio.concluido) return false;
+        if (filtro === 'concluidos' && !exercicio.concluido) return false;
+        if (!termo) return true;
+        return semAcento(
+          `${exercicio.nome_exercicio} ${exercicio.observacao ?? ''}`,
+        ).includes(termo);
+      });
+  }, [treinoDia, busca, filtro]);
+
+  function irParaDia(novo: number, animado = true) {
+    const limitado = Math.max(0, Math.min(ordenados.length - 1, novo));
+    if (limitado !== diaSeguro) vibrar(12);
+    setDiaIndice(limitado);
+    treinosRef.current?.scrollToIndex({ index: limitado, animated: animado });
+    diasRef.current?.scrollTo({
+      x: Math.max(0, limitado * 72 - 90),
+      animated: animado,
+    });
+  }
 
   const treinoAtual =
     treinoAberto === null
@@ -215,14 +321,17 @@ export default function TreinoScreen({
   }
 
   function confirmarConclusao(exercicio: ExercicioTreino) {
-    Alert.alert(
-      'Concluir exercício?',
-      `"${exercicio.nome_exercicio}" será marcado como concluído e não poderá ser desmarcado.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Concluir', onPress: () => void concluir(exercicio) },
-      ],
-    );
+    setDialogo({
+      titulo: 'Concluir exercício?',
+      mensagem: `"${exercicio.nome_exercicio}" será marcado como concluído e não poderá ser desmarcado.`,
+      icone: '✓',
+      textoCancelar: 'Cancelar',
+      textoConfirmar: 'Concluir',
+      aoConfirmar: () => {
+        setDialogo(null);
+        void concluir(exercicio);
+      },
+    });
   }
 
   async function concluir(exercicio: ExercicioTreino) {
@@ -245,10 +354,14 @@ export default function TreinoScreen({
         setDescansando(segundosDescanso(exercicio));
       }
     } catch (e) {
-      Alert.alert(
-        'Não foi possível concluir',
-        e instanceof Error ? e.message : 'Tente de novo.',
-      );
+      setDialogo({
+        titulo: 'Não foi possível concluir',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        perigo: true,
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
     } finally {
       setConcluindo(null);
     }
@@ -281,7 +394,7 @@ export default function TreinoScreen({
   return (
     <Tela
       titulo="Meu treino"
-      subtitulo="Toque em treinar e siga exercício a exercício"
+      subtitulo="Deslize entre os dias e siga exercício a exercício"
       atualizando={atualizando}
       aoAtualizar={() => void recarregar(true)}
       direita={
@@ -292,106 +405,278 @@ export default function TreinoScreen({
         </Pressionavel>
       }
     >
-      {dados.length === 0 ? (
+      {dados.length === 0 || !treinoDia ? (
         <EstadoVazio
           icone="🏋"
           titulo="Nenhum treino ativo"
           texto="Quando seu instrutor montar seu treino, ele aparece aqui."
         />
       ) : (
-        dados.map((treino: Treino, ordem) => {
-          const total = treino.exercicios.length;
-          const feitos = treino.exercicios.filter((e) => e.concluido).length;
-          const percentual = total > 0 ? (feitos / total) * 100 : 0;
-          return (
-            <Entrada key={treino.cod_treino} atraso={ordem * 80}>
-              <Card destaque style={styles.treinoHero}>
-                <AnelProgresso percentual={percentual} tamanho={104} espessura={11}>
-                  <Text style={styles.anelValor}>{Math.round(percentual)}%</Text>
-                  <Text style={styles.anelRotulo}>
-                    {feitos}/{total}
-                  </Text>
-                </AnelProgresso>
-                <View style={styles.treinoHeroTexto}>
-                  <Text style={styles.treinoTitulo}>{treino.tipo_treino}</Text>
-                  {treino.objetivo ? (
-                    <Text style={ui.muted}>{treino.objetivo}</Text>
-                  ) : null}
-                  <Text style={styles.validade}>
-                    {formatarData(treino.data_inicio)} até{' '}
-                    {formatarData(treino.data_final)}
-                    {treino.validade_status ? ` · ${treino.validade_status}` : ''}
-                  </Text>
-                  <Botao
-                    texto={
-                      feitos === total && total > 0
-                        ? '✓ Treino concluído'
-                        : feitos > 0
-                          ? '▶  Continuar treino'
-                          : '▶  Começar treino'
-                    }
-                    aoTocar={() => abrirTreino(treino)}
-                  />
-                </View>
-              </Card>
-
-              <Secao titulo="Exercícios" />
-              <View style={styles.lista}>
-                {treino.exercicios.map((exercicio, i) => (
-                  <Pressionavel
-                    key={exercicio.cod_exercicio}
-                    aoTocar={() => abrirTreino(treino, i)}
+        <>
+          {/* Faixa de dias: calendario visto por dia, com a
+              porcentagem de cada treino logo abaixo do dia. */}
+          <Entrada>
+            <ScrollView
+              ref={(instancia) => { diasRef.current = instancia; }}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dias}
+            >
+              {ordenados.map((treino, i) => {
+                const data = dataDoTreino(treino);
+                const ativo = i === diaSeguro;
+                const percentual = percentualTreino(treino);
+                return (
+                  <Pressable
+                    key={treino.cod_treino}
+                    onPress={() => irParaDia(i)}
+                    accessibilityLabel={`Treino de ${
+                      data ? formatarData(treino.data_inicio) : treino.tipo_treino
+                    }, ${percentual}% concluído`}
                   >
-                    <Card style={styles.exercicio}>
-                      {exercicio.gif_url ? (
-                        <Image
-                          source={{ uri: exercicio.gif_url }}
-                          style={styles.gifPequeno}
-                          contentFit="cover"
-                          cachePolicy="memory-disk"
-                          transition={180}
-                        />
-                      ) : (
-                        <View style={[styles.gifPequeno, styles.gifVazioMini]}>
-                          <Text style={styles.gifVazioTexto}>W</Text>
-                        </View>
-                      )}
-                      <View style={styles.exercicioTexto}>
-                        <Text style={styles.exercicioNome} numberOfLines={2}>
-                          {exercicio.nome_exercicio}
-                        </Text>
-                        <Text style={ui.muted} numberOfLines={1}>
-                          {detalheExercicio(exercicio) || 'Sem detalhes'}
-                        </Text>
-                      </View>
-                      <View
+                    <View style={[styles.dia, ativo && styles.diaAtivo]}>
+                      <Text
                         style={[
-                          styles.marca,
-                          exercicio.concluido && styles.marcaFeita,
+                          styles.diaSemana,
+                          ativo && styles.diaTextoAtivo,
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.marcaTexto,
-                            exercicio.concluido && styles.marcaTextoFeita,
-                          ]}
-                        >
-                          {exercicio.concluido ? '✓' : i + 1}
+                        {data ? DIAS_SEMANA[data.getDay()] : '—'}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.diaNumero,
+                          ativo && styles.diaTextoAtivo,
+                        ]}
+                      >
+                        {data ? data.getDate() : '•'}
+                      </Text>
+                      <Text
+                        style={[styles.diaMes, ativo && styles.diaTextoAtivo]}
+                      >
+                        {data ? MESES[data.getMonth()] : ''}
+                      </Text>
+                      <View
+                        style={[
+                          styles.diaPercentual,
+                          percentual === 100 && styles.diaPercentualFeito,
+                        ]}
+                      >
+                        <Text style={styles.diaPercentualTexto}>
+                          {percentual}%
                         </Text>
                       </View>
-                    </Card>
-                  </Pressionavel>
-                ))}
-              </View>
-            </Entrada>
-          );
-        })
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Text style={styles.dicaDias}>
+              ‹ deslize para ver treinos antigos e próximos ›
+            </Text>
+          </Entrada>
+
+          {/* Um treino por vez, deslizando para o lado. */}
+          <FlatList
+            ref={treinosRef}
+            data={ordenados}
+            keyExtractor={(t) => String(t.cod_treino)}
+            horizontal
+            pagingEnabled
+            snapToInterval={larguraPagina}
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator={false}
+            getItemLayout={(_dados, i) => ({
+              length: larguraPagina,
+              offset: larguraPagina * i,
+              index: i,
+            })}
+            onMomentumScrollEnd={(evento) => {
+              const novo = Math.round(
+                evento.nativeEvent.contentOffset.x / larguraPagina,
+              );
+              if (novo !== diaSeguro) {
+                vibrar(12);
+                setDiaIndice(
+                  Math.max(0, Math.min(ordenados.length - 1, novo)),
+                );
+                diasRef.current?.scrollTo({
+                  x: Math.max(0, novo * 72 - 90),
+                  animated: true,
+                });
+              }
+            }}
+            style={styles.pagerTreinos}
+            renderItem={({ item: treino }) => {
+              const total = treino.exercicios.length;
+              const feitos = treino.exercicios.filter(
+                (e) => e.concluido,
+              ).length;
+              const percentual = percentualTreino(treino);
+              const data = dataDoTreino(treino);
+              return (
+                <View style={{ width: larguraPagina }}>
+                  <Card destaque style={styles.treinoHero}>
+                    <View style={styles.treinoHeroTopo}>
+                      <View style={styles.treinoHeroTexto}>
+                        <Text style={styles.treinoData}>
+                          {data
+                            ? `${DIAS_SEMANA[data.getDay()]}, ${data.getDate()} de ${MESES[data.getMonth()]}`
+                            : 'Treino'}
+                        </Text>
+                        <Text style={styles.treinoTitulo}>
+                          {treino.tipo_treino}
+                        </Text>
+                        {treino.objetivo ? (
+                          <Text style={ui.muted}>{treino.objetivo}</Text>
+                        ) : null}
+                        <Text style={styles.validade}>
+                          {formatarData(treino.data_inicio)} até{' '}
+                          {formatarData(treino.data_final)}
+                          {treino.validade_status
+                            ? ` · ${treino.validade_status}`
+                            : ''}
+                        </Text>
+                      </View>
+                      <AnelProgresso
+                        percentual={percentual}
+                        tamanho={96}
+                        espessura={10}
+                      >
+                        <Text style={styles.anelValor}>{percentual}%</Text>
+                        <Text style={styles.anelRotulo}>
+                          {feitos}/{total}
+                        </Text>
+                      </AnelProgresso>
+                    </View>
+                    <BarraProgresso percentual={percentual} altura={7} />
+                    <Botao
+                      texto={
+                        feitos === total && total > 0
+                          ? '✓ Treino concluído'
+                          : feitos > 0
+                            ? '▶  Continuar treino'
+                            : '▶  Começar treino'
+                      }
+                      aoTocar={() => abrirTreino(treino)}
+                    />
+                  </Card>
+                </View>
+              );
+            }}
+          />
+
+          <Entrada atraso={60}>
+            <View style={styles.buscaCaixa}>
+              <Text style={styles.buscaIcone}>⌕</Text>
+              <TextInput
+                style={styles.busca}
+                value={busca}
+                onChangeText={setBusca}
+                placeholder="Buscar exercício neste treino…"
+                placeholderTextColor={colors.mutedFraco}
+                autoCapitalize="none"
+                returnKeyType="search"
+              />
+              {busca ? (
+                <Pressable onPress={() => setBusca('')} hitSlop={10}>
+                  <Text style={styles.limpar}>✕</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filtros}
+            >
+              <Chip
+                texto="Todos"
+                ativo={filtro === 'todos'}
+                aoTocar={() => setFiltro('todos')}
+              />
+              <Chip
+                texto="Pendentes"
+                ativo={filtro === 'pendentes'}
+                aoTocar={() => setFiltro('pendentes')}
+              />
+              <Chip
+                texto="Concluídos"
+                ativo={filtro === 'concluidos'}
+                aoTocar={() => setFiltro('concluidos')}
+              />
+              <Chip texto="▦ Catálogo" aoTocar={aoAbrirCatalogo} />
+            </ScrollView>
+          </Entrada>
+
+          <Secao
+            titulo={`Exercícios · ${treinoDia.tipo_treino}`}
+            acao={`${exerciciosVisiveis.length} de ${treinoDia.exercicios.length}`}
+          />
+          {exerciciosVisiveis.length === 0 ? (
+            <EstadoVazio
+              icone="⌕"
+              titulo="Nenhum exercício encontrado"
+              texto="Nada neste treino bate com a busca ou o filtro. Limpe para ver todos."
+            />
+          ) : (
+            <View style={styles.lista}>
+              {exerciciosVisiveis.map(({ exercicio, indiceOriginal }) => (
+                <Pressionavel
+                  key={exercicio.cod_exercicio}
+                  aoTocar={() => abrirTreino(treinoDia, indiceOriginal)}
+                >
+                  <Card style={styles.exercicio}>
+                    {exercicio.gif_url ? (
+                      <Image
+                        source={{ uri: exercicio.gif_url }}
+                        style={styles.gifPequeno}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                        transition={180}
+                      />
+                    ) : (
+                      <View style={[styles.gifPequeno, styles.gifVazioMini]}>
+                        <Text style={styles.gifVazioTexto}>W</Text>
+                      </View>
+                    )}
+                    <View style={styles.exercicioTexto}>
+                      <Text style={styles.exercicioNome} numberOfLines={2}>
+                        {exercicio.nome_exercicio}
+                      </Text>
+                      <Text style={ui.muted} numberOfLines={1}>
+                        {detalheExercicio(exercicio) || 'Sem detalhes'}
+                      </Text>
+                      {exercicio.concluido ? (
+                        <Text style={styles.feitoTexto}>✓ Concluído</Text>
+                      ) : null}
+                    </View>
+                    <View
+                      style={[
+                        styles.marca,
+                        exercicio.concluido && styles.marcaFeita,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.marcaTexto,
+                          exercicio.concluido && styles.marcaTextoFeita,
+                        ]}
+                      >
+                        {exercicio.concluido ? '✓' : indiceOriginal + 1}
+                      </Text>
+                    </View>
+                  </Card>
+                </Pressionavel>
+              ))}
+            </View>
+          )}
+        </>
       )}
 
       <Modal
         visible={treinoAtual !== null}
         animationType="slide"
-        onRequestClose={() => setTreinoAberto(null)}
+        onRequestClose={() => (dialogo ? setDialogo(null) : setTreinoAberto(null))}
       >
         <View style={styles.player}>
           {treinoAtual ? (
@@ -570,6 +855,11 @@ export default function TreinoScreen({
                 </View>
               ) : null}
 
+              <Dialogo
+                dados={dialogo}
+                aoFechar={() => setDialogo(null)}
+                carregando={concluindo !== null}
+              />
               {descansando !== null ? (
                 <View style={styles.descansoFundo}>
                   <Descanso
@@ -599,7 +889,70 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   botaoCatalogoTexto: { color: colors.accent, fontSize: 20, fontWeight: '900' },
-  treinoHero: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  dias: { gap: spacing.xs, paddingRight: spacing.md, paddingVertical: 2 },
+  dia: {
+    width: 64,
+    alignItems: 'center',
+    gap: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  diaAtivo: { backgroundColor: colors.accent, borderColor: colors.accent },
+  diaSemana: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  diaNumero: { color: colors.text, fontSize: 22, fontWeight: '900', lineHeight: 24 },
+  diaMes: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  diaTextoAtivo: { color: colors.onAccent },
+  diaPercentual: {
+    marginTop: 4,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  diaPercentualFeito: { backgroundColor: colors.success },
+  diaPercentualTexto: { color: colors.text, fontSize: 11, fontWeight: '900' },
+  dicaDias: {
+    color: colors.mutedFraco,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  pagerTreinos: { flexGrow: 0 },
+  treinoHero: { minHeight: 252, justifyContent: 'space-between' },
+  treinoHeroTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  treinoData: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  buscaCaixa: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    minHeight: 54,
+  },
+  buscaIcone: { color: colors.accent, fontSize: 22, fontWeight: '900' },
+  busca: { flex: 1, color: colors.text, fontSize: 16 },
+  limpar: { color: colors.muted, fontSize: 16, fontWeight: '800' },
+  filtros: { gap: spacing.xs, paddingTop: spacing.sm, paddingRight: spacing.md },
+  feitoTexto: { color: colors.success, fontSize: 12, fontWeight: '900' },
   anelValor: { color: colors.text, fontSize: 24, fontWeight: '900' },
   anelRotulo: { color: colors.muted, fontSize: 11, fontWeight: '700' },
   treinoHeroTexto: { flex: 1, gap: spacing.sm },

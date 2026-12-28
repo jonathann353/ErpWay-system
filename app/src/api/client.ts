@@ -423,12 +423,21 @@ export const api = {
     return resposta;
   },
 
-  cancelarPix: async (mpPaymentId: string | number) => {
+  cancelarPix: async (pix: {
+    mp_payment_id?: string | number | null;
+    cobranca_id?: number | null;
+  }) => {
+    // Banco direto nao tem mp_payment_id: quem identifica o
+    // Pix e a cobranca. Sem nenhum id, o servidor cancela a
+    // cobranca Pix pendente do proprio aluno.
     const resposta = await requisicao<{ mensagem?: string }>(
       '/api/app/v1/pagamentos/pix/cancelar/',
       {
         method: 'POST',
-        body: { mp_payment_id: mpPaymentId },
+        body: {
+          mp_payment_id: pix.mp_payment_id ?? '',
+          cobranca_id: pix.cobranca_id ?? null,
+        },
       },
     );
     invalidarCache('inicio', 'eu', 'pagamentos');

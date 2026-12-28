@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { api, CHAVE_BIOMETRIA } from '../api/client';
@@ -8,6 +8,8 @@ import {
   Avatar,
   Botao,
   Card,
+  Dialogo,
+  type DialogoDados,
   Entrada,
   EstadoErro,
   Pressionavel,
@@ -22,11 +24,13 @@ function LinhaMenu({
   icone,
   titulo,
   detalhe,
+  selo,
   aoTocar,
 }: {
   icone: string;
   titulo: string;
   detalhe?: string;
+  selo?: string;
   aoTocar?: () => void;
 }) {
   return (
@@ -39,6 +43,11 @@ function LinhaMenu({
           <Text style={styles.linhaTitulo}>{titulo}</Text>
           {detalhe ? <Text style={ui.muted}>{detalhe}</Text> : null}
         </View>
+        {selo ? (
+          <View style={styles.seloMenu}>
+            <Text style={styles.seloMenuTexto}>{selo}</Text>
+          </View>
+        ) : null}
         <Text style={styles.seta}>›</Text>
       </View>
     </Pressionavel>
@@ -46,13 +55,17 @@ function LinhaMenu({
 }
 
 export default function MaisScreen({
+  aoAbrirTreino,
   aoAbrirCatalogo,
   aoAbrirEvolucao,
   aoAbrirPagamento,
+  aoAbrirAvisos,
 }: {
+  aoAbrirTreino: () => void;
   aoAbrirCatalogo: () => void;
   aoAbrirEvolucao: () => void;
   aoAbrirPagamento: () => void;
+  aoAbrirAvisos: () => void;
 }) {
   const { aluno, sair } = useAuth();
   const buscar = useCallback((forcar: boolean) => api.eu(forcar), []);
@@ -60,6 +73,7 @@ export default function MaisScreen({
   const [biometria, setBiometria] = useState(false);
   const [biometriaDisponivel, setBiometriaDisponivel] = useState(false);
   const [saindo, setSaindo] = useState(false);
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -96,8 +110,12 @@ export default function MaisScreen({
 
   const nome = dados?.aluno.nome ?? aluno?.nome ?? 'Aluno';
 
+  const kpis = dados?.kpis;
   return (
+    <>
     <Tela
+      titulo="Menu"
+      subtitulo="Seu perfil, atalhos e segurança"
       atualizando={atualizando}
       aoAtualizar={() => void recarregar(true)}
     >
@@ -127,14 +145,46 @@ export default function MaisScreen({
           {dados?.aluno.nome_instrutor ? (
             <Text style={ui.muted}>Instrutor: {dados.aluno.nome_instrutor}</Text>
           ) : null}
+          {kpis ? (
+            <View style={styles.resumo}>
+              <View style={styles.resumoItem}>
+                <Text style={styles.resumoValor}>
+                  {Math.round(kpis.progresso_percentual)}%
+                </Text>
+                <Text style={styles.resumoRotulo}>do treino</Text>
+              </View>
+              <View style={styles.resumoDivisor} />
+              <View style={styles.resumoItem}>
+                <Text style={styles.resumoValor}>
+                  {kpis.exercicios_concluidos}/{kpis.exercicios_total}
+                </Text>
+                <Text style={styles.resumoRotulo}>exercícios</Text>
+              </View>
+              <View style={styles.resumoDivisor} />
+              <View style={styles.resumoItem}>
+                <Text style={styles.resumoValor}>
+                  {kpis.notificacoes_nao_lidas}
+                </Text>
+                <Text style={styles.resumoRotulo}>avisos novos</Text>
+              </View>
+            </View>
+          ) : null}
         </Card>
       </Entrada>
 
       {erro ? <EstadoErro mensagem={erro} aoTentar={() => void recarregar()} /> : null}
 
       <Entrada atraso={80}>
-        <Secao titulo="Atalhos" />
+        <Secao titulo="Meu treino" />
         <Card style={styles.menu}>
+          <LinhaMenu
+            icone="🏋"
+            titulo="Treino do dia"
+            detalhe="Exercícios, GIFs e progresso por dia"
+            selo={kpis ? `${Math.round(kpis.progresso_percentual)}%` : undefined}
+            aoTocar={aoAbrirTreino}
+          />
+          <View style={styles.divisor} />
           <LinhaMenu
             icone="▦"
             titulo="Catálogo de exercícios"
@@ -148,12 +198,34 @@ export default function MaisScreen({
             detalhe="Peso, IMC e avaliações"
             aoTocar={aoAbrirEvolucao}
           />
-          <View style={styles.divisor} />
+        </Card>
+      </Entrada>
+
+      <Entrada atraso={130}>
+        <Secao titulo="Conta" />
+        <Card style={styles.menu}>
           <LinhaMenu
             icone="◆"
             titulo="Pagamento"
-            detalhe="Mensalidade e Pix"
+            detalhe={
+              dados?.pagamento.pix_pendente
+                ? 'Pix pendente esperando você'
+                : 'Mensalidade e Pix'
+            }
+            selo={dados?.pagamento.pix_pendente ? 'Pix pendente' : undefined}
             aoTocar={aoAbrirPagamento}
+          />
+          <View style={styles.divisor} />
+          <LinhaMenu
+            icone="🔔"
+            titulo="Avisos"
+            detalhe="Notificações da academia e do instrutor"
+            selo={
+              kpis && kpis.notificacoes_nao_lidas > 0
+                ? `${kpis.notificacoes_nao_lidas} novo(s)`
+                : undefined
+            }
+            aoTocar={aoAbrirAvisos}
           />
         </Card>
       </Entrada>
@@ -190,23 +262,26 @@ export default function MaisScreen({
           variante="perigo"
           carregando={saindo}
           aoTocar={() =>
-            Alert.alert(
-              'Sair da conta?',
-              'Você precisará entrar de novo com usuário e senha.',
-              [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                  text: 'Sair',
-                  style: 'destructive',
-                  onPress: () => void aoSair(),
-                },
-              ],
-            )
+            setDialogo({
+              titulo: 'Sair da conta?',
+              mensagem:
+                'Você precisará entrar de novo com usuário e senha.',
+              icone: '✕',
+              perigo: true,
+              textoCancelar: 'Cancelar',
+              textoConfirmar: 'Sair',
+              aoConfirmar: () => {
+                setDialogo(null);
+                void aoSair();
+              },
+            })
           }
         />
         <Text style={styles.rodape}>WayGym · Gestão Way</Text>
       </Entrada>
     </Tela>
+    <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
+    </>
   );
 }
 
@@ -261,4 +336,26 @@ const styles = StyleSheet.create({
   divisor: { height: 1, backgroundColor: colors.border, marginLeft: 64 },
   biometriaTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   rodape: { color: colors.mutedFraco, fontSize: 12, textAlign: 'center' },
+  resumo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    backgroundColor: 'rgba(10,10,12,0.35)',
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingVertical: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  resumoItem: { flex: 1, alignItems: 'center', gap: 1 },
+  resumoValor: { color: colors.accent, fontSize: 19, fontWeight: '900' },
+  resumoRotulo: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  resumoDivisor: { width: 1, alignSelf: 'stretch', backgroundColor: colors.border },
+  seloMenu: {
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  seloMenuTexto: { color: colors.onAccent, fontSize: 11, fontWeight: '900' },
 });

@@ -19,6 +19,7 @@ from django.urls import reverse
 from aluno.dominios.app import tokens
 from aluno.dominios.core import base
 from aluno.models_espelho import AvaliacaoFisicaEspelho
+from aluno.models_plataforma import CobrancaAluno
 
 from .tests_b01 import DuasAcademiasBase, FakeSupabase
 
@@ -340,6 +341,83 @@ class AppDadosTests(AppApiBase):
         self.assertEqual(gerar.call_args.args[2], {})
         self.assertEqual(
             gerar.call_args.args[1], self.aluno_a.cod_aluno)
+
+
+class AppPixBancoDiretoTests(AppApiBase):
+    """Pix de banco direto nao tem mp_payment_id.
+
+    O app gerava o Pix, apertava cancelar com mp_payment_id
+    vazio e recebia "Informe o Pix pendente para cancelar":
+    a cobranca mora em CobrancaAluno e nunca era cancelada.
+    """
+
+    def _cobranca(self, cod_aluno=None, academia=None,
+                  referencia="erpway-gateway-teste-1",
+                  status="pendente"):
+        return CobrancaAluno.objects.create(
+            academia=academia or self.academia_a,
+            cod_aluno=cod_aluno or self.aluno_a.cod_aluno,
+            metodo="pix_manual", competencia="202612",
+            valor="89.90", vencimento="2027-01-10",
+            status=status, provedor_id="WGTESTE123",
+            referencia_externa=referencia,
+            qr_code="000201-teste", qr_code_base64="iVBOR")
+
+    def test_cancelar_sem_mp_payment_id_cancela_a_cobranca(self):
+        par = self.login()
+        cobranca = self._cobranca()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.post_json(
+                "app_cancelar_pix", {"mp_payment_id": ""},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(resposta.json()["status"], "cancelada")
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, "cancelada")
+
+    def test_cancelar_pelo_cobranca_id_e_idempotente(self):
+        par = self.login()
+        cobranca = self._cobranca()
+        with patch.object(base, "supabase", self.fake()):
+            for _ in range(2):
+                resposta = self.post_json(
+                    "app_cancelar_pix",
+                    {"cobranca_id": cobranca.pk},
+                    token=par["access_token"])
+                self.assertEqual(
+                    resposta.status_code, 200, resposta.content)
+        cobranca.refresh_from_db()
+        self.assertEqual(cobranca.status, "cancelada")
+
+    def test_nao_cancela_cobranca_de_outro_aluno(self):
+        par = self.login()
+        alheia = self._cobranca(
+            cod_aluno=self.dados["b"]["aluno"].cod_aluno,
+            academia=self.academia_b,
+            referencia="erpway-gateway-teste-2")
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.post_json(
+                "app_cancelar_pix", {"cobranca_id": alheia.pk},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 404)
+        alheia.refresh_from_db()
+        self.assertEqual(alheia.status, "pendente")
+
+    def test_pagamentos_mostra_pix_pendente_do_banco_direto(self):
+        par = self.login()
+        cobranca = self._cobranca()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.get_token(
+                "app_pagamentos", par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        dados = resposta.json()
+        self.assertEqual(
+            dados["pix_pendente"]["cobranca_id"], cobranca.pk)
+        self.assertEqual(
+            dados["pix_pendente"]["qr_code"], "000201-teste")
+        self.assertTrue(any(
+            p["cobranca_id"] == cobranca.pk
+            for p in dados["pagamentos"]))
 
 
 class AppSessaoEstavelTests(AppApiBase):

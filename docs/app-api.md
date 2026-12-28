@@ -41,9 +41,9 @@ dados vêm dos mesmos serviços das telas.
 | `GET avaliacoes/` | histórico, gráfico peso/IMC, diferenças |
 | `GET notificacoes/?desde=` | avisos Nova/Lida do próprio aluno |
 | `POST notificacoes/lidas/` | marca lidas (`{ids}` ou todas) |
-| `GET pagamentos/` | plano, histórico e Pix pendente |
+| `GET pagamentos/` | plano, histórico (Mercado Pago + cobranças Pix de banco direto/gateway) e Pix pendente com `cobranca_id`/`qr_code` quando não há `mp_payment_id` |
 | `POST pagamentos/pix/` | gera Pix pelo gateway da academia (banco direto inclusive), valor do plano no servidor |
-| `POST pagamentos/pix/cancelar/` | cancela o próprio Pix pendente |
+| `POST pagamentos/pix/cancelar/` | cancela o próprio Pix pendente: `{mp_payment_id}` no Mercado Pago ou `{cobranca_id}` no banco direto/outro gateway (sem id, cancela a cobrança Pix pendente do próprio aluno) |
 
 Erros: `{erro: "...", codigo: "..."}`. `401 sessao_expirada`
 pede refresh (uma tentativa) ou novo login; `429 rate_limit`

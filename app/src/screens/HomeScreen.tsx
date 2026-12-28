@@ -1,9 +1,9 @@
 import React, { useCallback } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { api } from '../api/client';
 import {
   AnelProgresso,
-  Avatar,
+  BarraProgresso,
   Botao,
   Card,
   Carregando,
@@ -19,28 +19,64 @@ import {
 } from '../components/ui';
 import { colors, spacing } from '../theme';
 
-function saudacao(): string {
-  const hora = new Date().getHours();
-  if (hora < 12) return 'Bom dia';
-  if (hora < 18) return 'Boa tarde';
-  return 'Boa noite';
+export function rotuloStatusPagamento(status: string | null | undefined): string {
+  const s = (status ?? '').toLowerCase();
+  if (!s) return 'Sem pagamento registrado';
+  if (s.includes('aprov') || s.includes('pago') || s.includes('paid') || s === 'paga')
+    return 'Pago';
+  if (s.includes('pend')) return 'Pendente';
+  if (s.includes('cancel')) return 'Cancelado';
+  if (s.includes('recus') || s.includes('rejeit')) return 'Recusado';
+  if (s.includes('expir')) return 'Expirado';
+  if (s.includes('estorn')) return 'Estornado';
+  return status ?? '';
+}
+
+export function comReais(valorFmt: string | null | undefined): string {
+  if (!valorFmt) return '';
+  return valorFmt.trim().startsWith('R$') ? valorFmt : `R$ ${valorFmt}`;
 }
 
 function Kpi({
   icone,
   valor,
   rotulo,
+  detalhe,
+  aoTocar,
 }: {
   icone: string;
   valor: string;
   rotulo: string;
+  detalhe?: string;
+  aoTocar?: () => void;
 }) {
-  return (
+  const conteudo = (
     <Card style={styles.kpi}>
       <Text style={styles.kpiIcone}>{icone}</Text>
       <Text style={styles.kpiValor}>{valor}</Text>
       <Text style={styles.kpiRotulo}>{rotulo}</Text>
+      {detalhe ? <Text style={styles.kpiDetalhe}>{detalhe}</Text> : null}
     </Card>
+  );
+  return (
+    <View style={styles.kpiCaixa}>
+      {aoTocar ? (
+        <Pressionavel aoTocar={aoTocar} style={styles.kpiToque}>
+          {conteudo}
+        </Pressionavel>
+      ) : (
+        conteudo
+      )}
+    </View>
+  );
+}
+
+function LinhaInfo({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <View style={styles.linhaInfo}>
+      <Text style={styles.linhaRotulo}>{rotulo}</Text>
+      <Text style={styles.linhaValor}>{valor}</Text>
+    </View>
   );
 }
 
@@ -48,16 +84,24 @@ export default function HomeScreen({
   aoAbrirTreino,
   aoAbrirPagamento,
   aoAbrirEvolucao,
+  aoAbrirCatalogo,
+  aoAbrirAvisos,
 }: {
   aoAbrirTreino: () => void;
   aoAbrirPagamento: () => void;
   aoAbrirEvolucao: () => void;
+  aoAbrirCatalogo: () => void;
+  aoAbrirAvisos: () => void;
 }) {
   const buscar = useCallback(async (forcar: boolean) => {
     // Uma chamada alimenta todas as telas (cache no cliente):
     // abrir o app nao le mais o perfil inteiro por aba.
     const dados = await api.inicio(forcar);
-    return { eu: dados.eu, avaliacoes: dados.avaliacoes };
+    return {
+      eu: dados.eu,
+      avaliacoes: dados.avaliacoes,
+      treinos: dados.treinos ?? [],
+    };
   }, []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
 
@@ -70,80 +114,88 @@ export default function HomeScreen({
     );
   }
 
-  const { eu, avaliacoes } = dados;
-  const primeiroNome = eu.aluno.nome.split(' ')[0] ?? eu.aluno.nome;
+  const { eu, avaliacoes, treinos } = dados;
   const treino = eu.treino_hoje;
+  const treinoCompleto =
+    treinos.find((t) => t.cod_treino === treino?.cod_treino) ?? null;
   const avaliacao = eu.ultima_avaliacao;
   const percentual = Math.round(eu.kpis.progresso_percentual);
+  const feitos = treinoCompleto
+    ? treinoCompleto.exercicios.filter((e) => e.concluido).length
+    : (treino?.exercicios_concluidos ?? 0);
+  const totalExercicios = treinoCompleto
+    ? treinoCompleto.exercicios.length
+    : (treino?.exercicios_total ?? 0);
+  const pixPendente = eu.pagamento.pix_pendente;
 
   return (
-    <Tela
-      atualizando={atualizando}
-      aoAtualizar={() => void recarregar(true)}
-    >
+    <Tela atualizando={atualizando} aoAtualizar={() => void recarregar(true)}>
       <Entrada>
-        <View style={styles.topo}>
-          <Avatar nome={eu.aluno.nome} />
-          <View style={styles.topoTexto}>
-            <Text style={styles.saudacao}>
-              {saudacao()}, {primeiroNome}
-            </Text>
-            <Text style={ui.muted}>{eu.aluno.academia_nome}</Text>
-          </View>
-          {eu.kpis.notificacoes_nao_lidas > 0 ? (
-            <View style={styles.seloAvisos}>
-              <Text style={styles.seloAvisosTexto}>
-                🔔 {eu.kpis.notificacoes_nao_lidas}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </Entrada>
-
-      <Entrada atraso={70}>
         <Card destaque style={styles.hero}>
           <View style={styles.heroBrilho} />
-          <AnelProgresso percentual={eu.kpis.progresso_percentual} tamanho={138}>
-            <Text style={styles.anelValor}>{percentual}%</Text>
-            <Text style={styles.anelRotulo}>do treino</Text>
-          </AnelProgresso>
-          <View style={styles.heroTexto}>
-            <Text style={styles.heroTitulo}>
-              {treino ? treino.tipo_treino ?? 'Treino de hoje' : 'Sem treino ativo'}
-            </Text>
-            <Text style={ui.muted}>
-              {treino
-                ? `${treino.objetivo ? `${treino.objetivo}\n` : ''}${
-                    typeof treino.exercicios_total === 'number'
-                      ? `${treino.exercicios_concluidos ?? 0} de ${treino.exercicios_total} exercícios feitos`
-                      : 'Seu treino está pronto'
-                  }`
-                : `Fale com seu instrutor${
-                    eu.aluno.nome_instrutor ? ` (${eu.aluno.nome_instrutor})` : ''
-                  } para montar o próximo.`}
-            </Text>
-            {treino ? (
-              <Botao texto="▶  Treinar agora" aoTocar={aoAbrirTreino} />
-            ) : null}
+          <View style={styles.heroTopo}>
+            <AnelProgresso percentual={eu.kpis.progresso_percentual} tamanho={124}>
+              <Text style={styles.anelValor}>{percentual}%</Text>
+              <Text style={styles.anelRotulo}>do treino</Text>
+            </AnelProgresso>
+            <View style={styles.heroTexto}>
+              <Text style={styles.heroRotulo}>Treino atual</Text>
+              <Text style={styles.heroTitulo}>
+                {treino ? treino.tipo_treino ?? 'Treino de hoje' : 'Sem treino ativo'}
+              </Text>
+              <Text style={ui.muted}>
+                {treino
+                  ? [
+                      treino.objetivo,
+                      totalExercicios > 0
+                        ? `${feitos} de ${totalExercicios} exercícios feitos`
+                        : null,
+                      treino.data_final
+                        ? `Válido até ${formatarData(treino.data_final)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join('\n')
+                  : `Fale com seu instrutor${
+                      eu.aluno.nome_instrutor
+                        ? ` (${eu.aluno.nome_instrutor})`
+                        : ''
+                    } para montar o próximo.`}
+              </Text>
+            </View>
           </View>
+          <BarraProgresso percentual={eu.kpis.progresso_percentual} />
+          {treino ? (
+            <Botao
+              texto={
+                totalExercicios > 0 && feitos >= totalExercicios
+                  ? '✓ Ver treino concluído'
+                  : feitos > 0
+                    ? '▶  Continuar treino'
+                    : '▶  Treinar agora'
+              }
+              aoTocar={aoAbrirTreino}
+            />
+          ) : null}
         </Card>
       </Entrada>
 
-      <Entrada atraso={140}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.kpis}
-        >
+      <Entrada atraso={80}>
+        <Secao titulo="Seu resumo" />
+        <View style={styles.kpis}>
           <Kpi
             icone="🏆"
             valor={String(eu.kpis.treinos_concluidos)}
             rotulo="treinos concluídos"
+            detalhe={`de ${treinos.length} treino(s) no seu plano`}
+            aoTocar={aoAbrirTreino}
           />
           <Kpi
             icone="✓"
             valor={`${eu.kpis.exercicios_concluidos}/${eu.kpis.exercicios_total}`}
             rotulo="exercícios feitos"
+            detalhe={`${percentual}% do total`}
+            aoTocar={aoAbrirTreino}
           />
           <Kpi
             icone="◷"
@@ -153,13 +205,46 @@ export default function HomeScreen({
                 : String(eu.kpis.dias_restantes_treino)
             }
             rotulo="dias restantes do treino"
+            detalhe={
+              treino?.data_final
+                ? `até ${formatarData(treino.data_final)}`
+                : undefined
+            }
+            aoTocar={aoAbrirTreino}
           />
           <Kpi
             icone="🔔"
             valor={String(eu.kpis.notificacoes_nao_lidas)}
             rotulo="avisos novos"
+            detalhe={
+              eu.kpis.notificacoes_nao_lidas > 0
+                ? 'toque para abrir'
+                : 'você está em dia'
+            }
+            aoTocar={aoAbrirAvisos}
           />
-        </ScrollView>
+        </View>
+      </Entrada>
+
+      <Entrada atraso={150}>
+        <Secao titulo="Acesso rápido" />
+        <View style={styles.atalhos}>
+          {[
+            { icone: '🏋', rotulo: 'Treino', aoTocar: aoAbrirTreino },
+            { icone: '▦', rotulo: 'Catálogo', aoTocar: aoAbrirCatalogo },
+            { icone: '↗', rotulo: 'Evolução', aoTocar: aoAbrirEvolucao },
+            { icone: '◆', rotulo: 'Pagamento', aoTocar: aoAbrirPagamento },
+          ].map((atalho) => (
+            <View key={atalho.rotulo} style={styles.atalhoCaixa}>
+              <Pressionavel aoTocar={atalho.aoTocar} style={styles.kpiToque}>
+                <Card style={styles.atalho}>
+                  <Text style={styles.atalhoIcone}>{atalho.icone}</Text>
+                  <Text style={styles.atalhoRotulo}>{atalho.rotulo}</Text>
+                </Card>
+              </Pressionavel>
+            </View>
+          ))}
+        </View>
       </Entrada>
 
       {avaliacoes && avaliacoes.grafico.pesos.some((p) => p !== null) ? (
@@ -178,34 +263,84 @@ export default function HomeScreen({
         </Entrada>
       ) : null}
 
-      <Entrada atraso={280}>
-        <View style={styles.dupla}>
-          <Pressionavel aoTocar={aoAbrirEvolucao} style={styles.duplaItem}>
-            <Card style={styles.duplaCard}>
-              <Text style={styles.duplaIcone}>↗</Text>
-              <Text style={styles.cardTitulo}>Última avaliação</Text>
-              <Text style={ui.muted}>
-                {avaliacao
-                  ? `${formatarData(avaliacao.data_avaliacao)}${
-                      avaliacao.peso != null ? `\n${avaliacao.peso} kg` : ''
-                    }${avaliacao.imc != null ? ` · IMC ${avaliacao.imc}` : ''}${
-                      avaliacao.meta ? `\nMeta: ${avaliacao.meta}` : ''
-                    }`
-                  : 'Nenhuma avaliação registrada ainda.'}
-              </Text>
+      <Entrada atraso={270}>
+        <Secao titulo="Avaliação e pagamento" />
+        <View style={styles.lista}>
+          <Pressionavel aoTocar={aoAbrirEvolucao}>
+            <Card>
+              <View style={styles.cardTopo}>
+                <Text style={styles.cardIcone}>↗</Text>
+                <Text style={styles.cardTitulo}>Última avaliação</Text>
+                <Text style={styles.link}>Ver ›</Text>
+              </View>
+              {avaliacao ? (
+                <>
+                  <LinhaInfo
+                    rotulo="Data"
+                    valor={formatarData(avaliacao.data_avaliacao)}
+                  />
+                  {avaliacao.peso != null ? (
+                    <LinhaInfo rotulo="Peso" valor={`${avaliacao.peso} kg`} />
+                  ) : null}
+                  {avaliacao.imc != null ? (
+                    <LinhaInfo rotulo="IMC" valor={String(avaliacao.imc)} />
+                  ) : null}
+                  {avaliacao.meta ? (
+                    <LinhaInfo rotulo="Meta" valor={`${avaliacao.meta} kg`} />
+                  ) : null}
+                  {avaliacao.validade_ate ? (
+                    <LinhaInfo
+                      rotulo="Validade"
+                      valor={`${formatarData(avaliacao.validade_ate)}${
+                        avaliacao.validade_status
+                          ? ` · ${avaliacao.validade_status}`
+                          : ''
+                      }`}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <Text style={ui.muted}>
+                  Nenhuma avaliação registrada ainda. Quando seu instrutor
+                  avaliar você, peso, IMC e meta aparecem aqui.
+                </Text>
+              )}
             </Card>
           </Pressionavel>
-          <Pressionavel aoTocar={aoAbrirPagamento} style={styles.duplaItem}>
-            <Card style={styles.duplaCard}>
-              <Text style={styles.duplaIcone}>◉</Text>
-              <Text style={styles.cardTitulo}>Pagamento</Text>
-              <Text style={ui.muted}>
-                {eu.plano.nome ? `Plano ${eu.plano.nome}` : 'Sem plano ativo'}
-                {eu.plano.valor_fmt ? `\n${eu.plano.valor_fmt}` : ''}
-                {eu.pagamento.status ? `\n${eu.pagamento.status}` : ''}
-                {eu.pagamento.pix_pendente ? '\nPix pendente esperando você.' : ''}
-              </Text>
-              <Text style={styles.link}>Ver pagamento ›</Text>
+
+          <Pressionavel aoTocar={aoAbrirPagamento}>
+            <Card destaque={Boolean(pixPendente)}>
+              <View style={styles.cardTopo}>
+                <Text style={styles.cardIcone}>◆</Text>
+                <Text style={styles.cardTitulo}>Pagamento</Text>
+                <Text style={styles.link}>Ver ›</Text>
+              </View>
+              <LinhaInfo
+                rotulo="Plano"
+                valor={eu.plano.nome ?? 'Sem plano ativo'}
+              />
+              {eu.plano.valor_fmt ? (
+                <LinhaInfo
+                  rotulo="Mensalidade"
+                  valor={comReais(eu.plano.valor_fmt)}
+                />
+              ) : null}
+              <LinhaInfo
+                rotulo="Situação"
+                valor={
+                  pixPendente
+                    ? 'Pix pendente esperando você'
+                    : rotuloStatusPagamento(eu.pagamento.status)
+                }
+              />
+              {eu.aluno.nome_instrutor ? (
+                <LinhaInfo rotulo="Instrutor" valor={eu.aluno.nome_instrutor} />
+              ) : null}
+              {pixPendente ? (
+                <Text style={styles.pixAviso}>
+                  ◆ Toque para ver o QR Code e pagar sua mensalidade.
+                </Text>
+              ) : null}
             </Card>
           </Pressionavel>
         </View>
@@ -215,25 +350,7 @@ export default function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  topo: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  topoTexto: { flex: 1, gap: 2 },
-  saudacao: { color: colors.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 },
-  seloAvisos: {
-    backgroundColor: colors.surfaceAlt,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 7,
-  },
-  seloAvisosTexto: { color: colors.accent, fontWeight: '800' },
-  hero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    overflow: 'hidden',
-    paddingVertical: spacing.lg,
-  },
+  hero: { overflow: 'hidden', paddingVertical: spacing.lg },
   heroBrilho: {
     position: 'absolute',
     right: -70,
@@ -244,19 +361,50 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     opacity: 0.09,
   },
-  anelValor: { color: colors.text, fontSize: 30, fontWeight: '900' },
+  heroTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  heroTexto: { flex: 1, gap: spacing.xs },
+  heroRotulo: {
+    color: colors.accent,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  heroTitulo: { color: colors.text, fontSize: 22, fontWeight: '900' },
+  anelValor: { color: colors.text, fontSize: 28, fontWeight: '900' },
   anelRotulo: { color: colors.muted, fontSize: 12, fontWeight: '700' },
-  heroTexto: { flex: 1, gap: spacing.sm },
-  heroTitulo: { color: colors.text, fontSize: 21, fontWeight: '900' },
-  kpis: { gap: spacing.sm, paddingRight: spacing.md },
-  kpi: { width: 142, minHeight: 118 },
+  kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  kpiCaixa: { flexBasis: '48%', flexGrow: 1 },
+  kpiToque: { flex: 1 },
+  kpi: { flex: 1, minHeight: 132 },
   kpiIcone: { color: colors.accent, fontSize: 19 },
   kpiValor: { color: colors.text, fontSize: 29, fontWeight: '900' },
   kpiRotulo: { color: colors.muted, fontSize: 13, lineHeight: 17 },
-  cardTitulo: { color: colors.text, fontSize: 17, fontWeight: '800' },
-  dupla: { flexDirection: 'row', gap: spacing.sm },
-  duplaItem: { flex: 1 },
-  duplaCard: { flex: 1, minHeight: 168 },
-  duplaIcone: { color: colors.accent, fontSize: 22, fontWeight: '900' },
-  link: { color: colors.accent, fontWeight: '800', marginTop: 'auto' },
+  kpiDetalhe: { color: colors.mutedFraco, fontSize: 12, fontWeight: '700' },
+  atalhos: { flexDirection: 'row', gap: spacing.sm },
+  atalhoCaixa: { flex: 1 },
+  atalho: { flex: 1, alignItems: 'center', paddingVertical: spacing.md },
+  atalhoIcone: { fontSize: 22 },
+  atalhoRotulo: { color: colors.text, fontSize: 12, fontWeight: '800' },
+  cardTitulo: { color: colors.text, fontSize: 17, fontWeight: '800', flex: 1 },
+  cardTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cardIcone: { color: colors.accent, fontSize: 20, fontWeight: '900' },
+  lista: { gap: spacing.sm },
+  linhaInfo: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: 3,
+  },
+  linhaRotulo: { color: colors.muted, fontSize: 14 },
+  linhaValor: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  link: { color: colors.accent, fontWeight: '800' },
+  pixAviso: { color: colors.accent, fontWeight: '800', fontSize: 14 },
 });

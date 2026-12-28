@@ -529,6 +529,10 @@ def gerar_pix(contexto, cod_aluno, dados):
         return Resultado(dados={
             'valor': float(valor), 'status': 'pending',
             'mp_payment_id': '',
+            # Banco direto/outros gateways: a cobranca mora em
+            # CobrancaAluno; o id vai junto para o app poder
+            # cancelar o Pix que ele mesmo gerou.
+            'cobranca_id': resultado.dados.get('cobranca_id'),
             'qr_code': resultado.dados.get('qr_code', ''),
             'qr_code_base64':
                 resultado.dados.get('qr_code_base64', '')},

@@ -445,6 +445,62 @@ def baixa_manual(contexto, cod_aluno, dados):
                      mensagem="Baixa manual registrada.")
 
 
+def cancelar_cobranca_pix(contexto, cod_aluno, cobranca_id=None):
+    """Cancela o Pix pendente do proprio aluno (banco direto).
+
+    Pix de banco direto/outro gateway nao tem mp_payment_id:
+    mora em CobrancaAluno. Sem id informado, cancela a
+    cobranca Pix pendente mais recente deste aluno nesta
+    academia (app antigo mandava mp_payment_id vazio e o
+    cancelamento nunca acontecia). Cobranca de outro aluno
+    ou de outra academia nao existe para este pedido.
+    """
+    contexto.exigir_escrita()
+    _, CobrancaAluno = _modelos()
+    consulta = CobrancaAluno.objects.using(_alias()).filter(
+        academia_id=contexto.academia_id, cod_aluno=cod_aluno,
+        metodo="pix_manual")
+    try:
+        cobranca = (consulta.filter(pk=cobranca_id).first()
+                    if cobranca_id else
+                    consulta.filter(status="pendente").first())
+    except (DatabaseError, ValueError, TypeError):
+        cobranca = None
+    if cobranca is None:
+        raise ErroDominio("Pix não encontrado.", status=404)
+    if cobranca.status == "cancelada":
+        return Resultado(
+            dados={"status": "cancelada",
+                   "cobranca_id": cobranca.pk},
+            mensagem="Este Pix já estava cancelado.")
+    if cobranca.status != "pendente":
+        raise ErroDominio(
+            "Só é possível cancelar um Pix pendente. "
+            "Pagamento já baixado não é cancelado.")
+    # Atualizacao condicional: se a baixa (webhook/conferencia)
+    # chegou no meio, nao cancela por cima dela.
+    alteradas = CobrancaAluno.objects.using(_alias()).filter(
+        pk=cobranca.pk, status="pendente").update(
+            status="cancelada", atualizado_em=timezone.now())
+    if not alteradas:
+        raise ErroDominio(
+            "Este Pix acabou de ser baixado e não pode ser "
+            "cancelado.")
+    linha = base._linha("aluno", "cod_aluno", cod_aluno) or {}
+    nome = nome_completo(linha.get("nome"),
+                         linha.get("sobrenome")) or "Aluno"
+    contexto.notificar_admin(
+        "pagamento_pix_cancelado",
+        "Pix de mensalidade cancelado",
+        f"{nome} cancelou o Pix pendente de "
+        f"R$ {cobranca.valor:.2f}.".replace(".", ","),
+        "pagamento", None)
+    return Resultado(
+        dados={"status": "cancelada", "cobranca_id": cobranca.pk},
+        mensagem="Pix cancelado. Você pode gerar um novo "
+                 "quando quiser.")
+
+
 def historico_aluno(academia_id, cod_aluno):
     AssinaturaAluno, CobrancaAluno = _modelos()
     try:

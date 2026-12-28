@@ -37,7 +37,10 @@ export interface Kpis {
 export interface TreinoHoje {
   cod_treino?: number;
   tipo_treino?: string;
-  objetivo?: string;
+  objetivo?: string | null;
+  data_inicio?: string | null;
+  data_final?: string | null;
+  validade_status?: string | null;
   exercicios_total?: number;
   exercicios_concluidos?: number;
   [chave: string]: unknown;
@@ -58,7 +61,7 @@ export interface AvaliacaoResumo {
 export interface PagamentoResumo {
   status: string | null;
   valor_fmt: string | null;
-  pix_pendente: boolean;
+  pix_pendente: PixPendente | null;
 }
 
 export interface EuResposta {
@@ -127,6 +130,8 @@ export interface Pagamento {
   valor_fmt: string | null;
   criado_em: string | null;
   mp_payment_id: string | number | null;
+  cobranca_id?: number | null;
+  vencimento?: string | null;
 }
 
 export interface PixPendente {
@@ -136,11 +141,14 @@ export interface PixPendente {
   valor?: number | string | null;
   valor_fmt?: string | null;
   mp_payment_id?: string | number | null;
+  cobranca_id?: number | null;
+  vencimento?: string | null;
   [chave: string]: unknown;
 }
 
 export interface PagamentosResposta {
   plano: Plano;
+  status?: string;
   pagamentos: Pagamento[];
   pix_pendente: PixPendente | null;
 }
@@ -152,6 +160,8 @@ export interface PixResposta {
   valor: number | string | null;
   valor_fmt: string | null;
   mp_payment_id: string | number;
+  cobranca_id?: number | null;
+  vencimento?: string | null;
 }
 
 export interface NotificacoesResposta {

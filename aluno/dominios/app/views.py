@@ -25,6 +25,7 @@ from ..core import base, servicos_notificacoes, tenant
 from ..core.base import formatar_brl, limpar_none, status_bool
 from ..core.servicos import ContextoOperacao, ErroDominio
 from ..pagamentos import servicos as pagamentos_servicos
+from ..pagamentos import servicos_metodos as metodos_servicos
 from ..treinos import servicos as treinos_servicos
 from . import tokens
 
@@ -255,7 +256,55 @@ def _pagamento_json(pagamento):
         or formatar_brl(pagamento.get("valor")),
         "criado_em": pagamento.get("criado_em"),
         "mp_payment_id": str(pagamento.get("mp_payment_id") or ""),
+        # Banco direto/outros gateways: sem mp_payment_id, quem
+        # identifica o Pix pendente e a cobranca do aluno.
+        "cobranca_id": pagamento.get("cobranca_id"),
+        "vencimento": pagamento.get("vencimento"),
+        "qr_code": pagamento.get("qr_code") or "",
+        "qr_code_base64": pagamento.get("qr_code_base64") or "",
     })
+
+
+def _cobrancas_pix(claims):
+    """Cobrancas Pix (banco direto/gateway) do proprio aluno.
+
+    Sem elas o app nao enxergava o Pix pendente de banco
+    direto ao reabrir (so o recem-gerado, sem id para
+    cancelar) nem o historico dessas cobrancas.
+    """
+    if not claims or not claims.get("academia_id"):
+        return []
+    from ...models_plataforma import CobrancaAluno
+    from ..contas import convites
+    try:
+        cobrancas = list(
+            CobrancaAluno.objects.using(convites.alias()).filter(
+                academia_id=claims["academia_id"],
+                cod_aluno=claims["cod_aluno"],
+                metodo="pix_manual")[:20])
+    except DatabaseError:
+        return []
+    return [{
+        "status": c.status,
+        "valor": c.valor,
+        "valor_fmt": formatar_brl(c.valor),
+        "criado_em": c.criado_em,
+        "mp_payment_id": "",
+        "cobranca_id": c.pk,
+        "vencimento": c.vencimento,
+        "qr_code": c.qr_code or "",
+        "qr_code_base64": c.qr_code_base64 or "",
+    } for c in cobrancas]
+
+
+def _pix_pendente(tela, claims):
+    pix = tela.get("pix_pendente")
+    if pix:
+        return _pagamento_json(pix)
+    for cobranca in _cobrancas_pix(claims):
+        if cobranca["status"] == "pendente":
+            return _pagamento_json(cobranca)
+    return None
 
 
 def _plano_json(contexto_tela):
@@ -376,7 +425,6 @@ def _eu_json(claims, erros, tela, notificacoes):
     exercicios = [ex for t in treinos
                   for ex in t.get("exercicios") or []]
     concluidos = sum(1 for ex in exercicios if ex.get("concluido"))
-    pix = tela.get("pix_pendente")
     return {
         "aluno": {
             "cod_aluno": claims["cod_aluno"],
@@ -408,7 +456,7 @@ def _eu_json(claims, erros, tela, notificacoes):
         "pagamento": {
             "status": tela.get("status") or "",
             "valor_fmt": tela.get("valor_mensalidade_fmt") or "",
-            "pix_pendente": _pagamento_json(pix),
+            "pix_pendente": _pix_pendente(tela, claims),
         },
         "avisos_carregamento": erros,
     }
@@ -439,12 +487,19 @@ def _avaliacoes_json(tela):
     })
 
 
-def _pagamentos_json(tela):
+def _pagamentos_json(tela, claims=None):
+    historico = [_pagamento_json(p)
+                 for p in tela.get("pagamentos") or []]
+    # Historico unico: pagamentos Mercado Pago + cobrancas
+    # Pix de banco direto/gateway, mais recentes primeiro.
+    historico += [_pagamento_json(c)
+                  for c in _cobrancas_pix(claims)]
+    historico.sort(
+        key=lambda p: str(p.get("criado_em") or ""), reverse=True)
     return {
         "plano": _plano_json(tela),
-        "pagamentos": [_pagamento_json(p)
-                       for p in tela.get("pagamentos") or []],
-        "pix_pendente": _pagamento_json(tela.get("pix_pendente")),
+        "pagamentos": historico[:30],
+        "pix_pendente": _pix_pendente(tela, claims),
         "status": tela.get("status") or "",
     }
 
@@ -489,7 +544,7 @@ def inicio(request, claims):
         "treinos": _treinos_json(tela)["treinos"],
         "treino_hoje": _treinos_json(tela)["treino_hoje"],
         "avaliacoes": _avaliacoes_json(tela),
-        "pagamentos": _pagamentos_json(tela),
+        "pagamentos": _pagamentos_json(tela, claims),
         "notificacoes": _notificacoes_json(notificacoes),
     })
 
@@ -588,7 +643,7 @@ def pagamentos(request, claims):
     if recusa:
         return recusa
     _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
-    return _resposta(_pagamentos_json(tela))
+    return _resposta(_pagamentos_json(tela, claims))
 
 
 @_com_aluno
@@ -617,6 +672,7 @@ def gerar_pix(request, claims):
         "valor": _serializar(dados.get("valor")),
         "valor_fmt": formatar_brl(dados.get("valor")),
         "mp_payment_id": str(dados.get("mp_payment_id") or ""),
+        "cobranca_id": dados.get("cobranca_id"),
         "mensagem": resultado.mensagem,
     })
 
@@ -631,11 +687,17 @@ def cancelar_pix(request, claims):
     except ValueError:
         return _erro("Dados inválidos.")
     mp_payment_id = str(dados.get("mp_payment_id") or "")[:200]
-    if not mp_payment_id:
-        return _erro("Informe o Pix pendente para cancelar.")
-    resultado = pagamentos_servicos.cancelar_pix(
-        _contexto(claims, request), claims["cod_aluno"],
-        mp_payment_id)
+    cobranca_id = dados.get("cobranca_id")
+    contexto = _contexto(claims, request)
+    if mp_payment_id:
+        resultado = pagamentos_servicos.cancelar_pix(
+            contexto, claims["cod_aluno"], mp_payment_id)
+    else:
+        # Banco direto/outro gateway nao tem mp_payment_id:
+        # cancela a cobranca Pix do proprio aluno (pelo id ou,
+        # sem id, a pendente mais recente dele).
+        resultado = metodos_servicos.cancelar_cobranca_pix(
+            contexto, claims["cod_aluno"], cobranca_id)
     return _resposta({
         "ok": True,
         "status": resultado.dados.get("status") or "",

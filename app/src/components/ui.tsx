@@ -126,6 +126,7 @@ export function Pressionavel({
       accessibilityRole="button"
       accessibilityLabel={rotulo}
       disabled={desabilitado}
+      style={style}
       onPressIn={() => animar(0.965)}
       onPressOut={() => animar(1)}
       onPress={() => {
@@ -133,7 +134,10 @@ export function Pressionavel({
         aoTocar?.();
       }}
     >
-      <Animated.View style={[style, { transform: [{ scale: escala }] }]}>
+      <Animated.View
+        style={[style ? styles.pressionavelInterno : null,
+          { transform: [{ scale: escala }] }]}
+      >
         {children}
       </Animated.View>
     </Pressable>
@@ -666,6 +670,112 @@ export function GraficoLinha({
   );
 }
 
+
+export interface DialogoDados {
+  titulo: string;
+  mensagem: string;
+  icone?: string;
+  textoConfirmar?: string;
+  textoCancelar?: string;
+  perigo?: boolean;
+  somenteOk?: boolean;
+  aoConfirmar?: () => void;
+}
+
+/**
+ * Confirmacao/aviso no padrao visual do app: fundo escurecido,
+ * card grafite com borda amarela e botoes do sistema WayGym.
+ * Nada de Alert branco do Android/iOS fora do padrao.
+ */
+export function Dialogo({
+  dados,
+  aoFechar,
+  carregando = false,
+}: {
+  dados: DialogoDados | null;
+  aoFechar: () => void;
+  carregando?: boolean;
+}) {
+  const progresso = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!dados) return;
+    progresso.setValue(0);
+    Animated.spring(progresso, {
+      toValue: 1,
+      friction: 9,
+      tension: 90,
+      useNativeDriver: true,
+    }).start();
+  }, [dados, progresso]);
+  if (!dados) return null;
+  return (
+    <View style={styles.dialogoFundo}>
+      <Pressable
+        style={styles.dialogoToqueFundo}
+        onPress={carregando ? undefined : aoFechar}
+        accessibilityLabel="Fechar"
+      />
+      <Animated.View
+        style={[
+          styles.dialogoCard,
+          {
+            opacity: progresso,
+            transform: [
+              {
+                translateY: progresso.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [36, 0],
+                }),
+              },
+              {
+                scale: progresso.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.96, 1],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <View style={styles.dialogoBrilho} />
+        <View
+          style={[
+            styles.dialogoIconeCaixa,
+            dados.perigo && styles.dialogoIconePerigo,
+          ]}
+        >
+          <Text style={styles.dialogoIcone}>{dados.icone ?? '◆'}</Text>
+        </View>
+        <Text style={styles.dialogoTitulo}>{dados.titulo}</Text>
+        <Text style={styles.dialogoMensagem}>{dados.mensagem}</Text>
+        <View style={styles.dialogoAcoes}>
+          {!dados.somenteOk ? (
+            <View style={styles.dialogoAcao}>
+              <Botao
+                texto={dados.textoCancelar ?? 'Cancelar'}
+                aoTocar={aoFechar}
+                variante="secundario"
+                desabilitado={carregando}
+              />
+            </View>
+          ) : null}
+          <View style={styles.dialogoAcao}>
+            <Botao
+              texto={dados.textoConfirmar ?? 'Confirmar'}
+              aoTocar={() => {
+                if (dados.aoConfirmar) dados.aoConfirmar();
+                else aoFechar();
+              }}
+              variante={dados.perigo ? 'perigo' : 'primario'}
+              carregando={carregando}
+            />
+          </View>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
 export function formatarData(iso: string | null | undefined): string {
   if (!iso) return '—';
   const data = new Date(iso);
@@ -831,4 +941,62 @@ export const styles = StyleSheet.create({
     fontWeight: '900',
   },
   graficoRotulos: { flexDirection: 'row', marginTop: 2 },
+  pressionavelInterno: { flex: 1 },
+  dialogoFundo: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 60,
+    elevation: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+    backgroundColor: 'rgba(5,5,7,0.78)',
+  },
+  dialogoToqueFundo: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  dialogoCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.surfaceViva,
+    borderColor: colors.accentEscuro,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    overflow: 'hidden',
+    ...sombra,
+  },
+  dialogoBrilho: {
+    position: 'absolute',
+    right: -70,
+    top: -70,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: colors.accent,
+    opacity: 0.12,
+  },
+  dialogoIconeCaixa: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...glowAmarelo,
+  },
+  dialogoIconePerigo: { backgroundColor: colors.danger },
+  dialogoIcone: { color: colors.onAccent, fontSize: 24, fontWeight: '900' },
+  dialogoTitulo: { color: colors.text, fontSize: 22, fontWeight: '900' },
+  dialogoMensagem: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  dialogoAcoes: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  dialogoAcao: { flex: 1 },
 });
