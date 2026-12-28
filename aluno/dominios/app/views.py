@@ -42,6 +42,16 @@ def _resposta(dados, status=200):
     return resposta
 
 
+def _erro_transitorio():
+    # Banco/conexao indisponivel agora NAO e sessao expirada:
+    # 503 com codigo proprio para o app manter os tokens e
+    # tentar de novo, sem deslogar o aluno.
+    return _erro(
+        "Servidor temporariamente indisponível. "
+        "Tente de novo em alguns instantes.",
+        status=503, codigo="temporario")
+
+
 def _erro(mensagem, status=400, codigo=None):
     dados = {"erro": mensagem}
     if codigo:
@@ -126,7 +136,10 @@ def _contexto(claims, request):
 def _com_aluno(view):
     """Autentica, abre escopo do tenant e revalida o aluno."""
     def embrulho(request, *args, **kwargs):
-        claims = _autenticar(request)
+        try:
+            claims = _autenticar(request)
+        except tokens.ErroTransitorio:
+            return _erro_transitorio()
         if claims == "rate":
             return _erro(
                 "Muitas requisições. Aguarde um minuto.",
@@ -153,6 +166,8 @@ def _com_aluno(view):
                     status=403, codigo="academia_indisponivel")
             try:
                 return view(request, claims, *args, **kwargs)
+            except tokens.ErroTransitorio:
+                return _erro_transitorio()
             except ErroDominio as erro:
                 return _erro(
                     erro.mensagem or "Não foi possível concluir.",
@@ -284,8 +299,11 @@ def login(request):
             "Este aplicativo é do aluno. "
             "Use o sistema web para o seu acesso.",
             status=403, codigo="papel_sem_app")
-    par = tokens.iniciar_sessao(
-        sessao, rotulo=str(dados.get("dispositivo") or "")[:80])
+    try:
+        par = tokens.iniciar_sessao(
+            sessao, rotulo=str(dados.get("dispositivo") or "")[:80])
+    except tokens.ErroTransitorio:
+        return _erro_transitorio()
     return _resposta({
         **par,
         "aluno": {
@@ -309,8 +327,11 @@ def refresh(request):
         return _erro(
             "Muitas tentativas. Aguarde um minuto.",
             status=429, codigo="rate_limit")
-    rotacao = tokens.rotacionar_refresh(
-        str(dados.get("refresh_token") or ""))
+    try:
+        rotacao = tokens.rotacionar_refresh(
+            str(dados.get("refresh_token") or ""))
+    except tokens.ErroTransitorio:
+        return _erro_transitorio()
     if rotacao is None:
         return _erro(
             "Sessão expirada. Entre novamente.",
@@ -335,7 +356,10 @@ def logout(request):
         dados = _corpo(request)
     except ValueError:
         dados = {}
-    claims = _autenticar(request)
+    try:
+        claims = _autenticar(request)
+    except tokens.ErroTransitorio:
+        claims = None
     if isinstance(claims, dict):
         tokens.revogar_familia(claims.get("familia"))
     tokens.revogar_por_refresh(str(dados.get("refresh_token") or ""))

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
 
@@ -305,3 +306,57 @@ class AppDadosTests(AppApiBase):
         self.assertEqual(gerar.call_args.args[2], {})
         self.assertEqual(
             gerar.call_args.args[1], self.aluno_a.cod_aluno)
+
+
+class AppSessaoEstavelTests(AppApiBase):
+    """Erro transitorio de banco nao desloga o aluno.
+
+    Conexao ociosa derrubada pelo pooler depois de um tempo de
+    uso virava 401 (familia "inexistente"), o app apagava os
+    tokens e o relogin caia no mesmo erro. Agora: retry curto
+    e, persistindo, 503 temporario sem revogar a familia.
+    """
+
+    def test_refresh_com_banco_fora_responde_503_sem_revogar(self):
+        par = self.login()
+        with patch.object(
+                tokens, "_ler_registro",
+                side_effect=tokens.ErroTransitorio("pooler")):
+            resposta = self.post_json("app_refresh", {
+                "refresh_token": par["refresh_token"]})
+        self.assertEqual(resposta.status_code, 503)
+        self.assertEqual(resposta.json()["codigo"], "temporario")
+        # Banco voltou: o mesmo refresh ainda rotaciona (a
+        # familia nao foi revogada pelo erro temporario).
+        with patch.object(base, "supabase", self.fake()):
+            rotacao = self.post_json("app_refresh", {
+                "refresh_token": par["refresh_token"]})
+        self.assertEqual(rotacao.status_code, 200)
+
+    def test_eu_com_banco_fora_responde_503_nao_401(self):
+        par = self.login()
+        with patch.object(
+                tokens, "_ler_registro",
+                side_effect=tokens.ErroTransitorio("pooler")):
+            resposta = self.get_token("app_eu", par["access_token"])
+        self.assertEqual(resposta.status_code, 503)
+        self.assertEqual(resposta.json()["codigo"], "temporario")
+
+    def test_retry_recupera_leitura_apos_conexao_quebrada(self):
+        chamadas = {"n": 0}
+
+        def operacao():
+            chamadas["n"] += 1
+            if chamadas["n"] < 3:
+                raise OperationalError("conexao fechada")
+            return "ok"
+
+        self.assertEqual(tokens._com_retry(operacao), "ok")
+        self.assertEqual(chamadas["n"], 3)
+
+    def test_retry_persistente_vira_transitorio(self):
+        def operacao():
+            raise OperationalError("fora do ar")
+
+        with self.assertRaises(tokens.ErroTransitorio):
+            tokens._com_retry(operacao)

@@ -76,11 +76,28 @@ Nenhuma outra mudança é necessária no app.
 - Tokens (access/refresh) ficam **só** no `expo-secure-store`
   (Keychain/Keystore do aparelho). A senha nunca é salva.
 - Access token expirado (401) → refresh automático uma vez (tokens
-  rotativos); se o refresh falhar, volta para o login.
+  rotativos). Só a expiração definitiva (refresh recusado pelo
+  servidor) volta para o login: falha de rede/servidor na renovação
+  (timeout, 429, 5xx) mantém os tokens e a sessão, e a tela mostra
+  erro temporário para tentar de novo. No servidor, erro transitório
+  de banco (conexão ociosa derrubada pelo pooler) ganha retry e, se
+  persistir, responde 503 `temporario` — nunca 401 de sessão expirada.
 - **Sair da conta** chama `POST /api/app/v1/logout/` revogando o refresh
   token no servidor e apaga os tokens locais.
 - Biometria opcional (Mais → Desbloqueio por biometria): ao reabrir o app,
   pede digital/rosto antes de mostrar os dados.
+
+## Avisos e push
+
+Com o app aberto, os avisos são consultados a cada 30 segundos e ao
+voltar ao primeiro plano: notificação nova fora da aba Avisos aparece
+como faixa tocável no topo e atualiza o badge do sino. Push de verdade
+(com o app fechado) ainda não está ligado: no Android o Expo Go não
+recebe push remoto (desde o SDK 53) e o caminho é build próprio
+(EAS/dev build) com projeto Expo (`projectId`) + FCM no Android e
+APNs no iOS, mais o envio pelo servidor guardando o token de push de
+cada aparelho. Fica para a fase de build próprio/lojas; até lá, o
+aviso dentro do app cobre o uso com o app aberto.
 
 ## Estrutura
 

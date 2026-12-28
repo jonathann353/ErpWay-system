@@ -25,13 +25,24 @@ from datetime import timedelta
 from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.utils import timezone
 
 from ...models_plataforma import DispositivoConfiavel
 from ..core import schema
 
 logger = logging.getLogger(__name__)
+
+
+class ErroTransitorio(Exception):
+    """Banco indisponivel agora; a sessao NAO esta expirada.
+
+    Conexao ociosa derrubada pelo pooler (Supabase) depois de um
+    tempo sem uso nao pode virar 401: o app apagava os tokens e
+    deslogava o aluno, e o relogin caia no mesmo erro. Quem
+    chama responde 503 e o app mantem a sessao e tenta de novo.
+    """
+
 
 PAPEL_APP = "aluno_app"
 TABELA = "plataforma_dispositivo_confiavel"
@@ -51,6 +62,28 @@ def refresh_ttl():
 
 def _alias():
     return "erp" if "erp" in settings.DATABASES else "default"
+
+
+def _com_retry(operacao):
+    """Retry curto fechando a conexao quebrada (pooler ocioso).
+
+    So para operacoes idempotentes ou com trava de geracao
+    (update condicional): repetir nao duplica efeito. Erro que
+    persiste vira ErroTransitorio, nunca sessao invalida.
+    """
+    ultimo = None
+    for tentativa in range(3):
+        try:
+            return operacao()
+        except DatabaseError as erro:
+            ultimo = erro
+            try:
+                connections[_alias()].close()
+            except Exception:
+                pass
+            if tentativa < 2:
+                time.sleep(0.1 * (tentativa + 1))
+    raise ErroTransitorio(str(ultimo)) from ultimo
 
 
 def _tabela_disponivel():
@@ -85,20 +118,25 @@ def _criar_registro(familia_id, user_id, academia_id, rotulo):
     expira_em = timezone.now() + timedelta(seconds=refresh_ttl())
     if _tabela_disponivel():
         try:
-            DispositivoConfiavel.objects.using(_alias()).create(
-                usuario_id=user_id,
-                academia_id=academia_id or None,
-                papel=PAPEL_APP,
-                familia_hash=familia_hash,
-                geracao=1,
-                dispositivo_hash=_hash("app-disp:" + familia_id),
-                fingerprint_hash=_hash("app"),
-                rede_hash="",
-                rotulo=(rotulo or "Aplicativo WayGym")[:80],
-                expira_em=expira_em,
-            )
+            # familia_hash e unico: se a primeira tentativa gravou
+            # e a resposta se perdeu, a repeticao nao duplica.
+            _com_retry(lambda: DispositivoConfiavel.objects.using(
+                _alias()).get_or_create(
+                    familia_hash=familia_hash,
+                    defaults={
+                        "usuario_id": user_id,
+                        "academia_id": academia_id or None,
+                        "papel": PAPEL_APP,
+                        "geracao": 1,
+                        "dispositivo_hash": _hash(
+                            "app-disp:" + familia_id),
+                        "fingerprint_hash": _hash("app"),
+                        "rede_hash": "",
+                        "rotulo": (rotulo or "Aplicativo WayGym")[:80],
+                        "expira_em": expira_em,
+                    }))
             return
-        except DatabaseError:
+        except ErroTransitorio:
             logger.exception(
                 "Familia do app nao gravou no banco; usando cache")
     cache.set(_chave_cache(familia_hash), {
@@ -112,15 +150,16 @@ def _ler_registro(familia_id):
     """Dict {user_id, academia_id, geracao, revogado, expira_em}."""
     familia_hash = _hash("app-familia:" + familia_id)
     if _tabela_disponivel():
-        try:
-            linha = (DispositivoConfiavel.objects.using(_alias())
-                     .filter(familia_hash=familia_hash,
-                             papel=PAPEL_APP)
-                     .values("usuario_id", "academia_id", "geracao",
-                             "revogado_em", "expira_em")
-                     .first())
-        except DatabaseError:
-            linha = None
+        # Erro de banco aqui NAO e familia inexistente: sem retry
+        # a conexao ociosa derrubada pelo pooler deslogava o aluno
+        # depois de um tempo de uso. Persistindo, ErroTransitorio
+        # (503 no chamador), nunca 401.
+        linha = _com_retry(lambda: (
+            DispositivoConfiavel.objects.using(_alias())
+            .filter(familia_hash=familia_hash, papel=PAPEL_APP)
+            .values("usuario_id", "academia_id", "geracao",
+                    "revogado_em", "expira_em")
+            .first()))
         if linha is not None:
             return {
                 "user_id": linha["usuario_id"],
@@ -147,11 +186,12 @@ def revogar_familia(familia_id):
     familia_hash = _hash("app-familia:" + str(familia_id))
     if _tabela_disponivel():
         try:
-            DispositivoConfiavel.objects.using(_alias()).filter(
-                familia_hash=familia_hash, papel=PAPEL_APP,
-                revogado_em__isnull=True,
-            ).update(revogado_em=timezone.now())
-        except DatabaseError:
+            _com_retry(lambda: DispositivoConfiavel.objects.using(
+                _alias()).filter(
+                    familia_hash=familia_hash, papel=PAPEL_APP,
+                    revogado_em__isnull=True,
+                ).update(revogado_em=timezone.now()))
+        except ErroTransitorio:
             logger.exception("Revogacao da familia do app falhou")
     dados = cache.get(_chave_cache(familia_hash))
     if isinstance(dados, dict):
@@ -278,21 +318,22 @@ def rotacionar_refresh(token):
 def _avancar_geracao(familia_id, registro, nova_geracao):
     familia_hash = _hash("app-familia:" + familia_id)
     if _tabela_disponivel():
-        try:
-            afetados = (
-                DispositivoConfiavel.objects.using(_alias())
-                .filter(familia_hash=familia_hash, papel=PAPEL_APP,
-                        geracao=registro["geracao"],
-                        revogado_em__isnull=True)
-                .update(geracao=nova_geracao,
-                        expira_em=timezone.now() + timedelta(
-                            seconds=refresh_ttl())))
-            if afetados == 1:
-                return True
-            if afetados == 0 and _ler_registro(familia_id) is not None:
-                return False
-        except DatabaseError:
-            logger.exception("Rotacao do refresh falhou no banco")
+        # Update condicional na geracao: repetir apos erro de
+        # conexao nao rotaciona duas vezes (a segunda tentativa
+        # nao encontra a geracao antiga). Erro persistente e
+        # transitorio (503), nao refresh invalido.
+        afetados = _com_retry(lambda: (
+            DispositivoConfiavel.objects.using(_alias())
+            .filter(familia_hash=familia_hash, papel=PAPEL_APP,
+                    geracao=registro["geracao"],
+                    revogado_em__isnull=True)
+            .update(geracao=nova_geracao,
+                    expira_em=timezone.now() + timedelta(
+                        seconds=refresh_ttl()))))
+        if afetados == 1:
+            return True
+        if afetados == 0 and _ler_registro(familia_id) is not None:
+            return False
     dados = cache.get(_chave_cache(familia_hash))
     if isinstance(dados, dict):
         if dados.get("geracao") != registro["geracao"]:

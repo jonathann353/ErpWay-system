@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { api, carregarTokens, CHAVE_BIOMETRIA, registrarExpiracaoSessao } from '../api/client';
+import { api, ApiError, carregarTokens, CHAVE_BIOMETRIA, registrarExpiracaoSessao } from '../api/client';
 import type { AlunoResumo } from '../api/types';
 
 interface AuthEstado {
@@ -29,8 +29,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const temTokens = await carregarTokens();
         if (temTokens) {
-          // Confirma a sessão (e renova o access token se preciso) antes de abrir.
-          const eu = await api.eu();
+          // Confirma a sessão (e renova o access token se preciso)
+          // antes de abrir. Falha temporaria (rede/servidor) nao
+          // apaga a sessao: tenta de novo algumas vezes; so a
+          // expiracao definitiva volta para o login.
+          let eu = null;
+          for (let tentativa = 0; tentativa < 3 && !eu; tentativa += 1) {
+            try {
+              eu = await api.eu();
+            } catch (e) {
+              if (!(e instanceof ApiError) || !e.temporaria || tentativa === 2) throw e;
+              await new Promise((r) => setTimeout(r, 2000));
+            }
+          }
+          if (!eu) throw new Error('sem sessao');
           setAluno({
             cod_aluno: eu.aluno.cod_aluno,
             nome: eu.aluno.nome,

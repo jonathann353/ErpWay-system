@@ -56,16 +56,24 @@ export const CHAVE_BIOMETRIA = 'waygym.biometria';
 
 export class ApiError extends Error {
   status: number;
-  constructor(mensagem: string, status: number) {
+  codigo?: string;
+  constructor(mensagem: string, status: number, codigo?: string) {
     super(mensagem);
     this.status = status;
+    this.codigo = codigo;
+  }
+  // Falha que nao prova sessao expirada (sem rede, timeout,
+  // 429, 5xx): manter os tokens e tentar de novo, sem deslogar.
+  get temporaria(): boolean {
+    return this.status === 0 || this.status === 429 || this.status >= 500;
   }
 }
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
 let aoExpirarSessao: (() => void) | null = null;
-let refreshEmAndamento: Promise<boolean> | null = null;
+type ResultadoRefresh = 'ok' | 'expirada' | 'temporaria';
+let refreshEmAndamento: Promise<ResultadoRefresh> | null = null;
 
 export function registrarExpiracaoSessao(fn: () => void): void {
   aoExpirarSessao = fn;
@@ -80,8 +88,12 @@ export async function carregarTokens(): Promise<boolean> {
 async function salvarTokens(tokens: Tokens): Promise<void> {
   accessToken = tokens.access_token;
   refreshToken = tokens.refresh_token;
-  await SecureStore.setItemAsync(CHAVE_ACCESS, tokens.access_token);
+  // Refresh primeiro: se o app fechar entre as duas gravacoes,
+  // sobra access antigo + refresh novo (renova normal). O
+  // contrario (access novo + refresh de geracao antiga) seria
+  // lido pelo servidor como reuso e revogaria a familia.
   await SecureStore.setItemAsync(CHAVE_REFRESH, tokens.refresh_token);
+  await SecureStore.setItemAsync(CHAVE_ACCESS, tokens.access_token);
 }
 
 export async function limparTokens(): Promise<void> {
@@ -125,8 +137,18 @@ async function requisicao<T>(
   }
 
   if (resposta.status === 401 && autenticado && !jaTentouRefresh) {
-    const renovou = await renovarTokens();
-    if (renovou) return requisicao<T>(caminho, opcoes, true);
+    const renovacao = await renovarTokens();
+    if (renovacao === 'ok') return requisicao<T>(caminho, opcoes, true);
+    if (renovacao === 'temporaria') {
+      // Servidor/rede falhou na renovacao: a sessao pode estar
+      // viva. Manter os tokens; a tela mostra o erro e o aluno
+      // tenta de novo sem precisar entrar com a senha.
+      throw new ApiError(
+        'Servidor temporariamente indisponível. Tente de novo em alguns instantes.',
+        503,
+        'temporario',
+      );
+    }
     await limparTokens();
     aoExpirarSessao?.();
     throw new ApiError('Sua sessão expirou. Entre novamente.', 401);
@@ -146,31 +168,62 @@ async function requisicao<T>(
       dados && typeof dados === 'object' && 'erro' in dados
         ? String((dados as { erro: unknown }).erro)
         : `Erro ${resposta.status}. Tente de novo.`;
-    throw new ApiError(erro, resposta.status);
+    const codigo =
+      dados && typeof dados === 'object' && 'codigo' in dados
+        ? String((dados as { codigo: unknown }).codigo)
+        : undefined;
+    // 401 definitivo ja com refresh tentado (ou sem refresh):
+    // sessao encerrada no servidor; limpar e voltar ao login.
+    if (resposta.status === 401 && autenticado && codigo === 'sessao_expirada') {
+      await limparTokens();
+      aoExpirarSessao?.();
+    }
+    throw new ApiError(erro, resposta.status, codigo);
   }
   return dados as T;
 }
 
-async function renovarTokens(): Promise<boolean> {
-  if (!refreshToken) return false;
+async function renovarTokens(): Promise<ResultadoRefresh> {
+  if (!refreshToken) return 'expirada';
   if (!refreshEmAndamento) {
-    refreshEmAndamento = (async () => {
+    refreshEmAndamento = (async (): Promise<ResultadoRefresh> => {
       try {
-        const tokens = await requisicao<Tokens>(
-          '/api/app/v1/refresh/',
-          { method: 'POST', body: { refresh_token: refreshToken }, autenticado: false },
-          true,
-        );
-        await salvarTokens(tokens);
-        return true;
-      } catch {
-        return false;
+        return await tentarRenovar(refreshToken as string, true);
       } finally {
         refreshEmAndamento = null;
       }
     })();
   }
   return refreshEmAndamento;
+}
+
+async function tentarRenovar(
+  tokenUsado: string,
+  podeRelerDisco: boolean,
+): Promise<ResultadoRefresh> {
+  try {
+    const tokens = await requisicao<Tokens>(
+      '/api/app/v1/refresh/',
+      { method: 'POST', body: { refresh_token: tokenUsado }, autenticado: false },
+      true,
+    );
+    await salvarTokens(tokens);
+    return 'ok';
+  } catch (e) {
+    if (e instanceof ApiError && e.temporaria) return 'temporaria';
+    if (podeRelerDisco) {
+      // Corrida entre instancias do app (recarregamento no Expo
+      // Go): outra instancia pode ter rotacionado e gravado o
+      // refresh novo no aparelho. Se o disco tem outro token,
+      // tentar com ele antes de declarar a sessao expirada.
+      const guardado = await SecureStore.getItemAsync(CHAVE_REFRESH);
+      if (guardado && guardado !== tokenUsado) {
+        refreshToken = guardado;
+        return tentarRenovar(guardado, false);
+      }
+    }
+    return 'expirada';
+  }
 }
 
 export const api = {

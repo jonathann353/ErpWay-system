@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
@@ -62,14 +62,55 @@ function Conteudo() {
   const [aba, setAba] = useState<Aba>('inicio');
   const [catalogoAberto, setCatalogoAberto] = useState(false);
   const [naoLidas, setNaoLidas] = useState(0);
+  const [avisoNovo, setAvisoNovo] = useState<string | null>(null);
+  const naoLidasRef = useRef<number | null>(null);
+  const abaRef = useRef<Aba>('inicio');
+  abaRef.current = aba;
 
+  // Avisos chegando com o app aberto: consulta periodica e ao
+  // voltar ao primeiro plano. Notificacao nova fora da aba
+  // Avisos vira faixa tocavel no topo (push real com o app
+  // fechado exige build proprio + FCM/APNs; ver app/README.md).
   useEffect(() => {
     if (!aluno || bloqueado) return;
-    api
-      .notificacoes()
-      .then((r) => setNaoLidas(r.nao_lidas))
-      .catch(() => undefined);
-  }, [aluno, bloqueado, aba]);
+    let ativo = true;
+    async function consultar(inicial: boolean) {
+      try {
+        const r = await api.notificacoes();
+        if (!ativo) return;
+        const anteriores = naoLidasRef.current;
+        naoLidasRef.current = r.nao_lidas;
+        setNaoLidas(r.nao_lidas);
+        if (
+          !inicial &&
+          anteriores !== null &&
+          r.nao_lidas > anteriores &&
+          abaRef.current !== 'avisos'
+        ) {
+          const nova = r.notificacoes.find((n) => !n.lida);
+          setAvisoNovo(nova ? nova.titulo : 'Você tem um aviso novo');
+        }
+      } catch {
+        // Falha temporaria nao derruba a sessao nem o badge.
+      }
+    }
+    void consultar(true);
+    const intervalo = setInterval(() => void consultar(false), 30000);
+    const assinatura = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') void consultar(false);
+    });
+    return () => {
+      ativo = false;
+      clearInterval(intervalo);
+      assinatura.remove();
+    };
+  }, [aluno, bloqueado]);
+
+  useEffect(() => {
+    if (!avisoNovo) return;
+    const relogio = setTimeout(() => setAvisoNovo(null), 8000);
+    return () => clearTimeout(relogio);
+  }, [avisoNovo]);
 
   if (restaurando) {
     return (
@@ -83,6 +124,19 @@ function Conteudo() {
 
   return (
     <View style={styles.fundo}>
+      {avisoNovo ? (
+        <Pressable
+          style={styles.faixaAviso}
+          onPress={() => {
+            setAvisoNovo(null);
+            setCatalogoAberto(false);
+            setAba('avisos');
+          }}
+        >
+          <Text style={styles.faixaAvisoTexto}>🔔 {avisoNovo}</Text>
+          <Text style={styles.faixaAvisoAbrir}>Abrir</Text>
+        </Pressable>
+      ) : null}
       <View style={styles.area}>
         {catalogoAberto ? (
           <CatalogoScreen aoVoltar={() => setCatalogoAberto(false)} />
@@ -98,7 +152,12 @@ function Conteudo() {
         ) : aba === 'pagamento' ? (
           <PagamentoScreen />
         ) : aba === 'avisos' ? (
-          <AvisosScreen aoMudarNaoLidas={setNaoLidas} />
+          <AvisosScreen
+            aoMudarNaoLidas={(n) => {
+              naoLidasRef.current = n;
+              setNaoLidas(n);
+            }}
+          />
         ) : (
           <MaisScreen aoAbrirCatalogo={() => setCatalogoAberto(true)} />
         )}
@@ -146,6 +205,17 @@ export default function App() {
 const styles = StyleSheet.create({
   fundo: { flex: 1, backgroundColor: colors.bg },
   area: { flex: 1 },
+  faixaAviso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: colors.accent,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  faixaAvisoTexto: { color: '#111111', fontWeight: '700', flex: 1 },
+  faixaAvisoAbrir: { color: '#111111', fontWeight: '900' },
   barraAbas: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
