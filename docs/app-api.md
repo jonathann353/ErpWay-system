@@ -1,0 +1,56 @@
+# API do aplicativo WayGym (`/api/app/v1/`)
+
+Base do app nativo (React Native + Expo, pasta `app/`), aluno
+primeiro. Mesmas regras do sistema web: nenhum endpoint recebe
+`cod_aluno` de fora, o escopo de tenant nasce do token e os
+dados vêm dos mesmos serviços das telas.
+
+## Autenticação
+
+- `POST /api/app/v1/login/` `{username, password, dispositivo}`
+  — mesma conta do web, mesmo rate limit e mensagem única.
+  Instrutor/admin recebem 403 (app é do aluno nesta fase).
+- Resposta: `access_token` (15 min), `refresh_token` (30 dias),
+  `expira_em_segundos`, `aluno {cod_aluno, nome, academia_nome}`.
+- `POST /api/app/v1/refresh/` `{refresh_token}` — rotaciona:
+  cada uso emite par novo e invalida o refresh anterior.
+  Reuso de refresh antigo revoga a família inteira (sinal de
+  token roubado); o caminho é entrar de novo com a senha.
+- `POST /api/app/v1/logout/` Bearer + `{refresh_token}` —
+  revoga a família; o acesso ainda dentro da validade também
+  para de funcionar na hora.
+- Sem migration nova: a família do refresh mora em
+  `plataforma_dispositivo_confiavel` (0016) com papel
+  `aluno_app`, só hash HMAC do identificador. Banco pré-0016
+  usa o cache compartilhado com o mesmo contrato.
+- No aparelho: tokens só no cofre do sistema
+  (`expo-secure-store`), senha nunca é guardada, biometria
+  opcional para reabrir o app.
+- Aluno inativado ou academia suspensa depois do login: a API
+  recusa e revoga a família.
+
+## Endpoints do aluno (Bearer)
+
+| Rota | O que devolve/faz |
+| --- | --- |
+| `GET eu/` | aluno, plano, KPIs, treino de hoje, última avaliação, pagamento |
+| `GET treinos/` | treinos com exercícios e GIF do catálogo |
+| `POST exercicios/<id>/concluir/` | conclusão definitiva (não desmarca) |
+| `GET catalogo/` | catálogo WayGym com `gif_url` |
+| `GET avaliacoes/` | histórico, gráfico peso/IMC, diferenças |
+| `GET notificacoes/?desde=` | avisos Nova/Lida do próprio aluno |
+| `POST notificacoes/lidas/` | marca lidas (`{ids}` ou todas) |
+| `GET pagamentos/` | plano, histórico e Pix pendente |
+| `POST pagamentos/pix/` | gera Pix pelo gateway da academia (banco direto inclusive), valor do plano no servidor |
+| `POST pagamentos/pix/cancelar/` | cancela o próprio Pix pendente |
+
+Erros: `{erro: "...", codigo: "..."}`. `401 sessao_expirada`
+pede refresh (uma tentativa) ou novo login; `429 rate_limit`
+pede aguardar um minuto.
+
+## Rodar o app no celular (Expo Go)
+
+Ver `app/README.md`: instalar o Expo Go, `npm install` em
+`app/`, apontar `EXPO_PUBLIC_API_URL` para o IP da máquina na
+mesma rede Wi-Fi (servidor local) ou para o staging depois do
+deploy, `npx expo start` e escanear o QR.

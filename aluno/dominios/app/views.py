@@ -1,0 +1,570 @@
+"""API /api/app/v1/ do aplicativo WayGym (aluno).
+
+Mesmas regras do web, sem sessao de navegador: login reaproveita
+contas.servicos.autenticar (rate limit, mensagem unica, dono
+separado, academia operante), dados vem dos mesmos servicos das
+telas (dados_perfil, treinos, notificacoes, gerar_pix) e o
+escopo de tenant nasce do token, nunca do corpo do pedido.
+Aluno so ve o dele: nenhum endpoint recebe cod_aluno de fora.
+"""
+
+import json
+import logging
+from datetime import date, datetime
+from decimal import Decimal
+
+from django.core.cache import cache
+from django.db import DatabaseError
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+from ..academia import servicos_telas
+from ..contas import servicos as contas_servicos
+from ..contas.autenticacao import ip_cliente
+from ..core import base, servicos_notificacoes, tenant
+from ..core.base import formatar_brl, limpar_none, status_bool
+from ..core.servicos import ContextoOperacao, ErroDominio
+from ..pagamentos import servicos as pagamentos_servicos
+from ..treinos import servicos as treinos_servicos
+from . import tokens
+
+logger = logging.getLogger(__name__)
+
+LIMITE_CORPO = 16 * 1024
+# Teto por usuario/IP na API autenticada: app legitimo fica bem
+# abaixo; abuso vira 429 sem derrubar o resto do sistema.
+LIMITE_PEDIDOS_MINUTO = 300
+
+
+def _resposta(dados, status=200):
+    resposta = JsonResponse(dados, status=status)
+    resposta["Cache-Control"] = "no-store"
+    return resposta
+
+
+def _erro(mensagem, status=400, codigo=None):
+    dados = {"erro": mensagem}
+    if codigo:
+        dados["codigo"] = codigo
+    return _resposta(dados, status=status)
+
+
+def _corpo(request):
+    if len(request.body or b"") > LIMITE_CORPO:
+        raise ValueError("corpo grande demais")
+    if not request.body:
+        return {}
+    dados = json.loads(request.body.decode("utf-8"))
+    if not isinstance(dados, dict):
+        raise ValueError("corpo nao e objeto")
+    return dados
+
+
+def _metodo(request, esperado):
+    if request.method != esperado:
+        return _erro("Método não permitido.", status=405)
+    return None
+
+
+def _rate_limit(chave):
+    janela = int(__import__("time").time() // 60)
+    chave_cache = f"app-rate:{chave}:{janela}"
+    try:
+        atual = cache.get(chave_cache) or 0
+        if atual >= LIMITE_PEDIDOS_MINUTO:
+            return False
+        cache.set(chave_cache, atual + 1, timeout=70)
+    except Exception:
+        # Cache fora do ar nao fecha o app; o login continua com
+        # a trava propria de forca bruta.
+        return True
+    return True
+
+
+def _academia(academia_id):
+    if not academia_id:
+        return None
+    from ...models_plataforma import Academia
+    from ..contas import convites
+    try:
+        return (Academia.objects.using(convites.alias())
+                .filter(pk=academia_id).first())
+    except DatabaseError:
+        return None
+
+
+def _autenticar(request):
+    """Claims do Bearer ou None; familia revogada nao passa."""
+    cabecalho = request.headers.get("Authorization", "")
+    if not cabecalho.startswith("Bearer "):
+        return None
+    claims = tokens.ler_acesso(cabecalho[7:].strip())
+    if claims is None:
+        return None
+    if not _rate_limit(f"u{claims.get('sub')}"):
+        return "rate"
+    return claims
+
+
+def _contexto(claims, request):
+    academia = _academia(claims.get("academia_id"))
+    nome = claims.get("nome") or "Aluno"
+    contexto = ContextoOperacao(
+        academia=academia,
+        ator=("aluno", claims["cod_aluno"], nome),
+        usuario_id=claims["sub"],
+        username="",
+        tenant_vinculado=bool(claims.get("academia_id")),
+        base_url=request.build_absolute_uri("/").rstrip("/"),
+    )
+    # Notificacao com o ator certo, mesma matriz do web.
+    contexto.notificar = lambda *a, **k: servicos_notificacoes.gravar(
+        contexto, base.supabase, *a, **k)
+    return contexto
+
+
+def _com_aluno(view):
+    """Autentica, abre escopo do tenant e revalida o aluno."""
+    def embrulho(request, *args, **kwargs):
+        claims = _autenticar(request)
+        if claims == "rate":
+            return _erro(
+                "Muitas requisições. Aguarde um minuto.",
+                status=429, codigo="rate_limit")
+        if claims is None:
+            return _erro(
+                "Sessão expirada. Entre novamente.",
+                status=401, codigo="sessao_expirada")
+        with tenant.escopo(claims.get("academia_id")):
+            # Aluno inativado ou academia suspensa depois do login
+            # nao continua operando pelo app.
+            linha = base._linha(
+                "aluno", "cod_aluno", claims["cod_aluno"])
+            if linha and status_bool(linha.get("status")) is False:
+                tokens.revogar_familia(claims.get("familia"))
+                return _erro(
+                    "Sessão expirada. Entre novamente.",
+                    status=401, codigo="sessao_expirada")
+            academia = _academia(claims.get("academia_id"))
+            if claims.get("academia_id") and (
+                    academia is None or not academia.operante):
+                return _erro(
+                    "A academia está indisponível no momento.",
+                    status=403, codigo="academia_indisponivel")
+            try:
+                return view(request, claims, *args, **kwargs)
+            except ErroDominio as erro:
+                return _erro(
+                    erro.mensagem or "Não foi possível concluir.",
+                    status=erro.status if erro.status >= 400 else 400)
+            except Exception:
+                logger.exception("Erro na API do app")
+                return _erro(
+                    "Não foi possível concluir agora. "
+                    "Tente de novo em alguns minutos.", status=500)
+    return csrf_exempt(embrulho)
+
+
+def _serializar(valor):
+    if isinstance(valor, (datetime, date)):
+        return valor.isoformat()
+    if isinstance(valor, Decimal):
+        return float(valor)
+    if isinstance(valor, dict):
+        return {k: _serializar(v) for k, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_serializar(v) for v in valor]
+    if hasattr(valor, "__dict__"):
+        return _serializar(vars(valor))
+    return valor
+
+
+def _rotulo_validade(valor):
+    if isinstance(valor, dict):
+        return valor.get("rotulo") or ""
+    return valor or ""
+
+
+def _treino_json(treino):
+    if not treino:
+        return None
+    return _serializar({
+        "cod_treino": treino.get("cod_treino"),
+        "tipo_treino": treino.get("tipo_treino") or "",
+        "objetivo": limpar_none(treino.get("objetivo")),
+        "observacoes": limpar_none(treino.get("observacoes")),
+        "data_inicio": treino.get("data_inicio"),
+        "data_final": treino.get("data_final"),
+        "validade_status": _rotulo_validade(treino.get("validade_status")),
+        "conclusao": bool(treino.get("conclusao")),
+        "exercicios": [{
+            "cod_exercicio": ex.get("cod_exercicio"),
+            "nome_exercicio": ex.get("nome_exercicio") or "",
+            "serie": ex.get("serie"),
+            "repeticoes": ex.get("repeticoes"),
+            "carga": ex.get("carga"),
+            "intervalo": limpar_none(ex.get("intervalo")),
+            "observacao": limpar_none(ex.get("observacao")),
+            "concluido": bool(ex.get("concluido")),
+            "gif_url": ex.get("gif_url") or "",
+            "gif_instrucao": ex.get("gif_instrucao") or "",
+        } for ex in treino.get("exercicios") or []],
+    })
+
+
+def _avaliacao_json(avaliacao):
+    if avaliacao is None:
+        return None
+    dados = vars(avaliacao) if hasattr(avaliacao, "__dict__") \
+        else dict(avaliacao)
+    return _serializar({
+        "id": dados.get("id"),
+        "data_avaliacao": dados.get("data_avaliacao"),
+        "peso": dados.get("peso"),
+        "altura": dados.get("altura"),
+        "imc": dados.get("imc"),
+        "meta": dados.get("meta"),
+        "observacoes": limpar_none(dados.get("observacoes")),
+        "validade_ate": dados.get("validade_ate"),
+        "validade_status": _rotulo_validade(dados.get("validade_status")),
+    })
+
+
+def _pagamento_json(pagamento):
+    if not pagamento:
+        return None
+    return _serializar({
+        "status": pagamento.get("status") or "",
+        "valor": pagamento.get("valor"),
+        "valor_fmt": pagamento.get("valor_fmt")
+        or formatar_brl(pagamento.get("valor")),
+        "criado_em": pagamento.get("criado_em"),
+        "mp_payment_id": str(pagamento.get("mp_payment_id") or ""),
+    })
+
+
+def _plano_json(contexto_tela):
+    return {
+        "nome": limpar_none(contexto_tela.get("plano_nome")),
+        "valor_mensalidade": _serializar(
+            contexto_tela.get("valor_mensalidade")),
+        "valor_fmt": contexto_tela.get("valor_mensalidade_fmt") or "",
+    }
+
+
+# ---------------------------------------------------------------- login
+
+@csrf_exempt
+def login(request):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    username = str(dados.get("username") or "")[:150]
+    password = str(dados.get("password") or "")[:512]
+    if not username or not password:
+        return _erro("Informe usuário e senha.")
+    if not _rate_limit(f"login:{ip_cliente(request)}"):
+        return _erro(
+            "Muitas tentativas. Aguarde um minuto.",
+            status=429, codigo="rate_limit")
+    try:
+        resultado = contas_servicos.autenticar(
+            username, password, ip_cliente(request))
+    except ErroDominio as erro:
+        status = 429 if erro.status == 429 else 401
+        return _erro(erro.mensagem, status=status,
+                     codigo="login_recusado")
+    sessao = resultado.dados.get("sessao") or {}
+    if sessao.get("papel") != "aluno":
+        return _erro(
+            "Este aplicativo é do aluno. "
+            "Use o sistema web para o seu acesso.",
+            status=403, codigo="papel_sem_app")
+    par = tokens.iniciar_sessao(
+        sessao, rotulo=str(dados.get("dispositivo") or "")[:80])
+    return _resposta({
+        **par,
+        "aluno": {
+            "cod_aluno": sessao["cod_aluno"],
+            "nome": sessao.get("nome_exibicao") or "",
+            "academia_nome": sessao.get("academia_nome") or "",
+        },
+    })
+
+
+@csrf_exempt
+def refresh(request):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    if not _rate_limit(f"refresh:{ip_cliente(request)}"):
+        return _erro(
+            "Muitas tentativas. Aguarde um minuto.",
+            status=429, codigo="rate_limit")
+    rotacao = tokens.rotacionar_refresh(
+        str(dados.get("refresh_token") or ""))
+    if rotacao is None:
+        return _erro(
+            "Sessão expirada. Entre novamente.",
+            status=401, codigo="sessao_expirada")
+    sessao, par = rotacao
+    return _resposta({
+        **par,
+        "aluno": {
+            "cod_aluno": sessao["cod_aluno"],
+            "nome": sessao.get("nome_exibicao") or "",
+            "academia_nome": sessao.get("academia_nome") or "",
+        },
+    })
+
+
+@csrf_exempt
+def logout(request):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        dados = {}
+    claims = _autenticar(request)
+    if isinstance(claims, dict):
+        tokens.revogar_familia(claims.get("familia"))
+    tokens.revogar_por_refresh(str(dados.get("refresh_token") or ""))
+    return _resposta({"ok": True})
+
+
+# ---------------------------------------------------------------- dados
+
+@_com_aluno
+def eu(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    aluno = tela.get("aluno") or {}
+    treinos = tela.get("treinos") or []
+    exercicios = [ex for t in treinos
+                  for ex in t.get("exercicios") or []]
+    concluidos = sum(1 for ex in exercicios if ex.get("concluido"))
+    notificacoes = servicos_notificacoes.listar(
+        base.supabase, "aluno", claims["cod_aluno"], 0)
+    pix = tela.get("pix_pendente")
+    return _resposta({
+        "aluno": {
+            "cod_aluno": claims["cod_aluno"],
+            "nome": aluno.get("nome_completo")
+            or claims.get("nome") or "",
+            "academia_nome": claims.get("academia_nome") or "",
+            "nome_instrutor": aluno.get("nome_instrutor") or "",
+            "status": aluno.get("status") or "",
+        },
+        "plano": _plano_json(tela),
+        "kpis": {
+            "treinos_total": len(treinos),
+            "treinos_concluidos": sum(
+                1 for t in treinos if t.get("conclusao")),
+            "exercicios_total": len(exercicios),
+            "exercicios_concluidos": concluidos,
+            "progresso_percentual": (
+                round(100 * concluidos / len(exercicios))
+                if exercicios else 0),
+            "dias_restantes_treino": tela.get(
+                "dias_restantes_treino"),
+            "notificacoes_nao_lidas": notificacoes.get(
+                "nao_lidas", 0),
+        },
+        "treino_hoje": _treino_json(tela.get("treino_hoje")),
+        "treino_hoje_eh_hoje": bool(tela.get("treino_hoje_eh_hoje")),
+        "ultima_avaliacao": _avaliacao_json(
+            tela.get("ultima_avaliacao")),
+        "pagamento": {
+            "status": tela.get("status") or "",
+            "valor_fmt": tela.get("valor_mensalidade_fmt") or "",
+            "pix_pendente": _pagamento_json(pix),
+        },
+        "avisos_carregamento": erros,
+    })
+
+
+@_com_aluno
+def treinos(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    return _resposta({
+        "treinos": [_treino_json(t)
+                    for t in tela.get("treinos") or []],
+        "treino_hoje": _treino_json(tela.get("treino_hoje")),
+    })
+
+
+@_com_aluno
+def concluir_exercicio(request, claims, cod_exercicio):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    # Conclusao definitiva (regra de Jonathan): nao existe
+    # desmarcar, nem pelo app. O servico confere que o exercicio
+    # e do treino deste aluno e notifica o instrutor.
+    resultado = treinos_servicos.marcar_exercicio(
+        _contexto(claims, request), cod_exercicio,
+        claims["cod_aluno"], True)
+    nivel = resultado.dados.get("nivel")
+    if nivel == "error":
+        return _erro(resultado.mensagem, status=400)
+    return _resposta({
+        "ok": True, "concluido": True,
+        "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def catalogo(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    return _resposta({
+        "exercicios": treinos_servicos.catalogo_exercicios(),
+    })
+
+
+@_com_aluno
+def avaliacoes(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    return _resposta(_serializar({
+        "avaliacoes": [_avaliacao_json(a)
+                       for a in tela.get("avaliacoes") or []],
+        "ultima_avaliacao": _avaliacao_json(
+            tela.get("ultima_avaliacao")),
+        "grafico": {
+            "labels": tela.get("grafico_labels") or [],
+            "pesos": tela.get("grafico_pesos") or [],
+            "imcs": tela.get("grafico_imcs") or [],
+        },
+        "peso_diferenca": tela.get("peso_diferenca"),
+        "imc_diferenca": tela.get("imc_diferenca"),
+        "meta_peso": tela.get("meta_peso"),
+    }))
+
+
+@_com_aluno
+def notificacoes(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    try:
+        desde = int(request.GET.get("desde") or 0)
+    except (TypeError, ValueError):
+        desde = 0
+    desde = min(max(desde, 0), 10 ** 18)
+    dados = servicos_notificacoes.listar(
+        base.supabase, "aluno", claims["cod_aluno"], desde)
+    return _resposta({
+        "notificacoes": [{
+            "id": item.get("id"),
+            "tipo": item.get("tipo") or "",
+            "titulo": item.get("titulo") or "",
+            "mensagem": item.get("mensagem") or "",
+            "quando": item.get("quando") or "",
+            "criado_em": item.get("quando") or "",
+            "lida": bool(item.get("lida")),
+            "nova": not item.get("lida"),
+        } for item in dados.get("itens") or []],
+        "nao_lidas": dados.get("nao_lidas", 0),
+        "ultimo_id": dados.get("ultimo_id", desde),
+        "disponivel": bool(dados.get("disponivel")),
+    })
+
+
+@_com_aluno
+def notificacoes_lidas(request, claims):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    resultado = servicos_notificacoes.marcar_lidas(
+        base.supabase, "aluno", claims["cod_aluno"], dados)
+    return _resposta(resultado)
+
+
+@_com_aluno
+def pagamentos(request, claims):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    _erros, tela = servicos_telas.dados_perfil(claims["cod_aluno"])
+    return _resposta({
+        "plano": _plano_json(tela),
+        "pagamentos": [_pagamento_json(p)
+                       for p in tela.get("pagamentos") or []],
+        "pix_pendente": _pagamento_json(tela.get("pix_pendente")),
+        "status": tela.get("status") or "",
+    })
+
+
+@_com_aluno
+def gerar_pix(request, claims):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    # Mesmo servico do botao do aluno no web: valor do plano no
+    # servidor, gateway da academia (banco direto inclusive),
+    # modulo pix_manual e somente-leitura conferidos la dentro.
+    contexto = _contexto(claims, request)
+    academia = contexto.academia
+    contexto.modulos = {
+        "pix_manual": (
+            academia.modulo_ativo("pix_manual")
+            if academia is not None
+            else not claims.get("academia_id")),
+    }
+    resultado = pagamentos_servicos.gerar_pix(
+        contexto, claims["cod_aluno"], {})
+    dados = resultado.dados
+    return _resposta({
+        "qr_code": dados.get("qr_code") or "",
+        "qr_code_base64": dados.get("qr_code_base64") or "",
+        "status": dados.get("status") or "pending",
+        "valor": _serializar(dados.get("valor")),
+        "valor_fmt": formatar_brl(dados.get("valor")),
+        "mp_payment_id": str(dados.get("mp_payment_id") or ""),
+        "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def cancelar_pix(request, claims):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    mp_payment_id = str(dados.get("mp_payment_id") or "")[:200]
+    if not mp_payment_id:
+        return _erro("Informe o Pix pendente para cancelar.")
+    resultado = pagamentos_servicos.cancelar_pix(
+        _contexto(claims, request), claims["cod_aluno"],
+        mp_payment_id)
+    return _resposta({
+        "ok": True,
+        "status": resultado.dados.get("status") or "",
+        "mensagem": resultado.mensagem,
+    })

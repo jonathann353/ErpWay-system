@@ -1,4 +1,5 @@
 from django.urls import path
+from .dominios.app import views as app_views
 from .dominios.academia import importacao_views, relatorios
 from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import animacao as animacao_views
@@ -14,6 +15,31 @@ from .dominios.plataforma import views_dono as plataforma_views
 from .dominios.treinos import views as treinos_views
 
 urlpatterns = [
+    # API do aplicativo WayGym (aluno): token curto + refresh
+    # rotativo revogavel, so os dados do proprio aluno.
+    path('api/app/v1/login/', app_views.login, name='app_login'),
+    path('api/app/v1/refresh/', app_views.refresh,
+         name='app_refresh'),
+    path('api/app/v1/logout/', app_views.logout, name='app_logout'),
+    path('api/app/v1/eu/', app_views.eu, name='app_eu'),
+    path('api/app/v1/treinos/', app_views.treinos,
+         name='app_treinos'),
+    path('api/app/v1/exercicios/<int:cod_exercicio>/concluir/',
+         app_views.concluir_exercicio, name='app_concluir_exercicio'),
+    path('api/app/v1/catalogo/', app_views.catalogo,
+         name='app_catalogo'),
+    path('api/app/v1/avaliacoes/', app_views.avaliacoes,
+         name='app_avaliacoes'),
+    path('api/app/v1/notificacoes/', app_views.notificacoes,
+         name='app_notificacoes'),
+    path('api/app/v1/notificacoes/lidas/',
+         app_views.notificacoes_lidas, name='app_notificacoes_lidas'),
+    path('api/app/v1/pagamentos/', app_views.pagamentos,
+         name='app_pagamentos'),
+    path('api/app/v1/pagamentos/pix/', app_views.gerar_pix,
+         name='app_gerar_pix'),
+    path('api/app/v1/pagamentos/pix/cancelar/',
+         app_views.cancelar_pix, name='app_cancelar_pix'),
     # Fase 6: textos legais publicos e saude do sistema.
     path('privacidade/', lgpd_views.privacidade,
          name='privacidade'),
