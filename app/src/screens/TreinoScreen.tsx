@@ -40,6 +40,7 @@ import {
 import {
   cargasDoTreino,
   diaFuturo,
+  filtrarExerciciosDoDia,
   percentualDoDia,
   treinoExibicaoDoDia,
   treinoParaDia,
@@ -567,22 +568,20 @@ export default function TreinoScreen({
 
   function selecionarDia(dia: Date) {
     if (!mesmoDia(dia, diaSelecionado)) vibrar(12);
+    // Busca/filtro sao daquele dia: trocar de dia (semana ou
+    // calendario) limpa os dois e fecha a folha, para os cards
+    // abaixo corresponderem ao dia recem-selecionado.
+    setBusca('');
+    setFiltro('todos');
+    setExercicioSheet(null);
     setDiaSelecionado(meioDia(dia));
   }
 
-  const exerciciosVisiveis = useMemo(() => {
-    const termo = semAcento(busca.trim());
-    return (treinoDia?.exercicios ?? [])
-      .map((exercicio, indiceOriginal) => ({ exercicio, indiceOriginal }))
-      .filter(({ exercicio }) => {
-        if (filtro === 'pendentes' && exercicio.concluido) return false;
-        if (filtro === 'concluidos' && !exercicio.concluido) return false;
-        if (!termo) return true;
-        return semAcento(
-          `${exercicio.nome_exercicio} ${exercicio.observacao ?? ''}`,
-        ).includes(termo);
-      });
-  }, [treinoDia, busca, filtro]);
+  // Somente os exercicios do treino do dia selecionado.
+  const exerciciosVisiveis = useMemo(
+    () => filtrarExerciciosDoDia(treinoDia, busca, filtro),
+    [treinoDia, busca, filtro],
+  );
 
   const treinoAbertoBruto =
     treinoAberto === null
@@ -964,7 +963,7 @@ export default function TreinoScreen({
                 style={styles.busca}
                 value={busca}
                 onChangeText={setBusca}
-                placeholder="Buscar exercício neste treino…"
+                placeholder="Buscar exercício deste dia…"
                 placeholderTextColor={colors.mutedFraco}
                 autoCapitalize="none"
                 returnKeyType="search"
@@ -981,17 +980,17 @@ export default function TreinoScreen({
               contentContainerStyle={styles.filtros}
             >
               <Chip
-                texto="Todos"
+                texto={`Todos (${treinoDia.exercicios.length})`}
                 ativo={filtro === 'todos'}
                 aoTocar={() => setFiltro('todos')}
               />
               <Chip
-                texto="Pendentes"
+                texto={`Pendentes (${treinoDia.exercicios.filter((e) => !e.concluido).length})`}
                 ativo={filtro === 'pendentes'}
                 aoTocar={() => setFiltro('pendentes')}
               />
               <Chip
-                texto="Concluídos"
+                texto={`Concluídos (${treinoDia.exercicios.filter((e) => e.concluido).length})`}
                 ativo={filtro === 'concluidos'}
                 aoTocar={() => setFiltro('concluidos')}
               />
@@ -1000,14 +999,14 @@ export default function TreinoScreen({
           </Entrada>
 
           <Secao
-            titulo={`Exercícios · ${treinoDia.tipo_treino}`}
+            titulo={`Exercícios do dia · ${treinoDia.tipo_treino}`}
             acao={`${exerciciosVisiveis.length} de ${treinoDia.exercicios.length}`}
           />
           {exerciciosVisiveis.length === 0 ? (
             <EstadoVazio
               icone="⌕"
               titulo="Nenhum exercício encontrado"
-              texto="Nada neste treino bate com a busca ou o filtro. Limpe para ver todos."
+              texto="Nada nos exercícios deste dia bate com a busca ou o filtro. Limpe para ver todos os exercícios do dia."
             />
           ) : (
             <View style={styles.lista}>
@@ -1109,7 +1108,7 @@ export default function TreinoScreen({
         </Entrada>
       ) : null}
 
-      {proximoTreino ? (
+      {treinoDia && proximoTreino ? (
         <Botao
           texto="Ver próximo treino ›"
           variante="secundario"

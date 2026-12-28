@@ -332,3 +332,37 @@ export function percentualDoDia(
   if (diaFuturo(dia, referencia)) return 0;
   return percentualDoTreino(treino);
 }
+
+export type FiltroExerciciosDia = 'todos' | 'pendentes' | 'concluidos';
+
+function semAcentoBusca(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Busca e filtros valem somente para os exercicios do treino
+ * daquele dia selecionado (semana ou calendario). Sem treino no
+ * dia devolve vazio: a tela mostra so o card indicativo
+ * (Treinos nao lancados/expiraram), sem busca, filtro ou lista.
+ */
+export function filtrarExerciciosDoDia(
+  treinoDoDia: Treino | null,
+  busca: string,
+  filtro: FiltroExerciciosDia,
+): { exercicio: Treino['exercicios'][number]; indiceOriginal: number }[] {
+  if (!treinoDoDia) return [];
+  const termo = semAcentoBusca(busca.trim());
+  return treinoDoDia.exercicios
+    .map((exercicio, indiceOriginal) => ({ exercicio, indiceOriginal }))
+    .filter(({ exercicio }) => {
+      if (filtro === 'pendentes' && exercicio.concluido) return false;
+      if (filtro === 'concluidos' && !exercicio.concluido) return false;
+      if (!termo) return true;
+      return semAcentoBusca(
+        `${exercicio.nome_exercicio} ${exercicio.observacao ?? ''}`,
+      ).includes(termo);
+    });
+}
