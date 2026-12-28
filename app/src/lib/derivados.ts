@@ -272,22 +272,40 @@ export function diaFuturo(dia: Date, referencia = new Date()): boolean {
 }
 
 /**
- * Treino marcado para o dia: o lancado mais recente cujo periodo
- * (inicio ate validade) cobre o dia. Sem periodo cobrindo, nao ha
- * treino marcado naquele dia - a tela mostra o card indicativo.
+ * Treino marcado para o dia.
+ *
+ * A validade (inicio ate data_final) NAO espalha o treino pelos
+ * dias futuros: dia que ainda nao chegou so tem treino se um
+ * treino foi lancado exatamente para aquele dia (data_inicio =
+ * dia, programado). Sem isso, dia futuro nao tem treino marcado
+ * - a tela mostra so o card indicativo (sem treino / treinos nao
+ * lancados), sem contador, timer, filtros, exercicio ou grafico
+ * do treino de hoje vazando para amanha.
+ *
+ * Hoje e dias passados mostram o treino vigente naquele dia: o
+ * lancado mais recente cujo periodo cobre o dia. E assim que o
+ * treino de hoje continua certo sem virar treino de todo dia.
  */
 export function treinoParaDia(
   treinos: Treino[],
   dia: Date,
+  referencia = new Date(),
 ): Treino | null {
   const alvo = meioDia(dia).getTime();
+  const futuro = diaFuturo(dia, referencia);
   let escolhido: Treino | null = null;
   let inicioEscolhido = -Infinity;
   for (const treino of treinos) {
     const inicio = parseDataTreino(treino.data_inicio);
-    if (!inicio || inicio.getTime() > alvo) continue;
-    const fim = parseDataTreino(treino.data_final);
-    if (fim && fim.getTime() < alvo) continue;
+    if (!inicio) continue;
+    if (futuro) {
+      // Futuro: so o treino lancado para esse dia exato.
+      if (inicio.getTime() !== alvo) continue;
+    } else {
+      if (inicio.getTime() > alvo) continue;
+      const fim = parseDataTreino(treino.data_final);
+      if (fim && fim.getTime() < alvo) continue;
+    }
     if (inicio.getTime() >= inicioEscolhido) {
       escolhido = treino;
       inicioEscolhido = inicio.getTime();

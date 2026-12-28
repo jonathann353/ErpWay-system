@@ -19,6 +19,9 @@ class DiaSemTreinoAppTests(SimpleTestCase):
         cls.tela = (raiz / "app/src/screens/TreinoScreen.tsx").read_text(
             encoding="utf-8"
         )
+        cls.derivados = (raiz / "app/src/lib/derivados.ts").read_text(
+            encoding="utf-8"
+        )
 
     def test_sem_treino_so_card_indicativo(self):
         tela = self.tela
@@ -56,6 +59,26 @@ class DiaSemTreinoAppTests(SimpleTestCase):
             "setDescansando(null)",
         ):
             self.assertIn(trecho, selecionar)
+
+    def test_validade_nao_espalha_treino_para_dia_futuro(self):
+        # Pedido de Jonathan (2026-12-28): treino valido de 27/12 a
+        # 27/01 aparecia programado em 29, 30, 31... Dia futuro so
+        # tem treino lancado exatamente para aquele dia; nos outros
+        # some tudo e fica o card indicativo. Hoje/passado seguem
+        # mostrando o treino vigente daquele dia.
+        corpo = self.derivados.split("export function treinoParaDia", 1)[1]
+        corpo = corpo.split("\n}\n", 1)[0]
+        self.assertIn("const futuro = diaFuturo(dia, referencia);", corpo)
+        self.assertIn("if (inicio.getTime() !== alvo) continue;", corpo)
+        # O ramo futuro nao consulta a validade para cobrir o dia.
+        ramo_futuro = corpo.split("if (futuro) {", 1)[1].split("} else {", 1)[0]
+        self.assertNotIn("data_final", ramo_futuro)
+        # Percentual da semana sai da mesma regra: dia futuro sem
+        # treino lancado para ele e null (mostra "-"), nunca 0%/100%.
+        percentual = self.derivados.split(
+            "export function percentualDoDia", 1
+        )[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!treino) return null;", percentual)
 
     def test_folha_e_player_nao_vazam_para_dia_sem_treino(self):
         self.assertIn(
