@@ -15,13 +15,14 @@ from decimal import Decimal
 
 from django.core.cache import cache
 from django.db import DatabaseError
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from ..academia import servicos as academia_servicos
 from ..academia import servicos_telas
 from ..contas import servicos as contas_servicos
 from ..contas.autenticacao import ip_cliente
-from ..core import base, servicos_notificacoes, tenant
+from ..core import base, imagens, servicos_notificacoes, tenant
 from ..core.base import formatar_brl, limpar_none, status_bool
 from ..core.servicos import ContextoOperacao, ErroDominio
 from ..pagamentos import gateway as gateway_mod
@@ -530,6 +531,59 @@ def _documento_mascarado(valor):
     return f"***.***.***-{digitos[-2:]}"
 
 
+def _data_cadastro(aluno, claims):
+    """Data de cadastro do aluno em dd/mm/aaaa.
+
+    A tabela aluno nao tem coluna de cadastro no DDL atual;
+    quando a linha nao traz data, vale a criacao da conta de
+    acesso do proprio aluno (auth_user.date_joined), que e
+    quando o cadastro dele passou a existir no sistema.
+    Nunca inventa: sem nenhuma das duas, vazio honesto.
+    """
+    bruto = (aluno.get("data_cadastro") or aluno.get("criado_em")
+             or aluno.get("created_at"))
+    if bruto:
+        texto = str(bruto).strip()
+        try:
+            return datetime.strptime(texto, "%d/%m/%Y").strftime(
+                "%d/%m/%Y")
+        except ValueError:
+            pass
+        try:
+            return datetime.fromisoformat(
+                texto.replace("Z", "+00:00")).strftime("%d/%m/%Y")
+        except ValueError:
+            return limpar_none(texto)
+    try:
+        from django.contrib.auth import get_user_model
+        usuario = (get_user_model().objects.using(imagens.alias())
+                   .filter(pk=claims.get("sub"))
+                   .values("date_joined").first())
+    except Exception:
+        usuario = None
+    joined = (usuario or {}).get("date_joined")
+    return joined.strftime("%d/%m/%Y") if joined else ""
+
+
+def _foto_url_app(claims, aluno):
+    """Foto do proprio aluno para o app (Bearer, nao sessao).
+
+    Foto guardada sai pela rota do app, versionada pelo hash;
+    foto legada so se for https. Sem foto, vazio e o app
+    mostra as iniciais.
+    """
+    academia_id = claims.get("academia_id")
+    if academia_id:
+        meta = imagens.metadado(
+            academia_id, imagens.TIPO_POR_PAPEL["aluno"],
+            claims["cod_aluno"])
+        if meta:
+            versao = (meta.get("hash_sha256") or "")[:12]
+            return f"/api/app/v1/eu/foto/?v={versao}"
+    legada = limpar_none(aluno.get("foto_url") or aluno.get("foto"))
+    return legada if legada.startswith("https://") else ""
+
+
 def _eu_json(claims, erros, tela, notificacoes):
     # Payload do /eu/ a partir de um dados_perfil ja carregado:
     # o /inicio/ reusa sem reler o perfil inteiro por tela.
@@ -554,8 +608,10 @@ def _eu_json(claims, erros, tela, notificacoes):
                 aluno.get("documento") or aluno.get("cpf")),
             "data_nascimento": _serializar(
                 aluno.get("data_nascimento")),
-            "data_cadastro": limpar_none(aluno.get("data_cadastro")),
-            "objetivo": limpar_none(aluno.get("objetivo")),
+            # Objetivo e metrica do instrutor na ficha, nao
+            # campo do cadastro do aluno: nao vai para o app.
+            "data_cadastro": _data_cadastro(aluno, claims),
+            "foto_url": _foto_url_app(claims, aluno),
         },
         "plano": _plano_json(tela),
         "kpis": {
@@ -699,6 +755,110 @@ def eu(request, claims):
     notificacoes = servicos_notificacoes.listar(
         base.supabase, "aluno", claims["cod_aluno"], 0)
     return _resposta(_eu_json(claims, erros, tela, notificacoes))
+
+
+@_com_aluno
+def eu_contato(request, claims):
+    """Aluno altera o proprio e-mail/telefone (Meus dados).
+
+    Mesma trava do web: editar_aluno com eh_proprio_aluno so
+    aceita contato (e nome, que aqui vai o atual); documento,
+    plano, instrutor e status nao mudam nem via corpo forjado.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    email = str(dados.get("email") or "").strip()
+    telefone = str(dados.get("telefone") or "").strip()
+    if not email:
+        return _erro("Informe seu e-mail.")
+    digitos = "".join(c for c in telefone if c.isdigit())
+    if len(digitos) < 10 or len(digitos) > 15:
+        return _erro("Informe um telefone válido com DDD.")
+    linha = base._linha("aluno", "cod_aluno", claims["cod_aluno"])
+    if not linha:
+        return _erro("Não foi possível concluir.", status=403)
+
+    def revogar(papel, codigo, antes, novos):
+        contas_servicos.revogar_convite_se_mudou(
+            claims.get("academia_id"), claims.get("sub"), "",
+            papel, codigo, antes, novos)
+
+    resultado = academia_servicos.editar_aluno(
+        _contexto(claims, request), claims["cod_aluno"],
+        {"nome": linha.get("nome") or "", "email": email,
+         "telefone": telefone},
+        eh_admin=False, eh_proprio_aluno=True,
+        revogar_convite_se_mudou=revogar)
+    nivel = resultado.dados.get("nivel")
+    if nivel == "error":
+        return _erro(resultado.mensagem, status=400)
+    return _resposta({
+        "ok": True,
+        "mensagem": "Seus dados foram atualizados.",
+        "email": email.lower(), "telefone": telefone,
+    })
+
+
+@_com_aluno
+def eu_foto(request, claims):
+    """Foto de perfil do proprio aluno: ver (GET) e trocar.
+
+    POST multipart com o arquivo em "foto": mesma validacao e
+    recorte do web (JPEG/PNG/WebP ate 5 MB, quadrada, sem
+    EXIF), guardada na academia do token. GET devolve os
+    bytes so para o titular autenticado pelo app.
+    """
+    academia_id = claims.get("academia_id")
+    tipo = imagens.TIPO_POR_PAPEL["aluno"]
+    if request.method == "GET":
+        achado = imagens.bytes_imagem(
+            academia_id, tipo, claims["cod_aluno"])
+        if not achado:
+            return _erro("Sem foto de perfil.", status=404)
+        dados_bytes, mime, hash_sha256 = achado
+        resposta = HttpResponse(dados_bytes, content_type=mime)
+        resposta["ETag"] = f'"{hash_sha256}"'
+        resposta["Cache-Control"] = "private, max-age=3600"
+        resposta["X-Content-Type-Options"] = "nosniff"
+        return resposta
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        processada = imagens.processar_foto(request.FILES.get("foto"))
+        registro = imagens.salvar(
+            academia_id, tipo, claims["cod_aluno"], processada)
+    except imagens.ErroImagem as erro:
+        return _erro(str(erro), status=400)
+    versao = (registro.hash_sha256 or "")[:12]
+    return _resposta({
+        "ok": True, "mensagem": "Foto de perfil atualizada.",
+        "foto_url": f"/api/app/v1/eu/foto/?v={versao}",
+    })
+
+
+@_com_aluno
+def eu_foto_remover(request, claims):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        removida = imagens.remover(
+            claims.get("academia_id"),
+            imagens.TIPO_POR_PAPEL["aluno"], claims["cod_aluno"])
+    except imagens.ErroImagem as erro:
+        return _erro(str(erro), status=400)
+    return _resposta({
+        "ok": True, "removida": bool(removida),
+        "mensagem": ("Foto de perfil removida." if removida
+                     else "Você não tinha foto de perfil."),
+        "foto_url": "",
+    })
 
 
 @_com_aluno

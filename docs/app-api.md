@@ -34,7 +34,9 @@ dados vêm dos mesmos serviços das telas.
 | Rota | O que devolve/faz |
 | --- | --- |
 | `GET inicio/` | abertura numa chamada: eu + treinos + avaliações + pagamentos + notificações (um `dados_perfil` só; o app guarda em cache curto por tela) |
-| `GET eu/` | aluno (com meu cadastro: e-mail, telefone, documento mascarado, nascimento, cadastro, objetivo), plano, KPIs, treino de hoje, última avaliação, pagamento |
+| `GET eu/` | aluno (com meu cadastro: e-mail, telefone, documento mascarado, nascimento, aluno desde com data de cadastro, foto_url; objetivo é métrica do instrutor e não vai ao app), plano, KPIs, treino de hoje, última avaliação, pagamento |
+| `POST eu/contato/` | aluno altera o próprio e-mail/telefone (mesma trava do web; documento/plano/status não mudam pelo app) |
+| `GET eu/foto/` · `POST eu/foto/` · `POST eu/foto/remover/` | foto de perfil do próprio aluno: ver bytes (Bearer), trocar (multipart `foto`, mesma validação/recorte do web) e remover |
 | `GET treinos/` | treinos com exercícios e GIF do catálogo |
 | `POST exercicios/<id>/concluir/` | conclusão definitiva (não desmarca) |
 | `GET catalogo/` | catálogo WayGym com `gif_url` |

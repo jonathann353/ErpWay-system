@@ -1,11 +1,14 @@
-import React, { useCallback } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import {
   Avatar,
+  Botao,
   Card,
   Carregando,
+  Dialogo,
   Entrada,
   EstadoErro,
   Secao,
@@ -14,8 +17,10 @@ import {
   formatarData,
   styles as ui,
   useDados,
+  vibrar,
+  type DialogoDados,
 } from '../components/ui';
-import { colors, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
 import { comReais } from './HomeScreen';
 
 function Linha({
@@ -33,16 +38,50 @@ function Linha({
   );
 }
 
+function CampoEditavel({
+  rotulo,
+  valor,
+  aoMudar,
+  erro,
+  teclado,
+  placeholder,
+}: {
+  rotulo: string;
+  valor: string;
+  aoMudar: (texto: string) => void;
+  erro?: string;
+  teclado?: 'email-address' | 'phone-pad';
+  placeholder: string;
+}) {
+  return (
+    <View style={styles.campo}>
+      <Text style={[styles.campoRotulo, erro ? styles.campoErroTexto : null]}>
+        {rotulo}
+      </Text>
+      <TextInput
+        value={valor}
+        onChangeText={aoMudar}
+        keyboardType={teclado}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={placeholder}
+        placeholderTextColor={colors.mutedFraco}
+        style={[styles.campoEntrada, erro ? styles.campoErroBorda : null]}
+        accessibilityLabel={rotulo}
+      />
+      {erro ? <Text style={styles.campoErroTexto}>{erro}</Text> : null}
+    </View>
+  );
+}
+
 /**
  * Meus dados / meu cadastro: a mesma tela, completa. Aberta
  * pelo card de perfil (foto no cabecalho) ou pela Configuracao.
- * Documento vem mascarado do servidor.
+ * Documento vem mascarado do servidor. O aluno altera o
+ * proprio e-mail, telefone e foto de perfil aqui; objetivo e
+ * metrica do instrutor e nao aparece no cadastro dele.
  */
-export default function MeusDadosScreen({
-  aoAbrirPagamento,
-}: {
-  aoAbrirPagamento?: () => void;
-}) {
+export default function MeusDadosScreen() {
   const { aluno } = useAuth();
   const buscar = useCallback(async (forcar: boolean) => {
     const inicio = await api.inicio(forcar);
@@ -50,6 +89,21 @@ export default function MeusDadosScreen({
   }, []);
   const { dados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
+  const [email, setEmail] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [erros, setErros] = useState<{ email?: string; telefone?: string }>(
+    {},
+  );
+  const [salvando, setSalvando] = useState(false);
+  const [enviandoFoto, setEnviandoFoto] = useState(false);
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+
+  const emailServidor = dados?.eu.aluno.email ?? '';
+  const telefoneServidor = dados?.eu.aluno.telefone ?? '';
+  useEffect(() => {
+    setEmail(emailServidor);
+    setTelefone(telefoneServidor);
+  }, [emailServidor, telefoneServidor]);
 
   if (carregando) return <Carregando texto="Carregando seus dados…" />;
   if (erro || !dados) {
@@ -65,6 +119,124 @@ export default function MeusDadosScreen({
 
   const { eu } = dados;
   const nome = eu.aluno.nome ?? aluno?.nome ?? 'Aluno';
+  const alterado =
+    email.trim().toLowerCase() !== emailServidor.trim().toLowerCase() ||
+    telefone.trim() !== telefoneServidor.trim();
+
+  const salvar = async () => {
+    const novosErros: typeof erros = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      novosErros.email = 'Informe um e-mail válido.';
+    }
+    const digitos = telefone.replace(/\D/g, '');
+    if (digitos.length < 10 || digitos.length > 15) {
+      novosErros.telefone = 'Informe um telefone válido com DDD.';
+    }
+    setErros(novosErros);
+    if (Object.keys(novosErros).length > 0) return;
+    setSalvando(true);
+    try {
+      const resposta = await api.atualizarContato(
+        email.trim(),
+        telefone.trim(),
+      );
+      vibrar();
+      await recarregar(true);
+      setDialogo({
+        titulo: 'Dados atualizados',
+        mensagem: resposta.mensagem,
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } catch (e) {
+      setDialogo({
+        titulo: 'Não foi possível salvar',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '!',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const trocarFoto = async () => {
+    const permissao = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissao.granted) {
+      setDialogo({
+        titulo: 'Foto de perfil',
+        mensagem:
+          'Para trocar a foto, permita o acesso às suas fotos nas configurações do aparelho.',
+        icone: '◎',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+      return;
+    }
+    const escolha = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    const uri = escolha.assets?.[0]?.uri;
+    if (escolha.canceled || !uri) return;
+    setEnviandoFoto(true);
+    try {
+      const resposta = await api.enviarFoto(uri);
+      vibrar();
+      await recarregar(true);
+      setDialogo({
+        titulo: 'Foto atualizada',
+        mensagem: resposta.mensagem,
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } catch (e) {
+      setDialogo({
+        titulo: 'Não foi possível enviar a foto',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '!',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } finally {
+      setEnviandoFoto(false);
+    }
+  };
+
+  const removerFoto = () => {
+    setDialogo({
+      titulo: 'Remover foto?',
+      mensagem: 'Sua foto de perfil será removida e voltam as iniciais.',
+      icone: '◎',
+      perigo: true,
+      textoConfirmar: 'Remover',
+      aoConfirmar: () => {
+        setDialogo(null);
+        void (async () => {
+          setEnviandoFoto(true);
+          try {
+            await api.removerFoto();
+            await recarregar(true);
+          } catch (e) {
+            setDialogo({
+              titulo: 'Não foi possível remover',
+              mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+              icone: '!',
+              somenteOk: true,
+              textoConfirmar: 'OK',
+            });
+          } finally {
+            setEnviandoFoto(false);
+          }
+        })();
+      },
+    });
+  };
 
   return (
     <Tela
@@ -76,7 +248,19 @@ export default function MeusDadosScreen({
       <Entrada>
         <Card destaque style={styles.perfil}>
           <View style={styles.perfilBrilho} />
-          <Avatar nome={nome} tamanho={76} />
+          <Pressable
+            onPress={() => void trocarFoto()}
+            disabled={enviandoFoto}
+            accessibilityLabel="Trocar foto de perfil"
+            style={styles.fotoToque}
+          >
+            <Avatar nome={nome} tamanho={84} fotoUrl={eu.aluno.foto_url} />
+            <View style={styles.fotoSelo}>
+              <Text style={styles.fotoSeloTexto}>
+                {enviandoFoto ? '…' : '✎'}
+              </Text>
+            </View>
+          </Pressable>
           <Text style={styles.nome}>{nome}</Text>
           <Text style={ui.muted}>{eu.aluno.academia_nome}</Text>
           <View style={styles.selos}>
@@ -90,6 +274,19 @@ export default function MeusDadosScreen({
               />
             ) : null}
           </View>
+          <View style={styles.fotoAcoes}>
+            <Text
+              style={styles.fotoAcao}
+              onPress={() => void trocarFoto()}
+            >
+              {eu.aluno.foto_url ? 'Trocar foto' : 'Adicionar foto'}
+            </Text>
+            {eu.aluno.foto_url ? (
+              <Text style={styles.fotoRemover} onPress={removerFoto}>
+                Remover foto
+              </Text>
+            ) : null}
+          </View>
         </Card>
       </Entrada>
 
@@ -98,9 +295,28 @@ export default function MeusDadosScreen({
         <Card style={styles.grupo}>
           <Linha rotulo="Nome completo" valor={nome} />
           <View style={styles.divisor} />
-          <Linha rotulo="E-mail" valor={eu.aluno.email} />
-          <View style={styles.divisor} />
-          <Linha rotulo="Telefone" valor={eu.aluno.telefone} />
+          <CampoEditavel
+            rotulo="E-mail"
+            valor={email}
+            aoMudar={(texto) => {
+              setEmail(texto);
+              setErros((atual) => ({ ...atual, email: undefined }));
+            }}
+            erro={erros.email}
+            teclado="email-address"
+            placeholder="seu@email.com"
+          />
+          <CampoEditavel
+            rotulo="Telefone"
+            valor={telefone}
+            aoMudar={(texto) => {
+              setTelefone(texto);
+              setErros((atual) => ({ ...atual, telefone: undefined }));
+            }}
+            erro={erros.telefone}
+            teclado="phone-pad"
+            placeholder="(51) 99999-9999"
+          />
           <View style={styles.divisor} />
           <Linha
             rotulo="Documento"
@@ -116,9 +332,14 @@ export default function MeusDadosScreen({
             }
           />
           <View style={styles.divisor} />
-          <Linha rotulo="Objetivo" valor={eu.aluno.objetivo} />
-          <View style={styles.divisor} />
           <Linha rotulo="Aluno desde" valor={eu.aluno.data_cadastro} />
+          {alterado ? (
+            <Botao
+              texto="Salvar alterações"
+              aoTocar={() => void salvar()}
+              carregando={salvando}
+            />
+          ) : null}
         </Card>
       </Entrada>
 
@@ -142,21 +363,7 @@ export default function MeusDadosScreen({
         </Card>
       </Entrada>
 
-      <Entrada atraso={210}>
-        <Card>
-          <Text style={styles.notaTitulo}>Algum dado errado?</Text>
-          <Text style={ui.muted}>
-            Para corrigir nome, contato ou documento, fale com a
-            recepção ou com seu instrutor: a alteração é feita no
-            cadastro da academia e aparece aqui.
-          </Text>
-          {aoAbrirPagamento ? (
-            <Text style={styles.link} onPress={aoAbrirPagamento}>
-              Ver mensalidade e pagamentos ›
-            </Text>
-          ) : null}
-        </Card>
-      </Entrada>
+      <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
     </Tela>
   );
 }
@@ -177,6 +384,28 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     opacity: 0.1,
   },
+  fotoToque: { position: 'relative' },
+  fotoSelo: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
+  fotoSeloTexto: { color: colors.onAccent, fontSize: 14, fontWeight: '900' },
+  fotoAcoes: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+    justifyContent: 'center',
+  },
+  fotoAcao: { color: colors.accent, fontSize: 15, fontWeight: '900' },
+  fotoRemover: { color: colors.danger, fontSize: 15, fontWeight: '800' },
   nome: {
     color: colors.text,
     fontSize: 25,
@@ -200,6 +429,20 @@ const styles = StyleSheet.create({
   rotulo: { color: colors.muted, fontSize: 14, fontWeight: '700', width: 118 },
   valor: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1 },
   divisor: { height: 1, backgroundColor: colors.border },
-  notaTitulo: { color: colors.text, fontSize: 16, fontWeight: '800' },
-  link: { color: colors.accent, fontSize: 15, fontWeight: '900' },
+  campo: { paddingVertical: spacing.sm, gap: spacing.xs },
+  campoRotulo: { color: colors.muted, fontSize: 14, fontWeight: '700' },
+  campoEntrada: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 50,
+  },
+  campoErroBorda: { borderColor: colors.danger },
+  campoErroTexto: { color: colors.danger, fontSize: 13, fontWeight: '700' },
 });

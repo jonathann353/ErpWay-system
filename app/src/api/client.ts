@@ -289,6 +289,47 @@ async function leituraComCache<T>(
   return promessa;
 }
 
+export function cabecalhoAutorizacao(): Record<string, string> {
+  return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+}
+
+/** foto_url relativa vira endereco completo da API. */
+export function urlFoto(fotoUrl?: string | null): string | null {
+  if (!fotoUrl) return null;
+  return fotoUrl.startsWith('http') ? fotoUrl : `${API_URL}${fotoUrl}`;
+}
+
+async function requisicaoFoto(uri: string): Promise<{ foto_url: string; mensagem: string }> {
+  const formulario = new FormData();
+  const nome = uri.split('/').pop() || 'foto.jpg';
+  const extensao = nome.split('.').pop()?.toLowerCase() ?? 'jpg';
+  const tipo =
+    extensao === 'png' ? 'image/png' : extensao === 'webp' ? 'image/webp' : 'image/jpeg';
+  formulario.append('foto', { uri, name: nome, type: tipo } as unknown as Blob);
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), 30000);
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${API_URL}/api/app/v1/eu/foto/`, {
+      method: 'POST',
+      headers: { ...cabecalhoAutorizacao() },
+      body: formulario,
+      signal: controle.signal,
+    });
+  } catch {
+    throw new ApiError('Sem conexão para enviar a foto. Tente de novo.', 0);
+  } finally {
+    clearTimeout(relogio);
+  }
+  const dados = (await resposta.json().catch(() => null)) as
+    | { foto_url?: string; mensagem?: string; erro?: string }
+    | null;
+  if (!resposta.ok) {
+    throw new ApiError(dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`, resposta.status);
+  }
+  return { foto_url: dados?.foto_url ?? '', mensagem: dados?.mensagem ?? 'Foto atualizada.' };
+}
+
 export const api = {
   async login(username: string, password: string): Promise<LoginResposta> {
     const resposta = await requisicao<LoginResposta>(
@@ -470,6 +511,36 @@ export const api = {
       body: { assinatura_id: assinaturaId },
     });
     invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
+  // Meus dados: aluno altera o proprio e-mail/telefone.
+  atualizarContato: async (email: string, telefone: string) => {
+    const resposta = await requisicao<{
+      ok: boolean;
+      mensagem: string;
+      email: string;
+      telefone: string;
+    }>('/api/app/v1/eu/contato/', {
+      method: 'POST',
+      body: { email, telefone },
+    });
+    invalidarCache('inicio', 'eu');
+    return resposta;
+  },
+
+  enviarFoto: async (uri: string) => {
+    const resposta = await requisicaoFoto(uri);
+    invalidarCache('inicio', 'eu');
+    return resposta;
+  },
+
+  removerFoto: async () => {
+    const resposta = await requisicao<{ ok: boolean; mensagem: string; foto_url: string }>(
+      '/api/app/v1/eu/foto/remover/',
+      { method: 'POST', body: {} },
+    );
+    invalidarCache('inicio', 'eu');
     return resposta;
   },
 

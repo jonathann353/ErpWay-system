@@ -13,6 +13,8 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Image } from 'expo-image';
+import { cabecalhoAutorizacao, urlFoto } from '../api/client';
 import { colors, glowAmarelo, radius, sombra, spacing } from '../theme';
 
 export function vibrar(padrao: number | number[] = 18) {
@@ -227,13 +229,33 @@ export function Secao({
   );
 }
 
-export function Avatar({ nome, tamanho = 52 }: { nome: string; tamanho?: number }) {
+export function Avatar({
+  nome,
+  tamanho = 52,
+  fotoUrl,
+}: {
+  nome: string;
+  tamanho?: number;
+  fotoUrl?: string | null;
+}) {
   const iniciais = nome
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join('');
+  const uri = urlFoto(fotoUrl);
+  if (uri) {
+    return (
+      <Image
+        source={{ uri, headers: cabecalhoAutorizacao() }}
+        style={{ width: tamanho, height: tamanho, borderRadius: tamanho / 2 }}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        accessibilityLabel={`Foto de ${nome}`}
+      />
+    );
+  }
   return (
     <View
       style={[

@@ -13,8 +13,10 @@ export interface Aluno extends AlunoResumo {
   /** Documento mascarado no servidor (so 2 ultimos digitos). */
   documento_mascarado?: string;
   data_nascimento?: string | null;
+  /** Data de cadastro ja formatada (dd/mm/aaaa) pelo servidor. */
   data_cadastro?: string | null;
-  objetivo?: string | null;
+  /** Foto de perfil (rota do app ou https legada); vazio = iniciais. */
+  foto_url?: string | null;
 }
 
 export interface Tokens {

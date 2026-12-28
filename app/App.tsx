@@ -119,6 +119,7 @@ function Conteudo() {
     planoValor: string | null;
     status: string;
     instrutor: string;
+    fotoUrl: string | null;
   } | null>(null);
   const [larguraBarra, setLarguraBarra] = useState(0);
   const naoLidasRef = useRef<number | null>(null);
@@ -248,6 +249,7 @@ function Conteudo() {
           planoValor: dados.eu.plano.valor_fmt,
           status: dados.eu.aluno.status,
           instrutor: dados.eu.aluno.nome_instrutor ?? '',
+          fotoUrl: dados.eu.aluno.foto_url ?? null,
         });
       })
       .catch(() => null);
@@ -292,7 +294,7 @@ function Conteudo() {
           onPress={() => setPerfilAberto(true)}
           accessibilityLabel="Abrir meu perfil"
         >
-          <Avatar nome={aluno.nome} tamanho={48} />
+          <Avatar nome={aluno.nome} tamanho={48} fotoUrl={resumo?.fotoUrl} />
           <View style={styles.cabecalhoTexto}>
             <Text style={styles.cabecalhoSaudacao} numberOfLines={1}>
               {saudacao}, {primeiroNome}
@@ -414,9 +416,7 @@ function Conteudo() {
             ) : extra === 'conquistas' ? (
               <ConquistasScreen />
             ) : (
-              <MeusDadosScreen
-                aoAbrirPagamento={() => trocarAba('pagar')}
-              />
+              <MeusDadosScreen />
             )}
           </View>
         ) : aba === 'inicio' ? (
@@ -463,7 +463,7 @@ function Conteudo() {
               >
                 <Text style={styles.perfilFecharTexto}>✕</Text>
               </Pressable>
-              <Avatar nome={aluno.nome} tamanho={76} />
+              <Avatar nome={aluno.nome} tamanho={76} fotoUrl={resumo?.fotoUrl} />
               <Text style={styles.perfilNome}>{aluno.nome}</Text>
               <Text style={styles.perfilAcademia}>
                 {aluno.academia_nome || 'WayGym'}

@@ -141,7 +141,7 @@ export default function ConfiguracaoScreen({
         <Entrada>
           <Pressionavel aoTocar={aoAbrirMeusDados}>
             <Card destaque style={styles.perfilLinha}>
-              <Avatar nome={nome} tamanho={56} />
+              <Avatar nome={nome} tamanho={56} fotoUrl={eu?.aluno.foto_url} />
               <View style={styles.linhaTexto}>
                 <Text style={styles.nome}>{nome}</Text>
                 <Text style={ui.muted}>

@@ -6,12 +6,14 @@ Reuso de refresh antigo revoga a familia; logout derruba
 tambem o acesso ainda valido; instrutor/admin nao entram.
 """
 
+import io
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
@@ -654,6 +656,89 @@ class AppReorganizacaoTests(AppApiBase):
         destinatarios = gravar.call_args[0][2]
         self.assertEqual(destinatarios, [("admin", None)])
         self.assertEqual(gravar.call_args[0][3], "plano_anual")
+
+    def test_eu_sem_objetivo_e_aluno_desde_com_data(self):
+        # Objetivo e metrica do instrutor, fora do cadastro do
+        # aluno; "aluno desde" mostra a data de cadastro (conta).
+        from django.utils import timezone
+        self.usuario_aluno.date_joined = timezone.make_aware(
+            timezone.datetime(2026, 11, 3, 10, 0))
+        self.usuario_aluno.save(update_fields=["date_joined"])
+        par = self.login()
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.academia.servicos_telas"
+                "._catalogo_gifs", return_value=[]):
+            eu = self.get_token("app_eu", par["access_token"]).json()
+        self.assertNotIn("objetivo", eu["aluno"])
+        self.assertEqual(eu["aluno"]["data_cadastro"], "03/11/2026")
+        self.assertIn("foto_url", eu["aluno"])
+
+    def test_aluno_altera_email_e_telefone_proprios(self):
+        par = self.login()
+        from aluno.dominios.academia import servicos as academia_servicos
+        with patch.object(base, "supabase", self.fake()), patch.object(
+                academia_servicos.escritas_orm, "atualizar_aluno",
+                return_value=1) as atualizar:
+            resposta = self.post_json(
+                "app_eu_contato",
+                {"email": "Nova.Maria@Exemplo.com",
+                 "telefone": "51 98888-7777",
+                 # Forjado: nao muda plano/status pelo app.
+                 "plano": 999, "status": False},
+                token=par["access_token"])
+            invalido = self.post_json(
+                "app_eu_contato",
+                {"email": "sem-arroba", "telefone": "123"},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(
+            resposta.json()["email"], "nova.maria@exemplo.com")
+        # A escrita vai so para o proprio aluno, so com contato:
+        # plano/status forjados no corpo nao entram no update.
+        self.assertEqual(atualizar.call_count, 1)
+        cod, dados = atualizar.call_args[0][:2]
+        self.assertEqual(cod, self.aluno_a.cod_aluno)
+        self.assertEqual(dados["email"], "nova.maria@exemplo.com")
+        self.assertEqual(dados["telefone"], "51 98888-7777")
+        self.assertNotIn("Cod_plano", dados)
+        self.assertNotIn("status", dados)
+        self.assertEqual(invalido.status_code, 400)
+
+    def test_contato_sem_token_recusado(self):
+        self.assertEqual(
+            self.post_json(
+                "app_eu_contato",
+                {"email": "a@b.com", "telefone": "51 99999-0000"})
+            .status_code, 401)
+
+    def test_foto_enviar_ver_e_remover(self):
+        from PIL import Image
+        par = self.login()
+        buffer = io.BytesIO()
+        Image.new("RGB", (128, 96), (255, 196, 0)).save(
+            buffer, format="PNG")
+        arquivo = SimpleUploadedFile(
+            "foto.png", buffer.getvalue(), content_type="image/png")
+        with patch.object(base, "supabase", self.fake()):
+            envio = self.client.post(
+                reverse("app_eu_foto"), {"foto": arquivo},
+                HTTP_AUTHORIZATION=f"Bearer {par['access_token']}")
+            self.assertEqual(envio.status_code, 200, envio.content)
+            self.assertIn("/api/app/v1/eu/foto/",
+                          envio.json()["foto_url"])
+            ver = self.get_token("app_eu_foto", par["access_token"])
+            self.assertEqual(ver.status_code, 200)
+            self.assertEqual(ver["Content-Type"], "image/jpeg")
+            remover = self.post_json(
+                "app_eu_foto_remover", {}, token=par["access_token"])
+            self.assertTrue(remover.json()["removida"])
+            self.assertEqual(
+                self.get_token(
+                    "app_eu_foto", par["access_token"]).status_code,
+                404)
+        # Sem token nao ve nem troca foto.
+        self.assertEqual(
+            self.client.get(reverse("app_eu_foto")).status_code, 401)
 
     def test_plano_anual_sem_token_recusado(self):
         self.assertEqual(
