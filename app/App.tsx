@@ -1,9 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  AppState,
+  Easing,
+  PanResponder,
+  Pressable,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { Botao, Carregando } from './src/components/ui';
+import { Botao, vibrar } from './src/components/ui';
 import AvisosScreen from './src/screens/AvisosScreen';
 import CatalogoScreen from './src/screens/CatalogoScreen';
 import EvolucaoScreen from './src/screens/EvolucaoScreen';
@@ -12,15 +22,15 @@ import LoginScreen, { LogoW } from './src/screens/LoginScreen';
 import MaisScreen from './src/screens/MaisScreen';
 import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
-import { colors, spacing } from './src/theme';
+import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
-type Aba = 'inicio' | 'treino' | 'evolucao' | 'pagamento' | 'avisos' | 'mais';
+type Aba = 'inicio' | 'treino' | 'evolucao' | 'avisos' | 'mais';
+type TelaExtra = 'catalogo' | 'pagamento' | null;
 
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
   { id: 'evolucao', rotulo: 'Evolução', icone: '↗' },
-  { id: 'pagamento', rotulo: 'Pagamento', icone: '◉' },
   { id: 'avisos', rotulo: 'Avisos', icone: '🔔' },
   { id: 'mais', rotulo: 'Mais', icone: '•••' },
 ];
@@ -46,13 +56,35 @@ function TelaBloqueio() {
 
   return (
     <View style={styles.bloqueio}>
+      <View style={styles.brilho} />
       <LogoW />
-      <Text style={styles.bloqueioTitulo}>Olá, {aluno?.nome.split(' ')[0] ?? 'aluno'}</Text>
+      <Text style={styles.bloqueioTitulo}>
+        Olá, {aluno?.nome.split(' ')[0] ?? 'aluno'}
+      </Text>
       <Text style={styles.bloqueioTexto}>
         Use sua biometria para desbloquear o WayGym.
       </Text>
-      <Botao texto="Desbloquear" aoTocar={() => void tentar()} carregando={tentando} />
-      <Botao texto="Sair da conta" aoTocar={() => void sair()} variante="secundario" />
+      <Botao
+        texto="◎  Desbloquear"
+        aoTocar={() => void tentar()}
+        carregando={tentando}
+      />
+      <Botao
+        texto="Sair da conta"
+        aoTocar={() => void sair()}
+        variante="secundario"
+      />
+    </View>
+  );
+}
+
+function Abertura() {
+  return (
+    <View style={styles.abertura}>
+      <View style={styles.brilho} />
+      <LogoW tamanho={96} />
+      <Text style={styles.aberturaNome}>WayGym</Text>
+      <Text style={styles.aberturaTexto}>Abrindo seu treino…</Text>
     </View>
   );
 }
@@ -60,12 +92,79 @@ function TelaBloqueio() {
 function Conteudo() {
   const { aluno, restaurando, bloqueado } = useAuth();
   const [aba, setAba] = useState<Aba>('inicio');
-  const [catalogoAberto, setCatalogoAberto] = useState(false);
+  const [extra, setExtra] = useState<TelaExtra>(null);
   const [naoLidas, setNaoLidas] = useState(0);
   const [avisoNovo, setAvisoNovo] = useState<string | null>(null);
+  const [larguraBarra, setLarguraBarra] = useState(0);
   const naoLidasRef = useRef<number | null>(null);
   const abaRef = useRef<Aba>('inicio');
   abaRef.current = aba;
+  const extraRef = useRef<TelaExtra>(null);
+  extraRef.current = extra;
+
+  const transicao = useRef(new Animated.Value(1)).current;
+  const indicador = useRef(new Animated.Value(0)).current;
+  const faixa = useRef(new Animated.Value(0)).current;
+  const direcao = useRef(1);
+
+  function trocarAba(nova: Aba) {
+    const atual = ABAS.findIndex((a) => a.id === abaRef.current);
+    const destino = ABAS.findIndex((a) => a.id === nova);
+    direcao.current = destino >= atual ? 1 : -1;
+    setExtra(null);
+    if (nova !== abaRef.current) {
+      vibrar(10);
+      setAba(nova);
+    }
+  }
+  const trocarRef = useRef(trocarAba);
+  trocarRef.current = trocarAba;
+
+  // Transição de tela: entra deslizando do lado da navegação.
+  useEffect(() => {
+    transicao.setValue(0);
+    Animated.timing(transicao, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [aba, extra, transicao]);
+
+  useEffect(() => {
+    Animated.spring(indicador, {
+      toValue: ABAS.findIndex((a) => a.id === aba),
+      friction: 9,
+      tension: 90,
+      useNativeDriver: true,
+    }).start();
+  }, [aba, indicador]);
+
+  useEffect(() => {
+    Animated.spring(faixa, {
+      toValue: avisoNovo ? 1 : 0,
+      friction: 8,
+      tension: 80,
+      useNativeDriver: true,
+    }).start();
+  }, [avisoNovo, faixa]);
+
+  // Deslizar para o lado troca de aba, como nos apps nativos.
+  const gestoAbas = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) =>
+        extraRef.current === null &&
+        Math.abs(g.dx) > 42 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 2.2,
+      onPanResponderRelease: (_e, g) => {
+        if (Math.abs(g.dx) < 72) return;
+        const atual = ABAS.findIndex((a) => a.id === abaRef.current);
+        const destino = g.dx < 0 ? atual + 1 : atual - 1;
+        const abaDestino = ABAS[destino];
+        if (abaDestino) trocarRef.current(abaDestino.id);
+      },
+    }),
+  ).current;
 
   // Avisos chegando com o app aberto: consulta periodica e ao
   // voltar ao primeiro plano. Notificacao nova fora da aba
@@ -88,6 +187,7 @@ function Conteudo() {
           abaRef.current !== 'avisos'
         ) {
           const nova = r.notificacoes.find((n) => !n.lida);
+          vibrar([0, 70, 60, 70]);
           setAvisoNovo(nova ? nova.titulo : 'Você tem um aviso novo');
         }
       } catch {
@@ -112,45 +212,90 @@ function Conteudo() {
     return () => clearTimeout(relogio);
   }, [avisoNovo]);
 
-  if (restaurando) {
-    return (
-      <View style={styles.fundo}>
-        <Carregando texto="Abrindo o WayGym…" />
-      </View>
-    );
-  }
+  if (restaurando) return <Abertura />;
   if (!aluno) return <LoginScreen />;
   if (bloqueado) return <TelaBloqueio />;
+
+  const larguraAba = larguraBarra > 0 ? larguraBarra / ABAS.length : 0;
 
   return (
     <View style={styles.fundo}>
       {avisoNovo ? (
-        <Pressable
-          style={styles.faixaAviso}
-          onPress={() => {
-            setAvisoNovo(null);
-            setCatalogoAberto(false);
-            setAba('avisos');
-          }}
+        <Animated.View
+          style={[
+            styles.faixaAviso,
+            {
+              opacity: faixa,
+              transform: [
+                {
+                  translateY: faixa.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-90, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
         >
-          <Text style={styles.faixaAvisoTexto}>🔔 {avisoNovo}</Text>
-          <Text style={styles.faixaAvisoAbrir}>Abrir</Text>
-        </Pressable>
+          <Pressable
+            style={styles.faixaToque}
+            onPress={() => {
+              setAvisoNovo(null);
+              trocarAba('avisos');
+            }}
+          >
+            <Text style={styles.faixaIcone}>🔔</Text>
+            <View style={styles.faixaTextoCaixa}>
+              <Text style={styles.faixaRotulo}>Aviso novo</Text>
+              <Text style={styles.faixaTexto} numberOfLines={2}>
+                {avisoNovo}
+              </Text>
+            </View>
+            <Text style={styles.faixaAbrir}>Abrir ›</Text>
+          </Pressable>
+        </Animated.View>
       ) : null}
-      <View style={styles.area}>
-        {catalogoAberto ? (
-          <CatalogoScreen aoVoltar={() => setCatalogoAberto(false)} />
+
+      <Animated.View
+        style={[
+          styles.area,
+          {
+            opacity: transicao,
+            transform: [
+              {
+                translateX: transicao.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [34 * direcao.current, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+        {...gestoAbas.panHandlers}
+      >
+        {extra === 'catalogo' ? (
+          <CatalogoScreen aoVoltar={() => setExtra(null)} />
+        ) : extra === 'pagamento' ? (
+          <View style={styles.area}>
+            <Pressable
+              style={styles.voltarFlutuante}
+              onPress={() => setExtra(null)}
+              accessibilityLabel="Voltar"
+            >
+              <Text style={styles.voltarTexto}>‹</Text>
+            </Pressable>
+            <PagamentoScreen />
+          </View>
         ) : aba === 'inicio' ? (
           <HomeScreen
-            aoAbrirTreino={() => setAba('treino')}
-            aoAbrirPagamento={() => setAba('pagamento')}
+            aoAbrirTreino={() => trocarAba('treino')}
+            aoAbrirPagamento={() => setExtra('pagamento')}
+            aoAbrirEvolucao={() => trocarAba('evolucao')}
           />
         ) : aba === 'treino' ? (
-          <TreinoScreen aoAbrirCatalogo={() => setCatalogoAberto(true)} />
+          <TreinoScreen aoAbrirCatalogo={() => setExtra('catalogo')} />
         ) : aba === 'evolucao' ? (
           <EvolucaoScreen />
-        ) : aba === 'pagamento' ? (
-          <PagamentoScreen />
         ) : aba === 'avisos' ? (
           <AvisosScreen
             aoMudarNaoLidas={(n) => {
@@ -159,33 +304,67 @@ function Conteudo() {
             }}
           />
         ) : (
-          <MaisScreen aoAbrirCatalogo={() => setCatalogoAberto(true)} />
+          <MaisScreen
+            aoAbrirCatalogo={() => setExtra('catalogo')}
+            aoAbrirEvolucao={() => trocarAba('evolucao')}
+            aoAbrirPagamento={() => setExtra('pagamento')}
+          />
         )}
-      </View>
-      <View style={styles.barraAbas}>
-        {ABAS.map((item) => {
-          const ativa = aba === item.id && !catalogoAberto;
-          return (
-            <Pressable
-              key={item.id}
-              style={styles.aba}
-              onPress={() => {
-                setCatalogoAberto(false);
-                setAba(item.id);
-              }}
-            >
-              <View>
-                <Text style={[styles.abaIcone, ativa && styles.abaAtiva]}>{item.icone}</Text>
-                {item.id === 'avisos' && naoLidas > 0 ? (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeTexto}>{naoLidas > 9 ? '9+' : naoLidas}</Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={[styles.abaRotulo, ativa && styles.abaAtiva]}>{item.rotulo}</Text>
-            </Pressable>
-          );
-        })}
+      </Animated.View>
+
+      <View style={styles.barraCaixa}>
+        <View
+          style={styles.barraAbas}
+          onLayout={(e) => setLarguraBarra(e.nativeEvent.layout.width)}
+        >
+          {larguraAba > 0 && extra === null ? (
+            <Animated.View
+              style={[
+                styles.indicador,
+                {
+                  width: larguraAba - 12,
+                  transform: [
+                    {
+                      translateX: indicador.interpolate({
+                        inputRange: ABAS.map((_, i) => i),
+                        outputRange: ABAS.map((_, i) => i * larguraAba + 6),
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+          ) : null}
+          {ABAS.map((item) => {
+            const ativa = aba === item.id && extra === null;
+            return (
+              <Pressable
+                key={item.id}
+                style={styles.aba}
+                onPress={() => trocarAba(item.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: ativa }}
+                accessibilityLabel={item.rotulo}
+              >
+                <View>
+                  <Text style={[styles.abaIcone, ativa && styles.abaAtiva]}>
+                    {item.icone}
+                  </Text>
+                  {item.id === 'avisos' && naoLidas > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeTexto}>
+                        {naoLidas > 9 ? '9+' : naoLidas}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={[styles.abaRotulo, ativa && styles.abaAtiva]}>
+                  {item.rotulo}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
     </View>
   );
@@ -205,33 +384,114 @@ export default function App() {
 const styles = StyleSheet.create({
   fundo: { flex: 1, backgroundColor: colors.bg },
   area: { flex: 1 },
+  brilho: {
+    position: 'absolute',
+    right: -110,
+    top: -110,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: colors.accent,
+    opacity: 0.1,
+  },
+  abertura: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  aberturaNome: {
+    color: colors.text,
+    fontSize: 40,
+    fontWeight: '900',
+    letterSpacing: -1,
+    marginTop: spacing.md,
+  },
+  aberturaTexto: { color: colors.muted, fontSize: 15 },
   faixaAviso: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.md,
+    right: spacing.md,
+    zIndex: 20,
+    backgroundColor: colors.surfaceViva,
+    borderColor: colors.accentEscuro,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    ...sombra,
+  },
+  faixaToque: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: spacing.sm,
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    padding: spacing.md,
   },
-  faixaAvisoTexto: { color: '#111111', fontWeight: '700', flex: 1 },
-  faixaAvisoAbrir: { color: '#111111', fontWeight: '900' },
+  faixaIcone: { fontSize: 22 },
+  faixaTextoCaixa: { flex: 1, gap: 1 },
+  faixaRotulo: {
+    color: colors.accent,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  faixaTexto: { color: colors.text, fontWeight: '700', fontSize: 15 },
+  faixaAbrir: { color: colors.accent, fontWeight: '900' },
+  voltarFlutuante: {
+    position: 'absolute',
+    top: spacing.md,
+    right: spacing.md,
+    zIndex: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voltarTexto: { color: colors.text, fontSize: 30, fontWeight: '300', lineHeight: 32 },
+  barraCaixa: {
+    position: 'absolute',
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
+  },
   barraAbas: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
+    backgroundColor: 'rgba(23,23,28,0.96)',
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 30,
+    paddingVertical: 7,
+    ...sombra,
   },
-  aba: { flex: 1, alignItems: 'center', gap: 2, minHeight: 52, justifyContent: 'center' },
+  indicador: {
+    position: 'absolute',
+    top: 7,
+    bottom: 7,
+    left: 0,
+    borderRadius: 23,
+    backgroundColor: colors.accent,
+    ...glowAmarelo,
+  },
+  aba: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 1,
+    minHeight: 52,
+    justifyContent: 'center',
+    zIndex: 1,
+  },
   abaIcone: { color: colors.muted, fontSize: 20, textAlign: 'center' },
-  abaRotulo: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  abaAtiva: { color: colors.accent },
+  abaRotulo: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  abaAtiva: { color: colors.onAccent },
   badge: {
     position: 'absolute',
-    right: -14,
-    top: -4,
+    right: -15,
+    top: -5,
     backgroundColor: colors.danger,
     borderRadius: 999,
     minWidth: 18,
@@ -239,8 +499,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: colors.surface,
   },
-  badgeTexto: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  badgeTexto: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
   bloqueio: {
     flex: 1,
     backgroundColor: colors.bg,
@@ -248,6 +510,11 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
-  bloqueioTitulo: { color: colors.text, fontSize: 28, fontWeight: '800' },
-  bloqueioTexto: { color: colors.muted, fontSize: 16 },
+  bloqueioTitulo: {
+    color: colors.text,
+    fontSize: 30,
+    fontWeight: '900',
+    marginTop: spacing.md,
+  },
+  bloqueioTexto: { color: colors.muted, fontSize: 16, lineHeight: 22 },
 });

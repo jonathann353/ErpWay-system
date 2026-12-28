@@ -1,8 +1,14 @@
 # WayGym — app do aluno (React Native + Expo)
 
-App do aluno do WayGym: login, início com KPIs, treino com GIFs, catálogo,
-evolução, pagamento Pix e avisos. Consome a API `/api/app/v1/` do ERP
-(Django). Identidade grafite/preto + amarelo WayGym.
+App do aluno do WayGym, com experiência nativa (não é a página web
+encolhida): barra inferior flutuante com indicador animado e deslize
+para trocar de aba, início com anel de progresso e KPIs, treino
+imersivo exercício a exercício (GIF grande, deslize, timer de descanso
+com vibração e conclusão definitiva), catálogo em grade com folha de
+detalhe, evolução com gráfico de linha e faixa de IMC, pagamento em
+cartão do plano com Pix, avisos com filtro e faixa de aviso novo.
+Consome a API `/api/app/v1/` do ERP (Django). Identidade
+grafite/preto + amarelo WayGym.
 
 ## Testar no seu celular com Expo Go (roteiro)
 

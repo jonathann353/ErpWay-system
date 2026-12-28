@@ -1,14 +1,27 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  Vibration,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
-import { colors, radius, spacing } from '../theme';
+import { colors, glowAmarelo, radius, sombra, spacing } from '../theme';
+
+export function vibrar(padrao: number | number[] = 18) {
+  try {
+    Vibration.vibrate(padrao);
+  } catch {
+    // Aparelho sem vibração: segue sem erro.
+  }
+}
 
 export function useDados<T>(buscar: () => Promise<T>) {
   const [dados, setDados] = useState<T | null>(null);
@@ -42,15 +55,102 @@ export function useDados<T>(buscar: () => Promise<T>) {
   return { dados, setDados, carregando, atualizando, erro, recarregar: carregar };
 }
 
+/** Entrada animada em cascata: sobe e aparece, como app nativo. */
+export function Entrada({
+  atraso = 0,
+  children,
+  style,
+}: {
+  atraso?: number;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const progresso = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animacao = Animated.timing(progresso, {
+      toValue: 1,
+      duration: 520,
+      delay: atraso,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animacao.start();
+    return () => animacao.stop();
+  }, [progresso, atraso]);
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: progresso,
+          transform: [
+            {
+              translateY: progresso.interpolate({
+                inputRange: [0, 1],
+                outputRange: [22, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/** Toque com escala elástica e vibração curta. */
+export function Pressionavel({
+  aoTocar,
+  children,
+  style,
+  desabilitado = false,
+  rotulo,
+}: {
+  aoTocar?: () => void;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  desabilitado?: boolean;
+  rotulo?: string;
+}) {
+  const escala = useRef(new Animated.Value(1)).current;
+  const animar = (para: number) =>
+    Animated.spring(escala, {
+      toValue: para,
+      friction: 6,
+      tension: 220,
+      useNativeDriver: true,
+    }).start();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={rotulo}
+      disabled={desabilitado}
+      onPressIn={() => animar(0.965)}
+      onPressOut={() => animar(1)}
+      onPress={() => {
+        vibrar(10);
+        aoTocar?.();
+      }}
+    >
+      <Animated.View style={[style, { transform: [{ scale: escala }] }]}>
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export function Tela({
   titulo,
   subtitulo,
+  direita,
   atualizando,
   aoAtualizar,
   children,
 }: {
-  titulo: string;
+  titulo?: string;
   subtitulo?: string;
+  direita?: React.ReactNode;
   atualizando?: boolean;
   aoAtualizar?: () => void;
   children: React.ReactNode;
@@ -59,25 +159,107 @@ export function Tela({
     <ScrollView
       style={styles.tela}
       contentContainerStyle={styles.conteudo}
+      showsVerticalScrollIndicator={false}
       refreshControl={
         aoAtualizar ? (
           <RefreshControl
             refreshing={Boolean(atualizando)}
             onRefresh={aoAtualizar}
             tintColor={colors.accent}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.surfaceAlt}
           />
         ) : undefined
       }
     >
-      <Text style={styles.titulo}>{titulo}</Text>
-      {subtitulo ? <Text style={styles.subtitulo}>{subtitulo}</Text> : null}
+      {titulo ? (
+        <Entrada>
+          <View style={styles.cabecalho}>
+            <View style={styles.cabecalhoTexto}>
+              <Text style={styles.titulo}>{titulo}</Text>
+              {subtitulo ? <Text style={styles.subtitulo}>{subtitulo}</Text> : null}
+            </View>
+            {direita}
+          </View>
+        </Entrada>
+      ) : null}
       {children}
     </ScrollView>
   );
 }
 
-export function Card({ children, style }: { children: React.ReactNode; style?: object }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+export function Card({
+  children,
+  style,
+  destaque = false,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  destaque?: boolean;
+}) {
+  return (
+    <View style={[styles.card, destaque && styles.cardDestaque, style]}>{children}</View>
+  );
+}
+
+export function Secao({
+  titulo,
+  acao,
+  aoTocarAcao,
+}: {
+  titulo: string;
+  acao?: string;
+  aoTocarAcao?: () => void;
+}) {
+  return (
+    <View style={styles.secao}>
+      <Text style={styles.secaoTitulo}>{titulo}</Text>
+      {acao ? (
+        <Pressable onPress={aoTocarAcao} hitSlop={10}>
+          <Text style={styles.secaoAcao}>{acao} ›</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function Avatar({ nome, tamanho = 52 }: { nome: string; tamanho?: number }) {
+  const iniciais = nome
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
+  return (
+    <View
+      style={[
+        styles.avatar,
+        { width: tamanho, height: tamanho, borderRadius: tamanho / 2 },
+      ]}
+    >
+      <Text style={[styles.avatarTexto, { fontSize: tamanho * 0.36 }]}>
+        {iniciais || 'W'}
+      </Text>
+    </View>
+  );
+}
+
+export function Chip({
+  texto,
+  ativo = false,
+  aoTocar,
+}: {
+  texto: string;
+  ativo?: boolean;
+  aoTocar?: () => void;
+}) {
+  return (
+    <Pressionavel aoTocar={aoTocar}>
+      <View style={[styles.chip, ativo && styles.chipAtivo]}>
+        <Text style={[styles.chipTexto, ativo && styles.chipTextoAtivo]}>{texto}</Text>
+      </View>
+    </Pressionavel>
+  );
 }
 
 export function Botao({
@@ -95,73 +277,252 @@ export function Botao({
 }) {
   const inativo = desabilitado || carregando;
   return (
-    <Pressable
-      onPress={aoTocar}
-      disabled={inativo}
-      style={({ pressed }) => [
-        styles.botao,
-        variante === 'primario' && styles.botaoPrimario,
-        variante === 'secundario' && styles.botaoSecundario,
-        variante === 'perigo' && styles.botaoPerigo,
-        pressed && styles.botaoPressionado,
-        inativo && styles.botaoInativo,
-      ]}
-    >
-      {carregando ? (
-        <ActivityIndicator color={variante === 'primario' ? colors.onAccent : colors.accent} />
-      ) : (
-        <Text
-          style={[
-            styles.botaoTexto,
-            variante === 'primario' ? styles.botaoTextoPrimario : styles.botaoTextoSecundario,
-            variante === 'perigo' && styles.botaoTextoPerigo,
-          ]}
-        >
-          {texto}
-        </Text>
-      )}
-    </Pressable>
+    <Pressionavel aoTocar={aoTocar} desabilitado={inativo} rotulo={texto}>
+      <View
+        style={[
+          styles.botao,
+          variante === 'primario' && styles.botaoPrimario,
+          variante === 'secundario' && styles.botaoSecundario,
+          variante === 'perigo' && styles.botaoPerigo,
+          inativo && styles.botaoInativo,
+        ]}
+      >
+        {carregando ? (
+          <ActivityIndicator
+            color={variante === 'primario' ? colors.onAccent : colors.accent}
+          />
+        ) : (
+          <Text
+            style={[
+              styles.botaoTexto,
+              variante === 'primario'
+                ? styles.botaoTextoPrimario
+                : styles.botaoTextoSecundario,
+              variante === 'perigo' && styles.botaoTextoPerigo,
+            ]}
+          >
+            {texto}
+          </Text>
+        )}
+      </View>
+    </Pressionavel>
   );
 }
 
+function BlocoSkeleton({ altura, largura = '100%' }: { altura: number; largura?: string }) {
+  const pulso = useRef(new Animated.Value(0.35)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulso, {
+          toValue: 0.85,
+          duration: 650,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulso, {
+          toValue: 0.35,
+          duration: 650,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulso]);
+  return (
+    <Animated.View
+      style={[
+        styles.skeleton,
+        { height: altura, width: largura as never, opacity: pulso },
+      ]}
+    />
+  );
+}
+
+/** Esqueleto da tela enquanto carrega, sem spinner solto. */
 export function Carregando({ texto = 'Carregando…' }: { texto?: string }) {
   return (
-    <View style={styles.centro}>
-      <ActivityIndicator size="large" color={colors.accent} />
-      <Text style={styles.muted}>{texto}</Text>
+    <View style={styles.skeletonTela} accessibilityLabel={texto}>
+      <View style={styles.skeletonLinha}>
+        <BlocoSkeleton altura={52} largura="52%" />
+        <BlocoSkeleton altura={52} largura="20%" />
+      </View>
+      <BlocoSkeleton altura={190} />
+      <View style={styles.skeletonLinha}>
+        <BlocoSkeleton altura={96} largura="48%" />
+        <BlocoSkeleton altura={96} largura="48%" />
+      </View>
+      <BlocoSkeleton altura={130} />
+      <BlocoSkeleton altura={86} largura="72%" />
     </View>
   );
 }
 
-export function EstadoErro({ mensagem, aoTentar }: { mensagem: string; aoTentar: () => void }) {
+export function EstadoErro({
+  mensagem,
+  aoTentar,
+}: {
+  mensagem: string;
+  aoTentar: () => void;
+}) {
   return (
-    <Card>
-      <Text style={styles.erroTitulo}>Não foi possível carregar</Text>
-      <Text style={styles.muted}>{mensagem}</Text>
-      <Botao texto="Tentar de novo" aoTocar={aoTentar} variante="secundario" />
-    </Card>
+    <Entrada>
+      <Card>
+        <Text style={styles.erroIcone}>⚠</Text>
+        <Text style={styles.erroTitulo}>Não foi possível carregar</Text>
+        <Text style={styles.muted}>{mensagem}</Text>
+        <Botao texto="Tentar de novo" aoTocar={aoTentar} variante="secundario" />
+      </Card>
+    </Entrada>
   );
 }
 
-export function EstadoVazio({ titulo, texto }: { titulo: string; texto: string }) {
+export function EstadoVazio({
+  titulo,
+  texto,
+  icone = '◇',
+}: {
+  titulo: string;
+  texto: string;
+  icone?: string;
+}) {
   return (
-    <Card>
-      <Text style={styles.vazioTitulo}>{titulo}</Text>
-      <Text style={styles.muted}>{texto}</Text>
-    </Card>
+    <Entrada>
+      <Card style={styles.vazio}>
+        <Text style={styles.vazioIcone}>{icone}</Text>
+        <Text style={styles.vazioTitulo}>{titulo}</Text>
+        <Text style={[styles.muted, styles.vazioTexto]}>{texto}</Text>
+      </Card>
+    </Entrada>
   );
 }
 
-export function BarraProgresso({ percentual }: { percentual: number }) {
-  const largura = Math.max(0, Math.min(100, percentual));
+export function BarraProgresso({
+  percentual,
+  altura = 10,
+}: {
+  percentual: number;
+  altura?: number;
+}) {
+  const animado = useRef(new Animated.Value(0)).current;
+  const alvo = Math.max(0, Math.min(100, percentual));
+  useEffect(() => {
+    Animated.timing(animado, {
+      toValue: alvo,
+      duration: 800,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [animado, alvo]);
   return (
-    <View style={styles.barraFundo}>
-      <View style={[styles.barraCheia, { width: `${largura}%` }]} />
+    <View style={[styles.barraFundo, { height: altura, borderRadius: altura / 2 }]}>
+      <Animated.View
+        style={[
+          styles.barraCheia,
+          {
+            borderRadius: altura / 2,
+            width: animado.interpolate({
+              inputRange: [0, 100],
+              outputRange: ['0%', '100%'],
+            }),
+          },
+        ]}
+      />
     </View>
   );
 }
 
-/** Gráfico de barras simples em Views (sem biblioteca). */
+/** Anel de progresso animado, desenhado com meios-círculos. */
+export function AnelProgresso({
+  percentual,
+  tamanho = 132,
+  espessura = 13,
+  children,
+}: {
+  percentual: number;
+  tamanho?: number;
+  espessura?: number;
+  children?: React.ReactNode;
+}) {
+  const [graus, setGraus] = useState(0);
+  const animado = useRef(new Animated.Value(0)).current;
+  const alvo = Math.max(0, Math.min(100, percentual)) * 3.6;
+  useEffect(() => {
+    const id = animado.addListener(({ value }) => setGraus(value));
+    Animated.timing(animado, {
+      toValue: alvo,
+      duration: 1000,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+    return () => animado.removeListener(id);
+  }, [animado, alvo]);
+
+  const metade = (lado: 'direita' | 'esquerda', rotacao: number) => (
+    <View
+      style={{
+        position: 'absolute',
+        top: 0,
+        width: tamanho / 2,
+        height: tamanho,
+        overflow: 'hidden',
+        left: lado === 'direita' ? tamanho / 2 : 0,
+      }}
+    >
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: lado === 'direita' ? -tamanho / 2 : 0,
+          width: tamanho,
+          height: tamanho,
+          borderRadius: tamanho / 2,
+          borderWidth: espessura,
+          borderTopColor: colors.accent,
+          borderRightColor: colors.accent,
+          borderBottomColor: 'transparent',
+          borderLeftColor: 'transparent',
+          transform: [{ rotate: `${rotacao}deg` }],
+        }}
+      />
+    </View>
+  );
+
+  return (
+    <View style={{ width: tamanho, height: tamanho }}>
+      <View
+        style={{
+          position: 'absolute',
+          width: tamanho,
+          height: tamanho,
+          borderRadius: tamanho / 2,
+          borderWidth: espessura,
+          borderColor: colors.surfaceAlt,
+        }}
+      />
+      {metade('direita', 45 - 180 + Math.min(graus, 180))}
+      {graus > 180 ? metade('esquerda', 45 - 180 + graus) : null}
+      <View style={styles.anelCentro}>{children}</View>
+    </View>
+  );
+}
+
+function BarraAnimada({ altura, atraso }: { altura: number; atraso: number }) {
+  const animado = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(animado, {
+      toValue: altura,
+      duration: 700,
+      delay: atraso,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [animado, altura, atraso]);
+  return <Animated.View style={[styles.graficoBarra, { height: animado }]} />;
+}
+
 export function GraficoBarras({
   labels,
   valores,
@@ -171,7 +532,9 @@ export function GraficoBarras({
   valores: (number | null)[];
   unidade?: string;
 }) {
-  const numeros = valores.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const numeros = valores.filter(
+    (v): v is number => typeof v === 'number' && Number.isFinite(v),
+  );
   if (numeros.length === 0) {
     return <Text style={styles.muted}>Ainda sem dados para o gráfico.</Text>;
   }
@@ -179,23 +542,125 @@ export function GraficoBarras({
   const min = Math.min(...numeros);
   const faixa = max - min || 1;
   return (
+    <View style={styles.grafico}>
+      {valores.map((valor, i) => (
+        <View key={`${labels[i] ?? i}-${i}`} style={styles.graficoColuna}>
+          <Text style={styles.graficoValor}>
+            {valor === null ? '—' : `${valor}${unidade}`}
+          </Text>
+          <BarraAnimada
+            altura={valor === null ? 4 : 26 + ((valor - min) / faixa) * 78}
+            atraso={i * 70}
+          />
+          <Text style={styles.graficoLabel} numberOfLines={1}>
+            {labels[i] ?? ''}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Linha de evolução com pontos, desenhada por segmentos rotacionados. */
+export function GraficoLinha({
+  labels,
+  valores,
+  unidade = '',
+  altura = 150,
+}: {
+  labels: string[];
+  valores: (number | null)[];
+  unidade?: string;
+  altura?: number;
+}) {
+  const [largura, setLargura] = useState(0);
+  const pontos = valores
+    .map((v, i) => ({ v, i }))
+    .filter((p): p is { v: number; i: number } => p.v !== null && Number.isFinite(p.v));
+  if (pontos.length === 0) {
+    return <Text style={styles.muted}>Ainda sem dados para o gráfico.</Text>;
+  }
+  const max = Math.max(...pontos.map((p) => p.v));
+  const min = Math.min(...pontos.map((p) => p.v));
+  const faixa = max - min || 1;
+  const margem = 14;
+  const util = Math.max(0, largura - margem * 2);
+  const x = (i: number) =>
+    margem + (valores.length <= 1 ? util / 2 : (i / (valores.length - 1)) * util);
+  const y = (v: number) => 18 + (1 - (v - min) / faixa) * (altura - 52);
+  const ultimo = pontos[pontos.length - 1];
+
+  return (
     <View>
-      <View style={styles.grafico}>
-        {valores.map((valor, i) => {
-          const altura =
-            valor === null ? 0 : 24 + ((valor - min) / faixa) * 76;
-          return (
-            <View key={`${labels[i] ?? i}-${i}`} style={styles.graficoColuna}>
-              <Text style={styles.graficoValor}>
-                {valor === null ? '—' : `${valor}${unidade}`}
-              </Text>
-              <View style={[styles.graficoBarra, { height: altura }]} />
-              <Text style={styles.graficoLabel} numberOfLines={1}>
-                {labels[i] ?? ''}
-              </Text>
-            </View>
-          );
-        })}
+      <View
+        style={{ height: altura }}
+        onLayout={(e) => setLargura(e.nativeEvent.layout.width)}
+      >
+        {[0.25, 0.55, 0.85].map((f) => (
+          <View
+            key={f}
+            style={[styles.graficoGrade, { top: altura * f }]}
+          />
+        ))}
+        {largura > 0
+          ? pontos.slice(1).map((p, k) => {
+              const anterior = pontos[k];
+              if (!anterior) return null;
+              const x1 = x(anterior.i);
+              const y1 = y(anterior.v);
+              const x2 = x(p.i);
+              const y2 = y(p.v);
+              const comprimento = Math.hypot(x2 - x1, y2 - y1);
+              const angulo = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+              return (
+                <View
+                  key={p.i}
+                  style={[
+                    styles.graficoSegmento,
+                    {
+                      width: comprimento,
+                      left: (x1 + x2) / 2 - comprimento / 2,
+                      top: (y1 + y2) / 2 - 2,
+                      transform: [{ rotate: `${angulo}deg` }],
+                    },
+                  ]}
+                />
+              );
+            })
+          : null}
+        {largura > 0
+          ? pontos.map((p) => (
+              <View
+                key={`ponto-${p.i}`}
+                style={[
+                  styles.graficoPonto,
+                  p === ultimo && styles.graficoPontoUltimo,
+                  { left: x(p.i) - 5, top: y(p.v) - 5 },
+                ]}
+              />
+            ))
+          : null}
+        {largura > 0 && ultimo ? (
+          <Text
+            style={[
+              styles.graficoUltimoValor,
+              {
+                left: Math.min(Math.max(x(ultimo.i) - 30, 0), Math.max(largura - 64, 0)),
+                top: Math.max(y(ultimo.v) - 26, 0),
+              },
+            ]}
+          >
+            {ultimo.v}
+            {unidade}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.graficoRotulos}>
+        {labels.map((rotulo, i) => (
+          <Text key={`${rotulo}-${i}`} style={styles.graficoLabel} numberOfLines={1}>
+            {rotulo}
+          </Text>
+        ))}
       </View>
     </View>
   );
@@ -220,42 +685,150 @@ export function formatarDataHora(iso: string | null | undefined): string {
 
 export const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: colors.bg },
-  conteudo: { padding: spacing.md, paddingTop: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
-  titulo: { color: colors.text, fontSize: 28, fontWeight: '800' },
-  subtitulo: { color: colors.muted, fontSize: 15, marginTop: -spacing.sm },
+  conteudo: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.lg,
+    paddingBottom: 120,
+    gap: spacing.md,
+  },
+  cabecalho: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  cabecalhoTexto: { flex: 1, gap: 3 },
+  titulo: { color: colors.text, fontSize: 30, fontWeight: '900', letterSpacing: -0.5 },
+  subtitulo: { color: colors.muted, fontSize: 15 },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     padding: spacing.md,
     gap: spacing.sm,
+    ...sombra,
   },
+  cardDestaque: {
+    backgroundColor: colors.surfaceViva,
+    borderColor: colors.accentEscuro,
+  },
+  secao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  secaoTitulo: { color: colors.text, fontSize: 19, fontWeight: '800' },
+  secaoAcao: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  avatar: {
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...glowAmarelo,
+  },
+  avatarTexto: { color: colors.onAccent, fontWeight: '900' },
+  chip: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  chipAtivo: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipTexto: { color: colors.text, fontWeight: '700', fontSize: 14 },
+  chipTextoAtivo: { color: colors.onAccent },
   botao: {
-    minHeight: 52,
+    minHeight: 56,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
   },
-  botaoPrimario: { backgroundColor: colors.accent },
-  botaoSecundario: { backgroundColor: colors.surfaceAlt, borderColor: colors.border, borderWidth: 1 },
-  botaoPerigo: { backgroundColor: 'transparent', borderColor: colors.danger, borderWidth: 1 },
-  botaoPressionado: { opacity: 0.8 },
+  botaoPrimario: { backgroundColor: colors.accent, ...glowAmarelo },
+  botaoSecundario: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  botaoPerigo: {
+    backgroundColor: 'transparent',
+    borderColor: colors.danger,
+    borderWidth: 1,
+  },
   botaoInativo: { opacity: 0.45 },
-  botaoTexto: { fontSize: 16, fontWeight: '700' },
+  botaoTexto: { fontSize: 16, fontWeight: '800' },
   botaoTextoPrimario: { color: colors.onAccent },
   botaoTextoSecundario: { color: colors.text },
   botaoTextoPerigo: { color: colors.danger },
-  centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.lg },
+  skeletonTela: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    padding: spacing.md,
+    paddingTop: spacing.lg,
+    gap: spacing.md,
+  },
+  skeletonLinha: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  skeleton: { backgroundColor: colors.surfaceAlt, borderRadius: radius.md },
   muted: { color: colors.muted, fontSize: 15, lineHeight: 21 },
-  erroTitulo: { color: colors.danger, fontSize: 17, fontWeight: '700' },
-  vazioTitulo: { color: colors.text, fontSize: 17, fontWeight: '700' },
-  barraFundo: { height: 10, borderRadius: 5, backgroundColor: colors.surfaceAlt, overflow: 'hidden' },
-  barraCheia: { height: '100%', backgroundColor: colors.accent, borderRadius: 5 },
+  erroIcone: { color: colors.danger, fontSize: 26 },
+  erroTitulo: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  vazio: { alignItems: 'center', paddingVertical: spacing.lg },
+  vazioIcone: { color: colors.accent, fontSize: 34, fontWeight: '900' },
+  vazioTitulo: { color: colors.text, fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  vazioTexto: { textAlign: 'center' },
+  barraFundo: { backgroundColor: colors.surfaceAlt, overflow: 'hidden' },
+  barraCheia: { height: '100%', backgroundColor: colors.accent },
+  anelCentro: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
   grafico: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs, minHeight: 140 },
   graficoColuna: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
-  graficoBarra: { width: '70%', minWidth: 14, backgroundColor: colors.accent, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
+  graficoBarra: {
+    width: '68%',
+    minWidth: 14,
+    backgroundColor: colors.accent,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+  },
   graficoValor: { color: colors.text, fontSize: 11, fontWeight: '700' },
-  graficoLabel: { color: colors.muted, fontSize: 10 },
+  graficoLabel: { color: colors.mutedFraco, fontSize: 10, flex: 1, textAlign: 'center' },
+  graficoGrade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: colors.border,
+    opacity: 0.55,
+  },
+  graficoSegmento: {
+    position: 'absolute',
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.accent,
+  },
+  graficoPonto: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.bg,
+    borderWidth: 3,
+    borderColor: colors.accent,
+  },
+  graficoPontoUltimo: { backgroundColor: colors.accent },
+  graficoUltimoValor: {
+    position: 'absolute',
+    width: 64,
+    textAlign: 'center',
+    color: colors.accent,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  graficoRotulos: { flexDirection: 'row', marginTop: 2 },
 });

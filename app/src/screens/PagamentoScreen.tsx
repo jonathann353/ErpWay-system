@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Image, StyleSheet, Text } from 'react-native';
+import { Alert, Image, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../api/client';
 import type { PixResposta } from '../api/types';
@@ -7,14 +7,29 @@ import {
   Botao,
   Card,
   Carregando,
+  Entrada,
   EstadoErro,
   EstadoVazio,
+  Pressionavel,
+  Secao,
   Tela,
   formatarDataHora,
   styles as ui,
   useDados,
+  vibrar,
 } from '../components/ui';
-import { colors, radius } from '../theme';
+import { colors, radius, spacing } from '../theme';
+
+function seloStatus(status: string): { texto: string; cor: string; fundo: string } {
+  const s = status.toLowerCase();
+  if (s.includes('aprov') || s.includes('pago') || s.includes('paid'))
+    return { texto: '✓ Pago', cor: '#062B16', fundo: colors.success };
+  if (s.includes('pend'))
+    return { texto: '◷ Pendente', cor: colors.onAccent, fundo: colors.accent };
+  if (s.includes('cancel') || s.includes('recus') || s.includes('rejeit'))
+    return { texto: '✕ ' + status, cor: '#FFFFFF', fundo: colors.danger };
+  return { texto: status, cor: colors.text, fundo: colors.surfaceAlt };
+}
 
 export default function PagamentoScreen() {
   const buscar = useCallback(() => api.pagamentos(), []);
@@ -29,9 +44,13 @@ export default function PagamentoScreen() {
     setCopiado(false);
     try {
       setPixNovo(await api.gerarPix());
+      vibrar([0, 60, 50, 90]);
       await recarregar(true);
     } catch (e) {
-      Alert.alert('Não foi possível gerar o Pix', e instanceof Error ? e.message : 'Tente de novo.');
+      Alert.alert(
+        'Não foi possível gerar o Pix',
+        e instanceof Error ? e.message : 'Tente de novo.',
+      );
     } finally {
       setGerando(false);
     }
@@ -45,7 +64,10 @@ export default function PagamentoScreen() {
       await recarregar(true);
       Alert.alert('Pix cancelado', 'O Pix pendente foi cancelado.');
     } catch (e) {
-      Alert.alert('Não foi possível cancelar', e instanceof Error ? e.message : 'Tente de novo.');
+      Alert.alert(
+        'Não foi possível cancelar',
+        e instanceof Error ? e.message : 'Tente de novo.',
+      );
     } finally {
       setCancelando(false);
     }
@@ -53,7 +75,9 @@ export default function PagamentoScreen() {
 
   async function copiar(codigo: string) {
     await Clipboard.setStringAsync(codigo);
+    vibrar([0, 50, 40, 80]);
     setCopiado(true);
+    setTimeout(() => setCopiado(false), 2600);
   }
 
   if (carregando) return <Carregando texto="Carregando seu pagamento…" />;
@@ -77,95 +101,240 @@ export default function PagamentoScreen() {
       atualizando={atualizando}
       aoAtualizar={() => void recarregar(true)}
     >
-      <Card>
-        <Text style={styles.cardTitulo}>{dados.plano.nome ?? 'Sem plano ativo'}</Text>
-        {dados.plano.valor_fmt ? <Text style={styles.valor}>{dados.plano.valor_fmt}</Text> : null}
-        <Text style={ui.muted}>
-          {dados.plano.nome
-            ? 'Pague com Pix direto pelo app; a baixa é automática após a confirmação.'
-            : 'Fale com a recepção da sua academia para ativar um plano.'}
-        </Text>
-      </Card>
+      <Entrada atraso={60}>
+        <View style={styles.cartaoPlano}>
+          <View style={styles.cartaoBrilho} />
+          <View style={styles.cartaoTopo}>
+            <Text style={styles.cartaoMarca}>W</Text>
+            <Text style={styles.cartaoRotulo}>WayGym</Text>
+            <Text style={styles.cartaoPix}>◆ Pix</Text>
+          </View>
+          <Text style={styles.cartaoPlanoNome}>
+            {dados.plano.nome ?? 'Sem plano ativo'}
+          </Text>
+          {dados.plano.valor_fmt ? (
+            <Text style={styles.cartaoValor}>{dados.plano.valor_fmt}</Text>
+          ) : null}
+          <Text style={styles.cartaoTexto}>
+            {dados.plano.nome
+              ? 'Pague com Pix direto pelo app; a baixa é automática após a confirmação.'
+              : 'Fale com a recepção da sua academia para ativar um plano.'}
+          </Text>
+        </View>
+      </Entrada>
 
       {pendente ? (
-        <Card>
-          <Text style={styles.cardTitulo}>Pix pendente</Text>
-          {pendente.valor_fmt ? <Text style={styles.valor}>{pendente.valor_fmt}</Text> : null}
-          {qrBase64 ? (
-            <Image
-              source={{ uri: `data:image/png;base64,${qrBase64}` }}
-              style={styles.qr}
-              resizeMode="contain"
-            />
-          ) : (
-            <Text style={ui.muted}>
-              QR Code não disponível para este Pix. Use o código copia-e-cola abaixo ou cancele e
-              gere um novo.
-            </Text>
-          )}
-          {qrCodigo ? (
-            <>
-              <Text style={styles.codigo} numberOfLines={3} selectable>
-                {qrCodigo}
+        <Entrada atraso={140}>
+          <Card style={styles.pixCard}>
+            <View style={styles.pixTopo}>
+              <Text style={styles.cardTitulo}>Pix pendente</Text>
+              <View style={styles.seloPendente}>
+                <Text style={styles.seloPendenteTexto}>aguardando pagamento</Text>
+              </View>
+            </View>
+            {pendente.valor_fmt ? (
+              <Text style={styles.valor}>{pendente.valor_fmt}</Text>
+            ) : null}
+            {qrBase64 ? (
+              <View style={styles.qrCaixa}>
+                <Image
+                  source={{ uri: `data:image/png;base64,${qrBase64}` }}
+                  style={styles.qr}
+                  resizeMode="contain"
+                />
+              </View>
+            ) : (
+              <Text style={ui.muted}>
+                QR Code não disponível para este Pix. Use o código copia-e-cola
+                abaixo ou cancele e gere um novo.
               </Text>
+            )}
+            <Text style={[ui.muted, styles.pixDica]}>
+              Aponte a câmera do seu banco ou copie o código. Depois de pagar,
+              puxe a tela para baixo para atualizar.
+            </Text>
+            {qrCodigo ? (
+              <>
+                <Pressionavel aoTocar={() => void copiar(qrCodigo)}>
+                  <View style={styles.codigoCaixa}>
+                    <Text style={styles.codigo} numberOfLines={2}>
+                      {qrCodigo}
+                    </Text>
+                    <Text style={styles.codigoToque}>tocar para copiar</Text>
+                  </View>
+                </Pressionavel>
+                <Botao
+                  texto={copiado ? '✓ Código copiado' : 'Copiar código Pix'}
+                  aoTocar={() => void copiar(qrCodigo)}
+                />
+              </>
+            ) : null}
+            {pendenteId !== null ? (
               <Botao
-                texto={copiado ? '✓ Código copiado' : 'Copiar código Pix'}
-                aoTocar={() => void copiar(qrCodigo)}
+                texto="Cancelar este Pix"
+                aoTocar={() =>
+                  Alert.alert('Cancelar Pix?', 'Este Pix pendente será cancelado.', [
+                    { text: 'Voltar', style: 'cancel' },
+                    {
+                      text: 'Cancelar Pix',
+                      style: 'destructive',
+                      onPress: () => void cancelar(pendenteId),
+                    },
+                  ])
+                }
+                variante="perigo"
+                carregando={cancelando}
               />
-            </>
-          ) : null}
-          <Text style={ui.muted}>
-            Depois de pagar, puxe a tela para baixo para atualizar. Se já pagou, aguarde a
-            confirmação do banco.
-          </Text>
-          {pendenteId !== null ? (
-            <Botao
-              texto="Cancelar este Pix"
-              aoTocar={() =>
-                Alert.alert('Cancelar Pix?', 'Este Pix pendente será cancelado.', [
-                  { text: 'Voltar', style: 'cancel' },
-                  { text: 'Cancelar Pix', style: 'destructive', onPress: () => void cancelar(pendenteId) },
-                ])
-              }
-              variante="perigo"
-              carregando={cancelando}
-            />
-          ) : null}
-        </Card>
+            ) : null}
+          </Card>
+        </Entrada>
       ) : dados.plano.nome ? (
-        <Botao texto="Gerar Pix da mensalidade" aoTocar={() => void gerarPix()} carregando={gerando} />
+        <Entrada atraso={140}>
+          <Botao
+            texto="◆  Gerar Pix da mensalidade"
+            aoTocar={() => void gerarPix()}
+            carregando={gerando}
+          />
+        </Entrada>
       ) : null}
 
-      <Text style={styles.cardTitulo}>Histórico</Text>
+      <Secao titulo="Histórico" />
       {dados.pagamentos.length === 0 ? (
         <EstadoVazio
+          icone="◉"
           titulo="Nenhum pagamento registrado"
           texto="Seus pagamentos aparecem aqui depois da primeira mensalidade."
         />
       ) : (
-        dados.pagamentos.map((pagamento, i) => (
-          <Card key={`${pagamento.mp_payment_id ?? i}-${i}`}>
-            <Text style={styles.historicoTitulo}>
-              {pagamento.valor_fmt ?? 'Valor não informado'} · {pagamento.status}
-            </Text>
-            <Text style={ui.muted}>{formatarDataHora(pagamento.criado_em)}</Text>
-          </Card>
-        ))
+        <View style={styles.lista}>
+          {dados.pagamentos.map((pagamento, i) => {
+            const selo = seloStatus(pagamento.status);
+            return (
+              <Entrada
+                key={`${pagamento.mp_payment_id ?? i}-${i}`}
+                atraso={Math.min(i, 6) * 50}
+              >
+                <Card style={styles.historico}>
+                  <View style={styles.historicoIcone}>
+                    <Text style={styles.historicoIconeTexto}>◆</Text>
+                  </View>
+                  <View style={styles.historicoTexto}>
+                    <Text style={styles.historicoValor}>
+                      {pagamento.valor_fmt ?? 'Valor não informado'}
+                    </Text>
+                    <Text style={ui.muted}>
+                      {formatarDataHora(pagamento.criado_em)}
+                    </Text>
+                  </View>
+                  <View style={[styles.selo, { backgroundColor: selo.fundo }]}>
+                    <Text style={[styles.seloTexto, { color: selo.cor }]}>
+                      {selo.texto}
+                    </Text>
+                  </View>
+                </Card>
+              </Entrada>
+            );
+          })}
+        </View>
       )}
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
-  cardTitulo: { color: colors.text, fontSize: 18, fontWeight: '800' },
-  valor: { color: colors.accent, fontSize: 30, fontWeight: '900' },
-  qr: {
-    width: 240,
-    height: 240,
+  cartaoPlano: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    overflow: 'hidden',
+    shadowColor: colors.accent,
+    shadowOpacity: 0.4,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
+  },
+  cartaoBrilho: {
+    position: 'absolute',
+    right: -60,
+    bottom: -90,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: '#FFFFFF',
+    opacity: 0.16,
+  },
+  cartaoTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cartaoMarca: {
+    color: colors.onAccent,
+    fontSize: 26,
+    fontWeight: '900',
+    backgroundColor: 'rgba(0,0,0,0.14)',
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    overflow: 'hidden',
+  },
+  cartaoRotulo: { color: colors.onAccent, fontWeight: '900', fontSize: 16, flex: 1 },
+  cartaoPix: { color: colors.onAccent, fontWeight: '900' },
+  cartaoPlanoNome: {
+    color: colors.onAccent,
+    fontSize: 15,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginTop: spacing.md,
+  },
+  cartaoValor: { color: colors.onAccent, fontSize: 42, fontWeight: '900' },
+  cartaoTexto: { color: 'rgba(22,19,0,0.78)', fontSize: 14, lineHeight: 20 },
+  pixCard: { alignItems: 'stretch' },
+  pixTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  cardTitulo: { color: colors.text, fontSize: 18, fontWeight: '900' },
+  seloPendente: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+  },
+  seloPendenteTexto: { color: colors.accent, fontSize: 12, fontWeight: '800' },
+  valor: { color: colors.accent, fontSize: 34, fontWeight: '900' },
+  qrCaixa: {
     alignSelf: 'center',
     backgroundColor: '#FFFFFF',
+    borderRadius: radius.lg,
+    padding: spacing.md,
+  },
+  qr: { width: 230, height: 230 },
+  pixDica: { textAlign: 'center' },
+  codigoCaixa: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderStyle: 'dashed',
     borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: 4,
   },
   codigo: { color: colors.muted, fontSize: 12 },
-  historicoTitulo: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  codigoToque: { color: colors.accent, fontSize: 12, fontWeight: '800' },
+  lista: { gap: spacing.sm },
+  historico: { flexDirection: 'row', alignItems: 'center' },
+  historicoIcone: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historicoIconeTexto: { color: colors.accent, fontSize: 19, fontWeight: '900' },
+  historicoTexto: { flex: 1, gap: 2 },
+  historicoValor: { color: colors.text, fontSize: 17, fontWeight: '900' },
+  selo: { borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 6 },
+  seloTexto: { fontSize: 12, fontWeight: '900' },
 });
