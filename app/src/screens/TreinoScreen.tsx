@@ -71,6 +71,103 @@ function percentualTreino(treino: Treino): number {
   );
 }
 
+
+const MESES_LONGOS = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+];
+const DIAS_LONGOS = [
+  'domingo', 'segunda-feira', 'terça-feira', 'quarta-feira',
+  'quinta-feira', 'sexta-feira', 'sábado',
+];
+
+function meioDia(data: Date): Date {
+  const copia = new Date(data);
+  copia.setHours(12, 0, 0, 0);
+  return copia;
+}
+
+function somarDias(data: Date, dias: number): Date {
+  const copia = meioDia(data);
+  copia.setDate(copia.getDate() + dias);
+  return copia;
+}
+
+function diferencaDias(de: Date, ate: Date): number {
+  return Math.round(
+    (meioDia(ate).getTime() - meioDia(de).getTime()) / 86400000,
+  );
+}
+
+function mesmoDia(a: Date, b: Date): boolean {
+  return diferencaDias(a, b) === 0;
+}
+
+/** Segunda-feira da semana do dia (a faixa vai de seg a sab). */
+function segundaDaSemana(dia: Date): Date {
+  const deslocamento = (meioDia(dia).getDay() + 6) % 7;
+  return somarDias(dia, -deslocamento);
+}
+
+function parseData(bruto: string | null | undefined): Date | null {
+  if (!bruto) return null;
+  const data = new Date(bruto.length === 10 ? `${bruto}T12:00:00` : bruto);
+  return Number.isNaN(data.getTime()) ? null : meioDia(data);
+}
+
+/**
+ * Treino do dia selecionado: o lancado mais recente cujo periodo
+ * (inicio ate validade) cobre o dia. Sem periodo cobrindo, nao ha
+ * treino naquele dia - a tela mostra o card indicativo.
+ */
+function treinoParaDia(treinos: Treino[], dia: Date): Treino | null {
+  const alvo = meioDia(dia).getTime();
+  let escolhido: Treino | null = null;
+  let inicioEscolhido = -Infinity;
+  for (const treino of treinos) {
+    const inicio = parseData(treino.data_inicio);
+    if (!inicio || inicio.getTime() > alvo) continue;
+    const fim = parseData(treino.data_final);
+    if (fim && fim.getTime() < alvo) continue;
+    if (inicio.getTime() >= inicioEscolhido) {
+      escolhido = treino;
+      inicioEscolhido = inicio.getTime();
+    }
+  }
+  return escolhido;
+}
+
+/** Card indicativo de dia sem treino, conforme a distancia de hoje. */
+function estadoSemTreino(dia: Date): { titulo: string; texto: string } {
+  const distancia = diferencaDias(new Date(), dia);
+  if (distancia > 15) {
+    return {
+      titulo: 'Treinos não lançados',
+      texto:
+        'Os treinos desta data ainda não foram lançados. ' +
+        'Quando seu instrutor montar o próximo treino, ele aparece aqui.',
+    };
+  }
+  if (distancia < -15) {
+    return {
+      titulo: 'Treinos expiraram',
+      texto:
+        'Os treinos desta data já expiraram e não estão mais ' +
+        'disponíveis para consulta.',
+    };
+  }
+  return {
+    titulo: 'Sem treino neste dia',
+    texto:
+      'Nenhum treino cobre esta data. Toque em outro dia da semana ' +
+      'ou abra o calendário para consultar outra data.',
+  };
+}
+
+function dataPorExtenso(dia: Date): string {
+  return `${DIAS_LONGOS[dia.getDay()]}, ${dia.getDate()} de ${MESES_LONGOS[dia.getMonth()]} de ${dia.getFullYear()}`;
+}
+
 function partesExercicio(e: ExercicioTreino): { rotulo: string; valor: string }[] {
   const partes: { rotulo: string; valor: string }[] = [];
   if (e.serie != null && e.serie !== '')
@@ -255,6 +352,152 @@ function TimerDescanso() {
   );
 }
 
+
+/**
+ * Calendario mensal para consultar treino de qualquer dia,
+ * meses passados ou futuros. Ponto amarelo marca dia com treino.
+ */
+function CalendarioTreinos({
+  aberto,
+  mes,
+  aoMudarMes,
+  selecionado,
+  treinos,
+  aoSelecionar,
+  aoFechar,
+}: {
+  aberto: boolean;
+  mes: Date;
+  aoMudarMes: (mes: Date) => void;
+  selecionado: Date;
+  treinos: Treino[];
+  aoSelecionar: (dia: Date) => void;
+  aoFechar: () => void;
+}) {
+  const primeiro = new Date(mes.getFullYear(), mes.getMonth(), 1, 12);
+  const inicioGrade = segundaDaSemana(primeiro);
+  const celulas = Array.from({ length: 42 }, (_v, i) =>
+    somarDias(inicioGrade, i),
+  );
+  const titulo = `${MESES_LONGOS[mes.getMonth()]} de ${mes.getFullYear()}`;
+  return (
+    <Modal
+      visible={aberto}
+      transparent
+      animationType="slide"
+      onRequestClose={aoFechar}
+    >
+      <View style={styles.sheetFundo}>
+        <Pressable
+          style={styles.sheetToqueFundo}
+          onPress={aoFechar}
+          accessibilityLabel="Fechar calendário"
+        />
+        <View style={styles.sheet}>
+          <View style={styles.sheetAlca} />
+          <View style={styles.sheetConteudo}>
+            <View style={styles.calendarioTopo}>
+              <Pressable
+                style={styles.calendarioNav}
+                onPress={() =>
+                  aoMudarMes(
+                    new Date(mes.getFullYear(), mes.getMonth() - 1, 1, 12),
+                  )
+                }
+                accessibilityLabel="Mês anterior"
+              >
+                <Text style={styles.calendarioNavTexto}>‹</Text>
+              </Pressable>
+              <Text style={styles.calendarioTitulo}>{titulo}</Text>
+              <Pressable
+                style={styles.calendarioNav}
+                onPress={() =>
+                  aoMudarMes(
+                    new Date(mes.getFullYear(), mes.getMonth() + 1, 1, 12),
+                  )
+                }
+                accessibilityLabel="Próximo mês"
+              >
+                <Text style={styles.calendarioNavTexto}>›</Text>
+              </Pressable>
+            </View>
+            <View style={styles.calendarioSemana}>
+              {['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(
+                (dia) => (
+                  <Text key={dia} style={styles.calendarioDiaSemana}>
+                    {dia}
+                  </Text>
+                ),
+              )}
+            </View>
+            <View style={styles.calendarioGrade}>
+              {celulas.map((dia) => {
+                const doMes = dia.getMonth() === mes.getMonth();
+                const ativo = mesmoDia(dia, selecionado);
+                const hoje = mesmoDia(dia, new Date());
+                const treino = treinoParaDia(treinos, dia);
+                return (
+                  <Pressable
+                    key={dia.toISOString()}
+                    style={styles.calendarioCelulaToque}
+                    onPress={() => aoSelecionar(dia)}
+                    accessibilityLabel={`${dataPorExtenso(dia)}${
+                      treino ? `, ${treino.tipo_treino}` : ', sem treino'
+                    }`}
+                  >
+                    <View
+                      style={[
+                        styles.calendarioCelula,
+                        hoje && !ativo && styles.calendarioHoje,
+                        ativo && styles.calendarioAtivo,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.calendarioNumero,
+                          !doMes && styles.calendarioForaMes,
+                          ativo && styles.diaTextoAtivo,
+                        ]}
+                      >
+                        {dia.getDate()}
+                      </Text>
+                      <View
+                        style={[
+                          styles.calendarioPonto,
+                          treino
+                            ? ativo
+                              ? styles.calendarioPontoAtivo
+                              : styles.calendarioPontoTreino
+                            : styles.calendarioPontoVazio,
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.calendarioLegenda}>
+              ● dia com treino · toque num dia para ver o treino dele
+            </Text>
+            <View style={styles.calendarioAcoes}>
+              <View style={styles.calendarioAcao}>
+                <Botao
+                  texto="Hoje"
+                  variante="secundario"
+                  aoTocar={() => aoSelecionar(new Date())}
+                />
+              </View>
+              <View style={styles.calendarioAcao}>
+                <Botao texto="Fechar" aoTocar={aoFechar} />
+              </View>
+            </View>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export default function TreinoScreen({
   aoAbrirCatalogo,
 }: {
@@ -278,7 +521,13 @@ export default function TreinoScreen({
   const [filtro, setFiltro] = useState<'todos' | 'pendentes' | 'concluidos'>(
     'todos',
   );
-  const [diaIndice, setDiaIndice] = useState(0);
+  const [diaSelecionado, setDiaSelecionado] = useState<Date>(() =>
+    meioDia(new Date()),
+  );
+  const [calendarioAberto, setCalendarioAberto] = useState(false);
+  const [mesCalendario, setMesCalendario] = useState<Date>(() =>
+    meioDia(new Date()),
+  );
   const [exercicioSheet, setExercicioSheet] = useState<{
     exercicio: ExercicioTreino;
     indice: number;
@@ -304,13 +553,6 @@ export default function TreinoScreen({
       ativo = false;
     };
   }, []);
-  const diaInicialRef = useRef(false);
-  const diasRef = useRef<{
-    scrollTo: (opcoes: { x: number; animated?: boolean }) => void;
-  } | null>(null);
-  const treinosRef = useRef<FlatList<Treino>>(null);
-
-  // Calendario por dia: antigos a esquerda, proximos a direita.
   const ordenados = useMemo(
     () =>
       [...(dados?.treinos ?? [])].sort((a, b) => {
@@ -320,31 +562,21 @@ export default function TreinoScreen({
       }),
     [dados],
   );
-  const diaSeguro = Math.min(diaIndice, Math.max(ordenados.length - 1, 0));
-  const treinoDia = ordenados[diaSeguro] ?? null;
+  // Semana completa seg-sab do dia selecionado, um card por dia.
+  const semana = useMemo(() => {
+    const segunda = segundaDaSemana(diaSelecionado);
+    return Array.from({ length: 6 }, (_v, i) => somarDias(segunda, i));
+  }, [diaSelecionado]);
+  const treinoDia = treinoParaDia(ordenados, diaSelecionado);
+  const proximoTreino = ordenados.find((treino) => {
+    const inicio = parseData(treino.data_inicio);
+    return inicio !== null && inicio.getTime() > meioDia(diaSelecionado).getTime();
+  });
 
-  useEffect(() => {
-    if (diaInicialRef.current || ordenados.length === 0) return;
-    diaInicialRef.current = true;
-    const hoje = new Date();
-    hoje.setHours(23, 59, 59, 999);
-    let escolhido = 0;
-    ordenados.forEach((treino, i) => {
-      const data = dataDoTreino(treino);
-      if (data && data.getTime() <= hoje.getTime()) escolhido = i;
-    });
-    setDiaIndice(escolhido);
-    requestAnimationFrame(() => {
-      treinosRef.current?.scrollToIndex({
-        index: escolhido,
-        animated: false,
-      });
-      diasRef.current?.scrollTo({
-        x: Math.max(0, escolhido * 72 - 90),
-        animated: false,
-      });
-    });
-  }, [ordenados]);
+  function selecionarDia(dia: Date) {
+    if (!mesmoDia(dia, diaSelecionado)) vibrar(12);
+    setDiaSelecionado(meioDia(dia));
+  }
 
   const exerciciosVisiveis = useMemo(() => {
     const termo = semAcento(busca.trim());
@@ -359,17 +591,6 @@ export default function TreinoScreen({
         ).includes(termo);
       });
   }, [treinoDia, busca, filtro]);
-
-  function irParaDia(novo: number, animado = true) {
-    const limitado = Math.max(0, Math.min(ordenados.length - 1, novo));
-    if (limitado !== diaSeguro) vibrar(12);
-    setDiaIndice(limitado);
-    treinosRef.current?.scrollToIndex({ index: limitado, animated: animado });
-    diasRef.current?.scrollTo({
-      x: Math.max(0, limitado * 72 - 90),
-      animated: animado,
-    });
-  }
 
   const treinoAtual =
     treinoAberto === null
@@ -519,9 +740,11 @@ export default function TreinoScreen({
       subtitulo={
         treinoDia
           ? [
-              treinoDia.data_final
-                ? `Válido até ${formatarData(treinoDia.data_final)}${treinoDia.validade_status ? ` · ${treinoDia.validade_status}` : ''}`
-                : null,
+              treinoDia.validade_status
+                ? treinoDia.validade_status
+                : treinoDia.data_final
+                  ? `Válido até ${formatarData(treinoDia.data_final)}`
+                  : null,
               dados.instrutor ? `Instrutor: ${dados.instrutor}` : null,
             ]
               .filter(Boolean)
@@ -531,181 +754,187 @@ export default function TreinoScreen({
       atualizando={atualizando}
       aoAtualizar={() => void recarregar(true)}
       direita={
-        <Pressionavel aoTocar={aoAbrirCatalogo} rotulo="Catálogo de exercícios">
+        <Pressionavel
+          aoTocar={() => {
+            setMesCalendario(meioDia(diaSelecionado));
+            setCalendarioAberto(true);
+          }}
+          rotulo="Abrir calendário de treinos"
+        >
           <View style={styles.botaoCatalogo}>
-            <Text style={styles.botaoCatalogoTexto}>▦</Text>
+            <Text style={styles.botaoCalendarioTexto}>📅</Text>
           </View>
         </Pressionavel>
       }
     >
-      {dados.treinos.length === 0 || !treinoDia ? (
-        <EstadoVazio
-          icone="🏋"
-          titulo="Nenhum treino ativo"
-          texto="Quando seu instrutor montar seu treino, ele aparece aqui."
-        />
-      ) : (
-        <>
-          {/* Faixa de dias: calendario visto por dia, com a
-              porcentagem de cada treino logo abaixo do dia. */}
-          <Entrada>
-            <ScrollView
-              ref={(instancia) => { diasRef.current = instancia; }}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.dias}
-            >
-              {ordenados.map((treino, i) => {
-                const data = dataDoTreino(treino);
-                const ativo = i === diaSeguro;
-                const percentual = percentualTreino(treino);
-                return (
-                  <Pressable
-                    key={treino.cod_treino}
-                    onPress={() => irParaDia(i)}
-                    accessibilityLabel={`Treino de ${
-                      data ? formatarData(treino.data_inicio) : treino.tipo_treino
-                    }, ${percentual}% concluído`}
-                  >
-                    <View style={[styles.dia, ativo && styles.diaAtivo]}>
-                      <Text
-                        style={[
-                          styles.diaSemana,
-                          ativo && styles.diaTextoAtivo,
-                        ]}
-                      >
-                        {data ? DIAS_SEMANA[data.getDay()] : '—'}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.diaNumero,
-                          ativo && styles.diaTextoAtivo,
-                        ]}
-                      >
-                        {data ? data.getDate() : '•'}
-                      </Text>
-                      <Text
-                        style={[styles.diaMes, ativo && styles.diaTextoAtivo]}
-                      >
-                        {data ? MESES[data.getMonth()] : ''}
-                      </Text>
-                      <View
-                        style={[
-                          styles.diaPercentual,
-                          percentual === 100 && styles.diaPercentualFeito,
-                        ]}
-                      >
-                        <Text style={styles.diaPercentualTexto}>
-                          {percentual}%
-                        </Text>
-                      </View>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            <Text style={styles.dicaDias}>
-              ‹ deslize para ver treinos antigos e próximos ›
-            </Text>
-          </Entrada>
-
-          {/* Um treino por vez, deslizando para o lado. */}
-          <FlatList
-            ref={treinosRef}
-            data={ordenados}
-            keyExtractor={(t) => String(t.cod_treino)}
-            horizontal
-            pagingEnabled
-            snapToInterval={larguraPagina}
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            getItemLayout={(_dados, i) => ({
-              length: larguraPagina,
-              offset: larguraPagina * i,
-              index: i,
-            })}
-            onMomentumScrollEnd={(evento) => {
-              const novo = Math.round(
-                evento.nativeEvent.contentOffset.x / larguraPagina,
-              );
-              if (novo !== diaSeguro) {
-                vibrar(12);
-                setDiaIndice(
-                  Math.max(0, Math.min(ordenados.length - 1, novo)),
-                );
-                diasRef.current?.scrollTo({
-                  x: Math.max(0, novo * 72 - 90),
-                  animated: true,
-                });
-              }
-            }}
-            style={styles.pagerTreinos}
-            renderItem={({ item: treino }) => {
-              const total = treino.exercicios.length;
-              const feitos = treino.exercicios.filter(
-                (e) => e.concluido,
-              ).length;
-              const percentual = percentualTreino(treino);
-              const data = dataDoTreino(treino);
+      <>
+        {/* Semana completa seg-sab, um card por dia, com a
+            porcentagem do treino daquele dia abaixo da data. */}
+        <Entrada>
+          <View style={styles.semana}>
+            {semana.map((dia) => {
+              const ativo = mesmoDia(dia, diaSelecionado);
+              const treino = treinoParaDia(ordenados, dia);
+              const percentual = treino ? percentualTreino(treino) : null;
+              const hoje = mesmoDia(dia, new Date());
               return (
-                <View style={{ width: larguraPagina }}>
-                  <Card destaque style={styles.treinoHero}>
-                    <View style={styles.treinoHeroTopo}>
-                      <View style={styles.treinoHeroTexto}>
-                        <Text style={styles.treinoData}>
-                          {data
-                            ? `${DIAS_SEMANA[data.getDay()]}, ${data.getDate()} de ${MESES[data.getMonth()]}`
-                            : 'Treino'}
-                        </Text>
-                        <Selo
-                          texto={
-                            total > 0 && feitos >= total
-                              ? '✓ Completo'
-                              : `Faltam ${total - feitos} exercício(s)`
-                          }
-                          tom={total > 0 && feitos >= total ? 'verde' : 'amarelo'}
-                        />
-                        <Text style={styles.treinoTitulo}>
-                          {feitos} de {total} exercícios
-                        </Text>
-                        {treino.objetivo ? (
-                          <Text style={ui.muted}>{treino.objetivo}</Text>
-                        ) : null}
-                        <Text style={styles.validade}>
-                          {formatarData(treino.data_inicio)} até{' '}
-                          {formatarData(treino.data_final)}
-                          {treino.validade_status
-                            ? ` · ${treino.validade_status}`
-                            : ''}
-                        </Text>
-                      </View>
-                      <AnelProgresso
-                        percentual={percentual}
-                        tamanho={96}
-                        espessura={10}
-                      >
-                        <Text style={styles.anelValor}>{percentual}%</Text>
-                        <Text style={styles.anelRotulo}>
-                          {feitos}/{total}
-                        </Text>
-                      </AnelProgresso>
+                <Pressable
+                  key={dia.toISOString()}
+                  style={styles.diaToque}
+                  onPress={() => selecionarDia(dia)}
+                  accessibilityLabel={`${dataPorExtenso(dia)}${
+                    treino
+                      ? `, ${treino.tipo_treino}, ${percentual}% concluído`
+                      : ', sem treino'
+                  }`}
+                >
+                  <View
+                    style={[
+                      styles.dia,
+                      hoje && !ativo && styles.diaHoje,
+                      ativo && styles.diaAtivo,
+                    ]}
+                  >
+                    <Text
+                      style={[styles.diaSemana, ativo && styles.diaTextoAtivo]}
+                    >
+                      {DIAS_SEMANA[dia.getDay()]}
+                    </Text>
+                    <Text
+                      style={[styles.diaNumero, ativo && styles.diaTextoAtivo]}
+                    >
+                      {dia.getDate()}
+                    </Text>
+                    <Text
+                      style={[styles.diaMes, ativo && styles.diaTextoAtivo]}
+                    >
+                      {MESES[dia.getMonth()]}
+                    </Text>
+                    <View
+                      style={[
+                        styles.diaPercentual,
+                        percentual === 100 && styles.diaPercentualFeito,
+                      ]}
+                    >
+                      <Text style={styles.diaPercentualTexto}>
+                        {percentual === null ? '—' : `${percentual}%`}
+                      </Text>
                     </View>
-                    <BarraProgresso percentual={percentual} altura={7} />
-                    <Botao
-                      texto={
-                        feitos === total && total > 0
-                          ? '✓ Treino concluído'
-                          : feitos > 0
-                            ? '▶  Continuar treino'
-                            : '▶  Começar treino'
-                      }
-                      aoTocar={() => abrirTreino(treino)}
-                    />
-                  </Card>
-                </View>
+                  </View>
+                </Pressable>
               );
-            }}
-          />
+            })}
+          </View>
+          <View style={styles.semanaNav}>
+            <Chip
+              texto="‹ Semana anterior"
+              aoTocar={() => selecionarDia(somarDias(diaSelecionado, -7))}
+            />
+            <Chip
+              texto="Hoje"
+              ativo={mesmoDia(diaSelecionado, new Date())}
+              aoTocar={() => selecionarDia(new Date())}
+            />
+            <Chip
+              texto="Próxima semana ›"
+              aoTocar={() => selecionarDia(somarDias(diaSelecionado, 7))}
+            />
+          </View>
+        </Entrada>
+
+        {!treinoDia ? (
+          <Entrada atraso={40}>
+            <Card style={styles.semTreino}>
+              <Text style={styles.semTreinoIcone}>📅</Text>
+              <Text style={styles.semTreinoData}>
+                {dataPorExtenso(diaSelecionado)}
+              </Text>
+              <Text style={styles.semTreinoTitulo}>
+                {estadoSemTreino(diaSelecionado).titulo}
+              </Text>
+              <Text style={[ui.muted, styles.semTreinoTexto]}>
+                {estadoSemTreino(diaSelecionado).texto}
+              </Text>
+              {!mesmoDia(diaSelecionado, new Date()) ? (
+                <Botao
+                  texto="Voltar para hoje"
+                  aoTocar={() => selecionarDia(new Date())}
+                />
+              ) : null}
+              <Botao
+                texto="▦ Catálogo de exercícios"
+                variante="secundario"
+                aoTocar={aoAbrirCatalogo}
+              />
+            </Card>
+          </Entrada>
+        ) : (
+          <>
+            {/* Treino do dia selecionado, como no filtro. */}
+            <Card destaque style={styles.treinoHero}>
+              <View style={styles.treinoHeroTopo}>
+                <View style={styles.treinoHeroTexto}>
+                  <Text style={styles.treinoData}>
+                    {DIAS_SEMANA[diaSelecionado.getDay()]},{' '}
+                    {diaSelecionado.getDate()} de{' '}
+                    {MESES[diaSelecionado.getMonth()]}
+                  </Text>
+                  <Selo
+                    texto={
+                      treinoDia.exercicios.length > 0 &&
+                      treinoDia.exercicios.every((e) => e.concluido)
+                        ? '✓ Completo'
+                        : `Faltam ${treinoDia.exercicios.filter((e) => !e.concluido).length} exercício(s)`
+                    }
+                    tom={
+                      treinoDia.exercicios.length > 0 &&
+                      treinoDia.exercicios.every((e) => e.concluido)
+                        ? 'verde'
+                        : 'amarelo'
+                    }
+                  />
+                  <Text style={styles.treinoTitulo}>
+                    {treinoDia.exercicios.filter((e) => e.concluido).length}{' '}
+                    de {treinoDia.exercicios.length} exercícios
+                  </Text>
+                  {treinoDia.objetivo ? (
+                    <Text style={ui.muted}>{treinoDia.objetivo}</Text>
+                  ) : null}
+                  <Text style={styles.validade}>
+                    {formatarData(treinoDia.data_inicio)} até{' '}
+                    {formatarData(treinoDia.data_final)}
+                  </Text>
+                </View>
+                <AnelProgresso
+                  percentual={percentualTreino(treinoDia)}
+                  tamanho={96}
+                  espessura={10}
+                >
+                  <Text style={styles.anelValor}>
+                    {percentualTreino(treinoDia)}%
+                  </Text>
+                  <Text style={styles.anelRotulo}>
+                    {treinoDia.exercicios.filter((e) => e.concluido).length}/
+                    {treinoDia.exercicios.length}
+                  </Text>
+                </AnelProgresso>
+              </View>
+              <BarraProgresso
+                percentual={percentualTreino(treinoDia)}
+                altura={7}
+              />
+              <Botao
+                texto={
+                  treinoDia.exercicios.length > 0 &&
+                  treinoDia.exercicios.every((e) => e.concluido)
+                    ? '✓ Treino concluído'
+                    : treinoDia.exercicios.some((e) => e.concluido)
+                      ? '▶  Continuar treino'
+                      : '▶  Começar treino'
+                }
+                aoTocar={() => abrirTreino(treinoDia)}
+              />
+            </Card>
 
           <Entrada atraso={40}>
             <TimerDescanso />
@@ -841,8 +1070,9 @@ export default function TreinoScreen({
               })}
             </View>
           )}
-        </>
-      )}
+          </>
+        )}
+      </>
 
       {treinoDia &&
       cargasDoTreino(treinoDia).valores.some((v) => v !== null) ? (
@@ -862,11 +1092,14 @@ export default function TreinoScreen({
         </Entrada>
       ) : null}
 
-      {diaSeguro < ordenados.length - 1 ? (
+      {proximoTreino ? (
         <Botao
           texto="Ver próximo treino ›"
           variante="secundario"
-          aoTocar={() => irParaDia(diaSeguro + 1)}
+          aoTocar={() => {
+            const inicio = parseData(proximoTreino.data_inicio);
+            if (inicio) selecionarDia(inicio);
+          }}
         />
       ) : null}
 
@@ -877,6 +1110,19 @@ export default function TreinoScreen({
           carregando={concluindo !== null}
         />
       ) : null}
+
+      <CalendarioTreinos
+        aberto={calendarioAberto}
+        mes={mesCalendario}
+        aoMudarMes={setMesCalendario}
+        selecionado={diaSelecionado}
+        treinos={ordenados}
+        aoSelecionar={(dia) => {
+          selecionarDia(dia);
+          setCalendarioAberto(false);
+        }}
+        aoFechar={() => setCalendarioAberto(false)}
+      />
 
       <Modal
         visible={exercicioSheet !== null}
@@ -1181,9 +1427,82 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   botaoCatalogoTexto: { color: colors.accent, fontSize: 20, fontWeight: '900' },
-  dias: { gap: spacing.xs, paddingRight: spacing.md, paddingVertical: 2 },
+  botaoCalendarioTexto: { fontSize: 22 },
+  semana: { flexDirection: 'row', gap: spacing.xs },
+  diaToque: { flex: 1 },
+  diaHoje: { borderColor: colors.accent },
+  semanaNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+  },
+  semTreino: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg },
+  semTreinoIcone: { fontSize: 44 },
+  semTreinoData: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+  },
+  semTreinoTitulo: { color: colors.text, fontSize: 24, fontWeight: '900', textAlign: 'center' },
+  semTreinoTexto: { textAlign: 'center', lineHeight: 21 },
+  calendarioTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calendarioTitulo: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '900',
+    textTransform: 'capitalize',
+  },
+  calendarioNav: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarioNavTexto: { color: colors.accent, fontSize: 28, fontWeight: '300', lineHeight: 30 },
+  calendarioSemana: { flexDirection: 'row' },
+  calendarioDiaSemana: {
+    flex: 1,
+    textAlign: 'center',
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  calendarioGrade: { flexDirection: 'row', flexWrap: 'wrap' },
+  calendarioCelulaToque: { width: '14.2857%', padding: 2 },
+  calendarioCelula: {
+    height: 52,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    borderColor: 'transparent',
+    borderWidth: 1,
+  },
+  calendarioHoje: { borderColor: colors.accent },
+  calendarioAtivo: { backgroundColor: colors.accent, borderColor: colors.accent },
+  calendarioNumero: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  calendarioForaMes: { color: colors.mutedFraco },
+  calendarioPonto: { width: 6, height: 6, borderRadius: 3 },
+  calendarioPontoTreino: { backgroundColor: colors.accent },
+  calendarioPontoAtivo: { backgroundColor: colors.onAccent },
+  calendarioPontoVazio: { backgroundColor: 'transparent' },
+  calendarioLegenda: { color: colors.mutedFraco, fontSize: 12, textAlign: 'center' },
+  calendarioAcoes: { flexDirection: 'row', gap: spacing.sm },
+  calendarioAcao: { flex: 1 },
   dia: {
-    width: 64,
     alignItems: 'center',
     gap: 1,
     paddingVertical: spacing.sm,
@@ -1213,13 +1532,6 @@ const styles = StyleSheet.create({
   },
   diaPercentualFeito: { backgroundColor: colors.success },
   diaPercentualTexto: { color: colors.text, fontSize: 11, fontWeight: '900' },
-  dicaDias: {
-    color: colors.mutedFraco,
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  pagerTreinos: { flexGrow: 0 },
   treinoHero: { minHeight: 252, justifyContent: 'space-between' },
   treinoHeroTopo: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   treinoData: {
