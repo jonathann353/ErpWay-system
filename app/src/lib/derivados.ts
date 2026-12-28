@@ -251,3 +251,84 @@ export function formatarDelta(
   if (valor === 0) return `0${unidade}`;
   return `${valor > 0 ? '+' : '−'}${texto}${unidade}`;
 }
+
+function meioDia(data: Date): Date {
+  const copia = new Date(data);
+  copia.setHours(12, 0, 0, 0);
+  return copia;
+}
+
+function parseDataTreino(
+  bruto: string | null | undefined,
+): Date | null {
+  if (!bruto) return null;
+  const data = new Date(bruto.length === 10 ? `${bruto}T12:00:00` : bruto);
+  return Number.isNaN(data.getTime()) ? null : meioDia(data);
+}
+
+/** Dia ainda nao chegou (comparacao por dia, nao por hora). */
+export function diaFuturo(dia: Date, referencia = new Date()): boolean {
+  return meioDia(dia).getTime() > meioDia(referencia).getTime();
+}
+
+/**
+ * Treino marcado para o dia: o lancado mais recente cujo periodo
+ * (inicio ate validade) cobre o dia. Sem periodo cobrindo, nao ha
+ * treino marcado naquele dia - a tela mostra o card indicativo.
+ */
+export function treinoParaDia(
+  treinos: Treino[],
+  dia: Date,
+): Treino | null {
+  const alvo = meioDia(dia).getTime();
+  let escolhido: Treino | null = null;
+  let inicioEscolhido = -Infinity;
+  for (const treino of treinos) {
+    const inicio = parseDataTreino(treino.data_inicio);
+    if (!inicio || inicio.getTime() > alvo) continue;
+    const fim = parseDataTreino(treino.data_final);
+    if (fim && fim.getTime() < alvo) continue;
+    if (inicio.getTime() >= inicioEscolhido) {
+      escolhido = treino;
+      inicioEscolhido = inicio.getTime();
+    }
+  }
+  return escolhido;
+}
+
+/**
+ * Treino como deve aparecer naquele dia. Dia futuro nunca nasce
+ * concluido: o treino esta programado, entao os exercicios dele
+ * aparecem pendentes naquele dia, mesmo que o plano ja tenha sido
+ * concluido hoje. Hoje e dias passados mostram o progresso real.
+ */
+export function treinoExibicaoDoDia(
+  treino: Treino,
+  dia: Date,
+  referencia = new Date(),
+): Treino {
+  if (!diaFuturo(dia, referencia)) return treino;
+  return {
+    ...treino,
+    conclusao: false,
+    exercicios: treino.exercicios.map((exercicio) => ({
+      ...exercicio,
+      concluido: false,
+    })),
+  };
+}
+
+/**
+ * Percentual do card daquele dia: null sem treino marcado, 0 em
+ * dia futuro programado, progresso real hoje/no passado.
+ */
+export function percentualDoDia(
+  treinos: Treino[],
+  dia: Date,
+  referencia = new Date(),
+): number | null {
+  const treino = treinoParaDia(treinos, dia);
+  if (!treino) return null;
+  if (diaFuturo(dia, referencia)) return 0;
+  return percentualDoTreino(treino);
+}

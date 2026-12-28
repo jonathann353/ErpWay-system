@@ -37,7 +37,13 @@ import {
   useDados,
   vibrar,
 } from '../components/ui';
-import { cargasDoTreino } from '../lib/derivados';
+import {
+  cargasDoTreino,
+  diaFuturo,
+  percentualDoDia,
+  treinoExibicaoDoDia,
+  treinoParaDia,
+} from '../lib/derivados';
 import { colors, radius, spacing } from '../theme';
 
 
@@ -113,28 +119,6 @@ function parseData(bruto: string | null | undefined): Date | null {
   if (!bruto) return null;
   const data = new Date(bruto.length === 10 ? `${bruto}T12:00:00` : bruto);
   return Number.isNaN(data.getTime()) ? null : meioDia(data);
-}
-
-/**
- * Treino do dia selecionado: o lancado mais recente cujo periodo
- * (inicio ate validade) cobre o dia. Sem periodo cobrindo, nao ha
- * treino naquele dia - a tela mostra o card indicativo.
- */
-function treinoParaDia(treinos: Treino[], dia: Date): Treino | null {
-  const alvo = meioDia(dia).getTime();
-  let escolhido: Treino | null = null;
-  let inicioEscolhido = -Infinity;
-  for (const treino of treinos) {
-    const inicio = parseData(treino.data_inicio);
-    if (!inicio || inicio.getTime() > alvo) continue;
-    const fim = parseData(treino.data_final);
-    if (fim && fim.getTime() < alvo) continue;
-    if (inicio.getTime() >= inicioEscolhido) {
-      escolhido = treino;
-      inicioEscolhido = inicio.getTime();
-    }
-  }
-  return escolhido;
 }
 
 /** Card indicativo de dia sem treino, conforme a distancia de hoje. */
@@ -513,6 +497,7 @@ export default function TreinoScreen({
   const { dados, setDados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
   const [treinoAberto, setTreinoAberto] = useState<number | null>(null);
+  const [playerFuturo, setPlayerFuturo] = useState(false);
   const [indice, setIndice] = useState(0);
   const [descansando, setDescansando] = useState<number | null>(null);
   const [concluindo, setConcluindo] = useState<number | null>(null);
@@ -567,7 +552,14 @@ export default function TreinoScreen({
     const segunda = segundaDaSemana(diaSelecionado);
     return Array.from({ length: 6 }, (_v, i) => somarDias(segunda, i));
   }, [diaSelecionado]);
-  const treinoDia = treinoParaDia(ordenados, diaSelecionado);
+  const treinoMarcadoDia = treinoParaDia(ordenados, diaSelecionado);
+  // Dia futuro: treino programado, nunca concluido. Os cards
+  // abaixo correspondem ao dia selecionado, com os exercicios
+  // pendentes e 0%; hoje/passado mostram o progresso real.
+  const diaSelecionadoFuturo = diaFuturo(diaSelecionado);
+  const treinoDia = treinoMarcadoDia
+    ? treinoExibicaoDoDia(treinoMarcadoDia, diaSelecionado)
+    : null;
   const proximoTreino = ordenados.find((treino) => {
     const inicio = parseData(treino.data_inicio);
     return inicio !== null && inicio.getTime() > meioDia(diaSelecionado).getTime();
@@ -592,10 +584,14 @@ export default function TreinoScreen({
       });
   }, [treinoDia, busca, filtro]);
 
-  const treinoAtual =
+  const treinoAbertoBruto =
     treinoAberto === null
       ? null
       : (dados?.treinos ?? []).find((t) => t.cod_treino === treinoAberto) ?? null;
+  const treinoAtual =
+    treinoAbertoBruto && playerFuturo
+      ? treinoExibicaoDoDia(treinoAbertoBruto, somarDias(new Date(), 1))
+      : treinoAbertoBruto;
   const exercicioAtual = treinoAtual?.exercicios[indice] ?? null;
 
   // Exercicio a exercicio paginado na horizontal: arrastar o
@@ -639,6 +635,7 @@ export default function TreinoScreen({
   }
 
   function abrirTreino(treino: Treino, comecarEm = 0) {
+    setPlayerFuturo(diaSelecionadoFuturo);
     const primeiroPendente = treino.exercicios.findIndex((e) => !e.concluido);
     setTreinoAberto(treino.cod_treino);
     setIndice(
@@ -652,6 +649,18 @@ export default function TreinoScreen({
   }
 
   function confirmarConclusao(exercicio: ExercicioTreino) {
+    if (diaSelecionadoFuturo || playerFuturo) {
+      setDialogo({
+        titulo: 'Treino programado',
+        mensagem:
+          'Este treino é de um dia que ainda não chegou. ' +
+          'Você poderá concluir os exercícios quando esse dia chegar.',
+        icone: '📅',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+      return;
+    }
     setExercicioSheet(null);
     setDialogo({
       titulo: 'Concluir exercício?',
@@ -775,7 +784,8 @@ export default function TreinoScreen({
             {semana.map((dia) => {
               const ativo = mesmoDia(dia, diaSelecionado);
               const treino = treinoParaDia(ordenados, dia);
-              const percentual = treino ? percentualTreino(treino) : null;
+              const percentual = percentualDoDia(ordenados, dia);
+              const futuro = diaFuturo(dia);
               const hoje = mesmoDia(dia, new Date());
               return (
                 <Pressable
@@ -784,7 +794,9 @@ export default function TreinoScreen({
                   onPress={() => selecionarDia(dia)}
                   accessibilityLabel={`${dataPorExtenso(dia)}${
                     treino
-                      ? `, ${treino.tipo_treino}, ${percentual}% concluído`
+                      ? futuro
+                        ? `, ${treino.tipo_treino} programado`
+                        : `, ${treino.tipo_treino}, ${percentual}% concluído`
                       : ', sem treino'
                   }`}
                 >
@@ -881,12 +893,15 @@ export default function TreinoScreen({
                   </Text>
                   <Selo
                     texto={
-                      treinoDia.exercicios.length > 0 &&
-                      treinoDia.exercicios.every((e) => e.concluido)
-                        ? '✓ Completo'
-                        : `Faltam ${treinoDia.exercicios.filter((e) => !e.concluido).length} exercício(s)`
+                      diaSelecionadoFuturo
+                        ? '📅 Programado'
+                        : treinoDia.exercicios.length > 0 &&
+                            treinoDia.exercicios.every((e) => e.concluido)
+                          ? '✓ Completo'
+                          : `Faltam ${treinoDia.exercicios.filter((e) => !e.concluido).length} exercício(s)`
                     }
                     tom={
+                      !diaSelecionadoFuturo &&
                       treinoDia.exercicios.length > 0 &&
                       treinoDia.exercicios.every((e) => e.concluido)
                         ? 'verde'
@@ -925,12 +940,14 @@ export default function TreinoScreen({
               />
               <Botao
                 texto={
-                  treinoDia.exercicios.length > 0 &&
-                  treinoDia.exercicios.every((e) => e.concluido)
-                    ? '✓ Treino concluído'
-                    : treinoDia.exercicios.some((e) => e.concluido)
-                      ? '▶  Continuar treino'
-                      : '▶  Começar treino'
+                  diaSelecionadoFuturo
+                    ? '📅  Ver treino programado'
+                    : treinoDia.exercicios.length > 0 &&
+                        treinoDia.exercicios.every((e) => e.concluido)
+                      ? '✓ Treino concluído'
+                      : treinoDia.exercicios.some((e) => e.concluido)
+                        ? '▶  Continuar treino'
+                        : '▶  Começar treino'
                 }
                 aoTocar={() => abrirTreino(treinoDia)}
               />
@@ -1190,7 +1207,12 @@ export default function TreinoScreen({
                     />
                   ) : (
                     <Botao
-                      texto="✓ Concluir exercício"
+                      texto={
+                        diaSelecionadoFuturo
+                          ? '📅 Programado'
+                          : '✓ Concluir exercício'
+                      }
+                      variante={diaSelecionadoFuturo ? 'secundario' : undefined}
                       carregando={
                         concluindo === exercicioSheet.exercicio.cod_exercicio
                       }
@@ -1232,8 +1254,9 @@ export default function TreinoScreen({
                     {treinoAtual.tipo_treino}
                   </Text>
                   <Text style={styles.playerSubtitulo}>
-                    {treinoAtual.exercicios.filter((e) => e.concluido).length} de{' '}
-                    {treinoAtual.exercicios.length} concluídos
+                    {playerFuturo
+                      ? 'Treino programado · ainda não chegou o dia'
+                      : `${treinoAtual.exercicios.filter((e) => e.concluido).length} de ${treinoAtual.exercicios.length} concluídos`}
                   </Text>
                 </View>
                 <Text style={styles.playerContador}>
@@ -1357,6 +1380,12 @@ export default function TreinoScreen({
                           }
                           aoTocar={() => irPara(indice + 1)}
                           variante="secundario"
+                        />
+                      ) : playerFuturo ? (
+                        <Botao
+                          texto="📅 Programado"
+                          variante="secundario"
+                          aoTocar={() => confirmarConclusao(exercicioAtual)}
                         />
                       ) : (
                         <Botao
