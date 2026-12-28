@@ -89,6 +89,23 @@ const ENDERECO_VAZIO: EnderecoBoleto = {
   uf: '',
 };
 
+const MESES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+
+function mesDoPagamento(iso: string | null | undefined): string {
+  if (!iso) return 'Pagamento';
+  const data = new Date(iso);
+  return Number.isNaN(data.getTime())
+    ? 'Pagamento'
+    : (MESES[data.getMonth()] ?? 'Pagamento');
+}
+
+function formatarReais(valor: number): string {
+  return `R$ ${valor.toFixed(2).replace('.', ',')}`;
+}
+
 export default function PagamentoScreen() {
   const buscar = useCallback((forcar: boolean) => api.pagamentos(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } = useDados(buscar);
@@ -103,6 +120,8 @@ export default function PagamentoScreen() {
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
   const [endereco, setEndereco] = useState<EnderecoBoleto>(ENDERECO_VAZIO);
   const [tentouBoleto, setTentouBoleto] = useState(false);
+  const [historicoCompleto, setHistoricoCompleto] = useState(false);
+  const [pedindoAnual, setPedindoAnual] = useState(false);
 
   function erroDialogo(titulo: string, e: unknown) {
     setDialogo({
@@ -178,6 +197,26 @@ export default function PagamentoScreen() {
     }
   }
 
+  async function pedirPlanoAnual() {
+    setPedindoAnual(true);
+    try {
+      const resposta = await api.solicitarPlanoAnual();
+      setDialogo({
+        titulo: resposta.ok ? 'Pedido enviado' : 'Plano anual',
+        mensagem: resposta.ok
+          ? 'A academia foi avisada do seu interesse no plano anual. A troca é feita com a academia, sem fidelidade escondida.'
+          : resposta.mensagem,
+        icone: resposta.ok ? '✓' : '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Pronto',
+      });
+    } catch (e) {
+      erroDialogo('Não foi possível enviar o pedido', e);
+    } finally {
+      setPedindoAnual(false);
+    }
+  }
+
   async function emitirBoleto() {
     setTentouBoleto(true);
     const limpo: EnderecoBoleto = {
@@ -245,6 +284,18 @@ export default function PagamentoScreen() {
         qr_code_base64: boletoNovo.qr_code_base64 ?? '',
       }
     : (dados.boleto_pendente ?? null);
+
+  const valorMensal = Number(dados.plano.valor_mensalidade);
+  const planoJaAnual = (dados.plano.nome ?? '')
+    .toLowerCase()
+    .includes('anual');
+  const anualPorMes =
+    Number.isFinite(valorMensal) && valorMensal > 0 && !planoJaAnual
+      ? (valorMensal * 10) / 12
+      : null;
+  const historicoVisivel = historicoCompleto
+    ? dados.pagamentos
+    : dados.pagamentos.slice(0, 3);
 
   const campoEndereco = (
     chave: keyof EnderecoBoleto,
@@ -602,40 +653,92 @@ export default function PagamentoScreen() {
             texto="Seus pagamentos aparecem aqui depois da primeira mensalidade."
           />
         ) : (
-          <View style={styles.lista}>
-            {dados.pagamentos.map((pagamento, i) => {
-              const selo = seloStatus(pagamento.status);
-              return (
-                <Entrada
-                  key={`${pagamento.cobranca_id ?? pagamento.mp_payment_id ?? i}-${i}`}
-                  atraso={Math.min(i, 6) * 50}
-                >
-                  <Card style={styles.historico}>
-                    <View style={styles.historicoIcone}>
-                      <Text style={styles.historicoIconeTexto}>◆</Text>
-                    </View>
-                    <View style={styles.historicoTexto}>
-                      <Text style={styles.historicoValor}>
-                        {pagamento.valor_fmt
-                          ? comReais(pagamento.valor_fmt)
-                          : 'Valor não informado'}
-                      </Text>
-                      <Text style={ui.muted}>
-                        {rotuloMetodo(pagamento.metodo)} ·{' '}
-                        {formatarDataHora(pagamento.criado_em)}
-                      </Text>
-                    </View>
-                    <View style={[styles.selo, { backgroundColor: selo.fundo }]}>
-                      <Text style={[styles.seloTexto, { color: selo.cor }]}>
-                        {selo.texto}
-                      </Text>
-                    </View>
-                  </Card>
-                </Entrada>
-              );
-            })}
-          </View>
+          <>
+            <View style={styles.lista}>
+              {historicoVisivel.map((pagamento, i) => {
+                const selo = seloStatus(pagamento.status);
+                const pago = selo.texto.startsWith('✓');
+                return (
+                  <Entrada
+                    key={`${pagamento.cobranca_id ?? pagamento.mp_payment_id ?? i}-${i}`}
+                    atraso={Math.min(i, 6) * 50}
+                  >
+                    <Card style={styles.historico}>
+                      <View style={styles.historicoIcone}>
+                        <Text style={styles.historicoIconeTexto}>
+                          {pago ? '✓' : '◆'}
+                        </Text>
+                      </View>
+                      <View style={styles.historicoTexto}>
+                        <Text style={styles.historicoTitulo}>
+                          {mesDoPagamento(pagamento.criado_em)} ·{' '}
+                          {rotuloMetodo(pagamento.metodo)}
+                        </Text>
+                        <Text style={ui.muted}>
+                          {rotuloStatusPagamento(pagamento.status)}
+                          {pagamento.criado_em
+                            ? ` em ${formatarDataHora(pagamento.criado_em)}`
+                            : ''}
+                        </Text>
+                      </View>
+                      <View
+                        style={[styles.selo, { backgroundColor: selo.fundo }]}
+                      >
+                        <Text style={[styles.seloTexto, { color: selo.cor }]}>
+                          {pagamento.valor_fmt
+                            ? comReais(pagamento.valor_fmt)
+                            : selo.texto}
+                        </Text>
+                      </View>
+                    </Card>
+                  </Entrada>
+                );
+              })}
+            </View>
+            {dados.pagamentos.length > 3 ? (
+              <Botao
+                texto={
+                  historicoCompleto
+                    ? 'Mostrar só os 3 últimos'
+                    : `Ver histórico completo (${dados.pagamentos.length})`
+                }
+                variante="secundario"
+                aoTocar={() => setHistoricoCompleto((v) => !v)}
+              />
+            ) : null}
+          </>
         )}
+
+        {anualPorMes !== null ? (
+          <Entrada atraso={120}>
+            <View style={styles.cardAnual}>
+              <View style={styles.anualBrilho} />
+              <Text style={styles.anualTitulo}>
+                Plano anual: 2 meses grátis
+              </Text>
+              <Text style={styles.anualTexto}>
+                {formatarReais(anualPorMes)}/mês no cartão recorrente,
+                sem fidelidade escondida. A troca é feita com a
+                academia.
+              </Text>
+              <Botao
+                texto="Quero o anual"
+                variante="escuro"
+                carregando={pedindoAnual}
+                aoTocar={() =>
+                  setDialogo({
+                    titulo: 'Migrar para o plano anual?',
+                    mensagem: `Você pagaria ${formatarReais(anualPorMes)}/mês (2 meses grátis no ano). A troca é feita com a academia: enviamos seu pedido para a administração.`,
+                    icone: '◆',
+                    textoCancelar: 'Agora não',
+                    textoConfirmar: 'Quero o anual',
+                    aoConfirmar: () => void pedirPlanoAnual(),
+                  })
+                }
+              />
+            </View>
+          </Entrada>
+        ) : null}
       </Tela>
       <Dialogo
         dados={dialogo}
@@ -719,7 +822,35 @@ const styles = StyleSheet.create({
   },
   historicoIconeTexto: { color: colors.accent, fontSize: 19, fontWeight: '900' },
   historicoTexto: { flex: 1, gap: 2 },
-  historicoValor: { color: colors.text, fontSize: 17, fontWeight: '900' },
+  historicoTitulo: { color: colors.text, fontSize: 16, fontWeight: '900' },
+  cardAnual: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    overflow: 'hidden',
+  },
+  anualBrilho: {
+    position: 'absolute',
+    right: -60,
+    bottom: -90,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: '#FFFFFF',
+    opacity: 0.16,
+  },
+  anualTitulo: {
+    color: colors.onAccent,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+  anualTexto: {
+    color: 'rgba(22,19,0,0.78)',
+    fontSize: 15,
+    lineHeight: 21,
+  },
   selo: { borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 6 },
   seloTexto: { fontSize: 12, fontWeight: '900' },
 });

@@ -65,6 +65,8 @@ class AppApiBase(DuasAcademiasBase):
         for linha in dados["aluno"]:
             if linha["cod_aluno"] == self.aluno_a.cod_aluno:
                 linha["ID_auth"] = self.usuario_aluno.pk
+                linha["telefone"] = "51 99999-0000"
+                linha["documento"] = "12345678901"
         for linha in dados["instrutor"]:
             if linha["cod_instrutor"] == \
                     self.dados["a"]["instrutor"].cod_instrutor:
@@ -613,3 +615,47 @@ class AppMetodosPagamentoTests(AppApiBase):
             self.post_json(
                 "app_cancelar_cartao",
                 {"assinatura_id": 1}).status_code, 401)
+
+
+class AppReorganizacaoTests(AppApiBase):
+    def test_eu_traz_meu_cadastro_com_documento_mascarado(self):
+        # Tela Meus dados: contato do proprio aluno; documento
+        # nunca inteiro no app, so os 2 ultimos digitos.
+        par = self.login()
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.academia.servicos_telas"
+                "._catalogo_gifs", return_value=[]):
+            eu = self.get_token("app_eu", par["access_token"]).json()
+        self.assertEqual(eu["aluno"]["email"], "mariaa@exemplo.com")
+        self.assertEqual(eu["aluno"]["telefone"], "51 99999-0000")
+        self.assertNotIn("12345678901", json.dumps(eu["aluno"]))
+        self.assertEqual(
+            eu["aluno"]["documento_mascarado"], "***.***.***-01")
+
+    def test_plano_anual_avisa_admin_uma_vez(self):
+        par = self.login()
+        from aluno.dominios.app import views as app_views
+        with patch.object(base, "supabase", self.fake()), patch.object(
+                app_views.servicos_notificacoes, "gravar",
+                return_value=1) as gravar:
+            primeira = self.post_json(
+                "app_solicitar_plano_anual", {},
+                token=par["access_token"])
+            segunda = self.post_json(
+                "app_solicitar_plano_anual", {},
+                token=par["access_token"])
+        self.assertEqual(primeira.status_code, 200, primeira.content)
+        self.assertTrue(primeira.json()["ok"])
+        self.assertFalse(primeira.json()["ja_solicitado"])
+        self.assertTrue(segunda.json()["ja_solicitado"])
+        # Um aviso so, para o admin (assunto financeiro nunca
+        # vai ao instrutor); repetir em 24h nao duplica.
+        self.assertEqual(gravar.call_count, 1)
+        destinatarios = gravar.call_args[0][2]
+        self.assertEqual(destinatarios, [("admin", None)])
+        self.assertEqual(gravar.call_args[0][3], "plano_anual")
+
+    def test_plano_anual_sem_token_recusado(self):
+        self.assertEqual(
+            self.post_json("app_solicitar_plano_anual", {})
+            .status_code, 401)

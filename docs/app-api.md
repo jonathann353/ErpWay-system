@@ -34,7 +34,7 @@ dados vêm dos mesmos serviços das telas.
 | Rota | O que devolve/faz |
 | --- | --- |
 | `GET inicio/` | abertura numa chamada: eu + treinos + avaliações + pagamentos + notificações (um `dados_perfil` só; o app guarda em cache curto por tela) |
-| `GET eu/` | aluno, plano, KPIs, treino de hoje, última avaliação, pagamento |
+| `GET eu/` | aluno (com meu cadastro: e-mail, telefone, documento mascarado, nascimento, cadastro, objetivo), plano, KPIs, treino de hoje, última avaliação, pagamento |
 | `GET treinos/` | treinos com exercícios e GIF do catálogo |
 | `POST exercicios/<id>/concluir/` | conclusão definitiva (não desmarca) |
 | `GET catalogo/` | catálogo WayGym com `gif_url` |
@@ -46,6 +46,7 @@ dados vêm dos mesmos serviços das telas.
 | `POST pagamentos/pix/cancelar/` | cancela o próprio Pix pendente: `{mp_payment_id}` no Mercado Pago ou `{cobranca_id}` no banco direto/outro gateway (sem id, cancela a cobrança Pix pendente do próprio aluno) |
 | `POST pagamentos/boleto/` | emite boleto híbrido do próprio aluno: corpo só com endereço `{cep, rua, numero, bairro, cidade, uf}`; valor/plano/gateway são do servidor (`emitir_boleto_hibrido`) |
 | `POST pagamentos/cartao/cancelar/` | cancela o cartão recorrente salvo do próprio aluno: `{assinatura_id}` conferido contra aluno+academia+método (id alheio = 404) |
+| `POST pagamentos/plano-anual/` | interesse no plano anual (card "2 meses grátis"): avisa só o admin, sem duplicar em 24h; a troca é feita com a academia |
 
 Erros: `{erro: "...", codigo: "..."}`. `401 sessao_expirada`
 pede refresh (uma tentativa) ou novo login; `429 rate_limit`
@@ -62,5 +63,7 @@ Cadastrar ou trocar cartão não acontece no app: exige a
 tokenização do provedor de pagamento, feita no sistema web da
 academia. No app, a aba Cartão mostra o cartão salvo
 (bandeira/final/status/próxima cobrança), permite cancelar e
-orienta o cadastro pelo web, sem botão falso. O upsell anual
-da prévia não entrou: preço não decidido.
+orienta o cadastro pelo web, sem botão falso. O card do plano
+anual calcula o equivalente mensal do plano atual (10/12 do
+valor, 2 meses grátis) e o botão registra o pedido para o
+admin; a troca de plano é feita com a academia.

@@ -90,7 +90,7 @@ Nenhuma outra mudança é necessária no app.
   persistir, responde 503 `temporario` — nunca 401 de sessão expirada.
 - **Sair da conta** chama `POST /api/app/v1/logout/` revogando o refresh
   token no servidor e apaga os tokens locais.
-- Biometria opcional (Mais → Desbloqueio por biometria): ao reabrir o app,
+- Biometria opcional (Configuração → Desbloqueio por biometria): ao reabrir o app,
   pede digital/rosto antes de mostrar os dados.
 
 ## Avisos e push
@@ -115,7 +115,8 @@ src/api/client.ts        fetch + tokens + refresh automático
 src/auth/AuthContext.tsx sessão, restauração e trava biométrica
 src/components/ui.tsx    Card, Botao, loading/erro/vazio, gráfico em Views
 src/screens/             Login, Início, Treino, Catálogo, Evolução,
-                         Pagamento, Avisos, Mais
+                         Pagamento, Avisos, Conquistas, Meus dados,
+                         Configuração (MaisScreen.tsx)
 ```
 
 ## Comandos

@@ -10,7 +10,6 @@ import {
   Delta,
   Entrada,
   EstadoErro,
-  GraficoLinha,
   Pressionavel,
   Secao,
   Selo,
@@ -327,30 +326,6 @@ export default function HomeScreen({
           </Text>
         </Card>
       </Entrada>
-
-      {avaliacoes && avaliacoes.grafico.pesos.some((p) => p !== null) ? (
-        <Entrada atraso={260}>
-          <Pressionavel aoTocar={aoAbrirEvolucao}>
-            <Card>
-              <View style={styles.cardTopo}>
-                <Text style={styles.cardTitulo}>Evolução do peso</Text>
-                {difPeso !== null ? (
-                  <Selo
-                    texto={`${formatarDelta(difPeso, ' kg', 1)} no total`}
-                    tom="amarelo"
-                  />
-                ) : null}
-              </View>
-              <GraficoLinha
-                labels={avaliacoes.grafico.labels.slice(-6)}
-                valores={avaliacoes.grafico.pesos.slice(-6)}
-                unidade=" kg"
-                area
-              />
-            </Card>
-          </Pressionavel>
-        </Entrada>
-      ) : null}
 
       <Entrada atraso={310}>
         <Secao titulo="Mensalidade" />

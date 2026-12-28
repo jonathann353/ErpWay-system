@@ -472,4 +472,17 @@ export const api = {
     invalidarCache('inicio', 'eu', 'pagamentos');
     return resposta;
   },
+
+  // Card do plano anual: registra o pedido e avisa o admin da
+  // academia; a troca de plano e feita com a academia.
+  solicitarPlanoAnual: async () => {
+    return requisicao<{
+      ok: boolean;
+      ja_solicitado: boolean;
+      mensagem: string;
+    }>('/api/app/v1/pagamentos/plano-anual/', {
+      method: 'POST',
+      body: {},
+    });
+  },
 };

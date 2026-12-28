@@ -4,9 +4,12 @@ import {
   AppState,
   Dimensions,
   Easing,
+  Modal,
   PanResponder,
+  Platform,
   Pressable,
   SafeAreaView,
+  StatusBar as BarraStatus,
   StyleSheet,
   Text,
   View,
@@ -14,28 +17,36 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { Avatar, Botao, vibrar } from './src/components/ui';
+import { Avatar, Botao, Card, Selo, vibrar } from './src/components/ui';
 import AvisosScreen from './src/screens/AvisosScreen';
 import CatalogoScreen from './src/screens/CatalogoScreen';
 import EvolucaoScreen from './src/screens/EvolucaoScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import LoginScreen, { LogoW } from './src/screens/LoginScreen';
-import MaisScreen from './src/screens/MaisScreen';
+import ConfiguracaoScreen from './src/screens/MaisScreen';
+import ConquistasScreen from './src/screens/ConquistasScreen';
+import MeusDadosScreen from './src/screens/MeusDadosScreen';
 import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
-// Menu inferior da previa com os ajustes de Jonathan:
-// Início, Treino, Pagar, Mais. Avisos fora do menu (so o sino
-// no cabecalho) e Evolucao fora como aba (vive dentro de Mais).
-type Aba = 'inicio' | 'treino' | 'pagar' | 'mais';
-type TelaExtra = 'catalogo' | 'evolucao' | 'avisos' | null;
+// Menu inferior: Inicio, Treino, Pagar, Configuracao (a antiga
+// "Mais"). Avisos so no sino do cabecalho, conquistas no trofeu
+// ao lado do sino, perfil pela foto e evolucao em tela propria.
+type Aba = 'inicio' | 'treino' | 'pagar' | 'configuracao';
+type TelaExtra =
+  | 'catalogo'
+  | 'evolucao'
+  | 'avisos'
+  | 'conquistas'
+  | 'meusdados'
+  | null;
 
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
   { id: 'pagar', rotulo: 'Pagar', icone: '◆' },
-  { id: 'mais', rotulo: 'Mais', icone: '•••' },
+  { id: 'configuracao', rotulo: 'Configuração', icone: '⚙' },
 ];
 
 function TelaBloqueio() {
@@ -102,6 +113,13 @@ function Conteudo() {
   const [extra, setExtra] = useState<TelaExtra>(null);
   const [naoLidas, setNaoLidas] = useState(0);
   const [avisoNovo, setAvisoNovo] = useState<string | null>(null);
+  const [perfilAberto, setPerfilAberto] = useState(false);
+  const [resumo, setResumo] = useState<{
+    planoNome: string | null;
+    planoValor: string | null;
+    status: string;
+    instrutor: string;
+  } | null>(null);
   const [larguraBarra, setLarguraBarra] = useState(0);
   const naoLidasRef = useRef<number | null>(null);
   const abaRef = useRef<Aba>('inicio');
@@ -216,6 +234,28 @@ function Conteudo() {
     };
   }, [aluno, bloqueado]);
 
+  // Resumo para o card de perfil (foto no cabecalho): mesma
+  // leitura em cache da abertura, sem chamada extra pesada.
+  useEffect(() => {
+    if (!aluno || bloqueado) return;
+    let ativo = true;
+    api
+      .inicio()
+      .then((dados) => {
+        if (!ativo) return;
+        setResumo({
+          planoNome: dados.eu.plano.nome,
+          planoValor: dados.eu.plano.valor_fmt,
+          status: dados.eu.aluno.status,
+          instrutor: dados.eu.aluno.nome_instrutor ?? '',
+        });
+      })
+      .catch(() => null);
+    return () => {
+      ativo = false;
+    };
+  }, [aluno, bloqueado]);
+
   // Pre-carrega o catalogo em segundo plano: abrir o catalogo
   // depois e instantaneo (cache de 10 min no cliente).
   useEffect(() => {
@@ -249,8 +289,8 @@ function Conteudo() {
       <View style={styles.cabecalho}>
         <Pressable
           style={styles.cabecalhoPerfil}
-          onPress={() => trocarAba('mais')}
-          accessibilityLabel="Abrir meu perfil e menu"
+          onPress={() => setPerfilAberto(true)}
+          accessibilityLabel="Abrir meu perfil"
         >
           <Avatar nome={aluno.nome} tamanho={48} />
           <View style={styles.cabecalhoTexto}>
@@ -261,6 +301,18 @@ function Conteudo() {
               {aluno.academia_nome || 'WayGym'}
             </Text>
           </View>
+        </Pressable>
+        <Pressable
+          style={[
+            styles.sino,
+            extra === 'conquistas' && styles.sinoAtivo,
+          ]}
+          onPress={() =>
+            setExtra(extra === 'conquistas' ? null : 'conquistas')
+          }
+          accessibilityLabel="Conquistas"
+        >
+          <Text style={styles.sinoIcone}>🏆</Text>
         </Pressable>
         <Pressable
           style={[
@@ -346,7 +398,9 @@ function Conteudo() {
               setNaoLidas(n);
             }}
           />
-        ) : extra === 'evolucao' ? (
+        ) : extra === 'evolucao' ||
+          extra === 'conquistas' ||
+          extra === 'meusdados' ? (
           <View style={styles.area}>
             <Pressable
               style={styles.voltarFlutuante}
@@ -355,27 +409,92 @@ function Conteudo() {
             >
               <Text style={styles.voltarTexto}>‹</Text>
             </Pressable>
-            <EvolucaoScreen />
+            {extra === 'evolucao' ? (
+              <EvolucaoScreen />
+            ) : extra === 'conquistas' ? (
+              <ConquistasScreen />
+            ) : (
+              <MeusDadosScreen
+                aoAbrirPagamento={() => trocarAba('pagar')}
+              />
+            )}
           </View>
         ) : aba === 'inicio' ? (
           <HomeScreen
             aoAbrirTreino={() => trocarAba('treino')}
             aoAbrirPagamento={() => trocarAba('pagar')}
-            aoAbrirEvolucao={() => trocarAba('mais')}
+            aoAbrirEvolucao={() => setExtra('evolucao')}
           />
         ) : aba === 'treino' ? (
           <TreinoScreen aoAbrirCatalogo={() => setExtra('catalogo')} />
         ) : aba === 'pagar' ? (
           <PagamentoScreen />
         ) : (
-          <MaisScreen
+          <ConfiguracaoScreen
             aoAbrirTreino={() => trocarAba('treino')}
             aoAbrirCatalogo={() => setExtra('catalogo')}
             aoAbrirEvolucao={() => setExtra('evolucao')}
             aoAbrirPagamento={() => trocarAba('pagar')}
+            aoAbrirMeusDados={() => setExtra('meusdados')}
+            aoAbrirAvisos={() => setExtra('avisos')}
+            aoAbrirConquistas={() => setExtra('conquistas')}
           />
         )}
       </Animated.View>
+
+      <Modal
+        visible={perfilAberto}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPerfilAberto(false)}
+      >
+        <Pressable
+          style={styles.perfilFundo}
+          onPress={() => setPerfilAberto(false)}
+          accessibilityLabel="Fechar perfil"
+        >
+          <Pressable style={styles.perfilCaixa} onPress={() => null}>
+            <Card destaque style={styles.perfilCard}>
+              <View style={styles.perfilBrilho} />
+              <Pressable
+                style={styles.perfilFechar}
+                onPress={() => setPerfilAberto(false)}
+                accessibilityLabel="Fechar"
+              >
+                <Text style={styles.perfilFecharTexto}>✕</Text>
+              </Pressable>
+              <Avatar nome={aluno.nome} tamanho={76} />
+              <Text style={styles.perfilNome}>{aluno.nome}</Text>
+              <Text style={styles.perfilAcademia}>
+                {aluno.academia_nome || 'WayGym'}
+              </Text>
+              <View style={styles.perfilSelos}>
+                {resumo?.status ? (
+                  <Selo texto={resumo.status} tom="neutro" />
+                ) : null}
+                {resumo?.planoNome ? (
+                  <Selo
+                    texto={`Plano ${resumo.planoNome}${resumo.planoValor ? ` · R$ ${resumo.planoValor.replace(/^R\$\s*/, '')}` : ''}`}
+                    tom="amarelo"
+                  />
+                ) : null}
+              </View>
+              {resumo?.instrutor ? (
+                <Text style={styles.perfilAcademia}>
+                  Instrutor: {resumo.instrutor}
+                </Text>
+              ) : null}
+              <Botao
+                texto="Meus dados"
+                aoTocar={() => {
+                  setPerfilAberto(false);
+                  setExtra('meusdados');
+                }}
+              />
+            </Card>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <View style={styles.barraCaixa}>
         <View
@@ -496,7 +615,7 @@ const styles = StyleSheet.create({
   aberturaTexto: { color: colors.muted, fontSize: 15 },
   faixaAviso: {
     position: 'absolute',
-    top: 84,
+    top: 92 + (Platform.OS === 'android' ? (BarraStatus.currentHeight ?? 0) : 0),
     left: spacing.md,
     right: spacing.md,
     zIndex: 20,
@@ -528,7 +647,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
+    // Abaixo da barra de status do aparelho: o SafeAreaView do
+    // React Native nao da inset no Android, entao soma a altura
+    // real da barra (hora/notificacoes/bateria) no topo.
+    paddingTop:
+      spacing.sm +
+      (Platform.OS === 'android' ? (BarraStatus.currentHeight ?? 24) : 0),
     paddingBottom: spacing.xs,
     backgroundColor: colors.bg,
     zIndex: 15,
@@ -624,6 +748,55 @@ const styles = StyleSheet.create({
     borderColor: colors.surface,
   },
   badgeTexto: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+  perfilFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  perfilCaixa: { width: '100%', maxWidth: 420 },
+  perfilCard: {
+    alignItems: 'center',
+    overflow: 'hidden',
+    paddingVertical: spacing.lg,
+  },
+  perfilBrilho: {
+    position: 'absolute',
+    left: -70,
+    top: -90,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: colors.accent,
+    opacity: 0.1,
+  },
+  perfilFechar: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  perfilFecharTexto: { color: colors.text, fontSize: 16, fontWeight: '900' },
+  perfilNome: {
+    color: colors.text,
+    fontSize: 25,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  perfilAcademia: { color: colors.muted, fontSize: 14, textAlign: 'center' },
+  perfilSelos: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
   bloqueio: {
     flex: 1,
     backgroundColor: colors.bg,

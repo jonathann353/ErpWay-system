@@ -7,6 +7,14 @@ export interface AlunoResumo {
 export interface Aluno extends AlunoResumo {
   nome_instrutor: string | null;
   status: string;
+  /** Meu cadastro: contato do proprio aluno. */
+  email?: string | null;
+  telefone?: string | null;
+  /** Documento mascarado no servidor (so 2 ultimos digitos). */
+  documento_mascarado?: string;
+  data_nascimento?: string | null;
+  data_cadastro?: string | null;
+  objetivo?: string | null;
 }
 
 export interface Tokens {

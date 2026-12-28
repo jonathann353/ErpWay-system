@@ -521,6 +521,15 @@ def logout(request):
 
 # ---------------------------------------------------------------- dados
 
+def _documento_mascarado(valor):
+    """Documento do proprio aluno, mascarado: so os 2 ultimos
+    digitos aparecem no app (Meus dados nao vira vazamento)."""
+    digitos = "".join(c for c in str(valor or "") if c.isdigit())
+    if len(digitos) < 3:
+        return ""
+    return f"***.***.***-{digitos[-2:]}"
+
+
 def _eu_json(claims, erros, tela, notificacoes):
     # Payload do /eu/ a partir de um dados_perfil ja carregado:
     # o /inicio/ reusa sem reler o perfil inteiro por tela.
@@ -537,6 +546,16 @@ def _eu_json(claims, erros, tela, notificacoes):
             "academia_nome": claims.get("academia_nome") or "",
             "nome_instrutor": aluno.get("nome_instrutor") or "",
             "status": aluno.get("status") or "",
+            # Meu cadastro (tela Meus dados): so dados do proprio
+            # aluno; documento vai mascarado do servidor.
+            "email": limpar_none(aluno.get("email")),
+            "telefone": limpar_none(aluno.get("telefone")),
+            "documento_mascarado": _documento_mascarado(
+                aluno.get("documento") or aluno.get("cpf")),
+            "data_nascimento": _serializar(
+                aluno.get("data_nascimento")),
+            "data_cadastro": limpar_none(aluno.get("data_cadastro")),
+            "objetivo": limpar_none(aluno.get("objetivo")),
         },
         "plano": _plano_json(tela),
         "kpis": {
@@ -892,4 +911,56 @@ def cancelar_cartao(request, claims):
         "assinatura_id": assinatura_id,
         "status": "cancelada",
         "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def solicitar_plano_anual(request, claims):
+    """Interesse do aluno no plano anual (card da previa).
+
+    A troca de plano e feita com a academia: o app registra o
+    pedido e avisa o admin (nunca o instrutor, e assunto
+    financeiro). Repetir em 24h nao duplica o aviso.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    chave = (f"app-plano-anual:{claims.get('academia_id')}:"
+             f"{claims['cod_aluno']}")
+    try:
+        ja_pediu = bool(cache.get(chave))
+    except Exception:
+        ja_pediu = False
+    if ja_pediu:
+        return _resposta({
+            "ok": True,
+            "ja_solicitado": True,
+            "mensagem": "Seu pedido já foi enviado à academia.",
+        })
+    contexto = _contexto(claims, request)
+    nome = claims.get("nome") or "Aluno"
+    gravadas = contexto.notificar_admin(
+        "plano_anual",
+        "Interesse no plano anual",
+        f"{nome} pediu pelo app para migrar para o plano anual "
+        "(2 meses grátis). A troca é feita com a academia.",
+        entidade="aluno",
+        entidade_codigo=claims["cod_aluno"],
+    )
+    if not gravadas:
+        # Academia com notificacoes desligadas: nao finge envio.
+        return _resposta({
+            "ok": False,
+            "ja_solicitado": False,
+            "mensagem": "Fale com a recepção da sua academia "
+                        "para migrar para o plano anual.",
+        })
+    try:
+        cache.set(chave, 1, timeout=24 * 60 * 60)
+    except Exception:
+        pass
+    return _resposta({
+        "ok": True,
+        "ja_solicitado": False,
+        "mensagem": "Pedido enviado à academia.",
     })
