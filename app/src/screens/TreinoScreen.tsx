@@ -27,14 +27,17 @@ import {
   Entrada,
   EstadoErro,
   EstadoVazio,
+  GraficoLinha,
   Pressionavel,
   Secao,
+  Selo,
   Tela,
   formatarData,
   styles as ui,
   useDados,
   vibrar,
 } from '../components/ui';
+import { cargasDoTreino } from '../lib/derivados';
 import { colors, radius, spacing } from '../theme';
 
 
@@ -176,12 +179,94 @@ function Descanso({
   );
 }
 
+
+/**
+ * Timer de descanso da previa: numero grande MM:SS, chips
+ * 30/60/90, iniciar/pausar/zerar e vibra ao zerar.
+ */
+function TimerDescanso() {
+  const [duracao, setDuracao] = useState(60);
+  const [restante, setRestante] = useState(60);
+  const [rodando, setRodando] = useState(false);
+
+  useEffect(() => {
+    if (!rodando) return;
+    const relogio = setInterval(
+      () => setRestante((r) => Math.max(0, r - 1)),
+      1000,
+    );
+    return () => clearInterval(relogio);
+  }, [rodando]);
+
+  useEffect(() => {
+    if (rodando && restante === 0) {
+      setRodando(false);
+      vibrar([0, 220, 90, 220, 90, 320]);
+    }
+  }, [rodando, restante]);
+
+  const mm = String(Math.floor(restante / 60)).padStart(2, '0');
+  const ss = String(restante % 60).padStart(2, '0');
+  return (
+    <Card style={styles.timerCard}>
+      <View style={styles.timerTopo}>
+        <Text style={styles.timerTitulo}>Descanso</Text>
+        <Selo texto={rodando ? 'contando' : restante === 0 ? 'tempo!' : 'pronto'} tom={restante === 0 ? 'verde' : 'neutro'} />
+      </View>
+      <Text style={styles.timerNumero}>
+        {mm}:{ss}
+      </Text>
+      <View style={styles.timerChips}>
+        {[30, 60, 90].map((segundos) => (
+          <Chip
+            key={segundos}
+            texto={`${segundos}s`}
+            ativo={duracao === segundos}
+            aoTocar={() => {
+              setDuracao(segundos);
+              setRestante(segundos);
+              setRodando(false);
+            }}
+          />
+        ))}
+      </View>
+      <View style={styles.timerAcoes}>
+        <View style={styles.timerAcaoPrincipal}>
+          <Botao
+            texto={rodando ? 'Pausar' : restante === 0 ? '▶  Iniciar de novo' : '▶  Iniciar'}
+            aoTocar={() => {
+              if (!rodando && restante === 0) setRestante(duracao);
+              setRodando((r) => !r);
+            }}
+          />
+        </View>
+        <View style={styles.timerAcao}>
+          <Botao
+            texto="Zerar"
+            variante="secundario"
+            aoTocar={() => {
+              setRodando(false);
+              setRestante(duracao);
+            }}
+          />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
 export default function TreinoScreen({
   aoAbrirCatalogo,
 }: {
   aoAbrirCatalogo: () => void;
 }) {
-  const buscar = useCallback((forcar: boolean) => api.treinos(forcar), []);
+  const buscar = useCallback(async (forcar: boolean) => {
+    const inicio = await api.inicio(forcar);
+    return {
+      treinos: inicio.treinos ?? [],
+      instrutor: inicio.eu.aluno.nome_instrutor ?? '',
+    };
+  }, []);
   const { dados, setDados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
   const [treinoAberto, setTreinoAberto] = useState<number | null>(null);
@@ -194,6 +279,31 @@ export default function TreinoScreen({
     'todos',
   );
   const [diaIndice, setDiaIndice] = useState(0);
+  const [exercicioSheet, setExercicioSheet] = useState<{
+    exercicio: ExercicioTreino;
+    indice: number;
+  } | null>(null);
+  const [grupos, setGrupos] = useState<Record<string, string>>({});
+
+  // Grupo muscular real vem do catalogo (pre-carregado em cache);
+  // exercicio fora do catalogo simplesmente nao mostra musculo.
+  useEffect(() => {
+    let ativo = true;
+    api
+      .catalogo()
+      .then((catalogo) => {
+        if (!ativo) return;
+        const mapa: Record<string, string> = {};
+        for (const item of catalogo) {
+          mapa[semAcento(item.nome)] = item.grupo;
+        }
+        setGrupos(mapa);
+      })
+      .catch(() => null);
+    return () => {
+      ativo = false;
+    };
+  }, []);
   const diaInicialRef = useRef(false);
   const diasRef = useRef<{
     scrollTo: (opcoes: { x: number; animated?: boolean }) => void;
@@ -203,7 +313,7 @@ export default function TreinoScreen({
   // Calendario por dia: antigos a esquerda, proximos a direita.
   const ordenados = useMemo(
     () =>
-      [...(dados ?? [])].sort((a, b) => {
+      [...(dados?.treinos ?? [])].sort((a, b) => {
         const da = dataDoTreino(a)?.getTime() ?? 0;
         const db = dataDoTreino(b)?.getTime() ?? 0;
         return da - db || a.cod_treino - b.cod_treino;
@@ -264,7 +374,7 @@ export default function TreinoScreen({
   const treinoAtual =
     treinoAberto === null
       ? null
-      : (dados ?? []).find((t) => t.cod_treino === treinoAberto) ?? null;
+      : (dados?.treinos ?? []).find((t) => t.cod_treino === treinoAberto) ?? null;
   const exercicioAtual = treinoAtual?.exercicios[indice] ?? null;
 
   // Exercicio a exercicio paginado na horizontal: arrastar o
@@ -321,6 +431,7 @@ export default function TreinoScreen({
   }
 
   function confirmarConclusao(exercicio: ExercicioTreino) {
+    setExercicioSheet(null);
     setDialogo({
       titulo: 'Concluir exercício?',
       mensagem: `"${exercicio.nome_exercicio}" será marcado como concluído e não poderá ser desmarcado.`,
@@ -334,12 +445,22 @@ export default function TreinoScreen({
     });
   }
 
+  function avisarJaConcluido(exercicio: ExercicioTreino) {
+    setDialogo({
+      titulo: 'Exercício já concluído',
+      mensagem: `"${exercicio.nome_exercicio}" já está marcado como concluído. A conclusão é definitiva e não pode ser desmarcada.`,
+      icone: '✓',
+      somenteOk: true,
+      textoConfirmar: 'Entendi',
+    });
+  }
+
   async function concluir(exercicio: ExercicioTreino) {
     setConcluindo(exercicio.cod_exercicio);
     try {
       await api.concluirExercicio(exercicio.cod_exercicio);
       vibrar([0, 70, 60, 120]);
-      const atualizados = (dados ?? []).map((treino) => ({
+      const atualizados = (dados?.treinos ?? []).map((treino) => ({
         ...treino,
         exercicios: treino.exercicios.map((e) =>
           e.cod_exercicio === exercicio.cod_exercicio
@@ -347,7 +468,8 @@ export default function TreinoScreen({
             : e,
         ),
       }));
-      setDados(atualizados);
+      setDados({ treinos: atualizados, instrutor: dados?.instrutor ?? '' });
+      setExercicioSheet(null);
       const treino = atualizados.find((t) => t.cod_treino === treinoAberto);
       const restaPendente = treino?.exercicios.some((e) => !e.concluido);
       if (restaPendente) {
@@ -393,8 +515,19 @@ export default function TreinoScreen({
 
   return (
     <Tela
-      titulo="Meu treino"
-      subtitulo="Deslize entre os dias e siga exercício a exercício"
+      titulo={treinoDia ? treinoDia.tipo_treino : 'Meu treino'}
+      subtitulo={
+        treinoDia
+          ? [
+              treinoDia.data_final
+                ? `Válido até ${formatarData(treinoDia.data_final)}${treinoDia.validade_status ? ` · ${treinoDia.validade_status}` : ''}`
+                : null,
+              dados.instrutor ? `Instrutor: ${dados.instrutor}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'Deslize entre os dias'
+          : 'Deslize entre os dias e siga exercício a exercício'
+      }
       atualizando={atualizando}
       aoAtualizar={() => void recarregar(true)}
       direita={
@@ -405,7 +538,7 @@ export default function TreinoScreen({
         </Pressionavel>
       }
     >
-      {dados.length === 0 || !treinoDia ? (
+      {dados.treinos.length === 0 || !treinoDia ? (
         <EstadoVazio
           icone="🏋"
           titulo="Nenhum treino ativo"
@@ -524,8 +657,16 @@ export default function TreinoScreen({
                             ? `${DIAS_SEMANA[data.getDay()]}, ${data.getDate()} de ${MESES[data.getMonth()]}`
                             : 'Treino'}
                         </Text>
+                        <Selo
+                          texto={
+                            total > 0 && feitos >= total
+                              ? '✓ Completo'
+                              : `Faltam ${total - feitos} exercício(s)`
+                          }
+                          tom={total > 0 && feitos >= total ? 'verde' : 'amarelo'}
+                        />
                         <Text style={styles.treinoTitulo}>
-                          {treino.tipo_treino}
+                          {feitos} de {total} exercícios
                         </Text>
                         {treino.objetivo ? (
                           <Text style={ui.muted}>{treino.objetivo}</Text>
@@ -565,6 +706,10 @@ export default function TreinoScreen({
               );
             }}
           />
+
+          <Entrada atraso={40}>
+            <TimerDescanso />
+          </Entrada>
 
           <Entrada atraso={60}>
             <View style={styles.buscaCaixa}>
@@ -620,58 +765,205 @@ export default function TreinoScreen({
             />
           ) : (
             <View style={styles.lista}>
-              {exerciciosVisiveis.map(({ exercicio, indiceOriginal }) => (
-                <Pressionavel
-                  key={exercicio.cod_exercicio}
-                  aoTocar={() => abrirTreino(treinoDia, indiceOriginal)}
-                >
-                  <Card style={styles.exercicio}>
-                    {exercicio.gif_url ? (
-                      <Image
-                        source={{ uri: exercicio.gif_url }}
-                        style={styles.gifPequeno}
-                        contentFit="cover"
-                        cachePolicy="memory-disk"
-                        transition={180}
-                      />
-                    ) : (
-                      <View style={[styles.gifPequeno, styles.gifVazioMini]}>
-                        <Text style={styles.gifVazioTexto}>W</Text>
-                      </View>
-                    )}
-                    <View style={styles.exercicioTexto}>
+              {exerciciosVisiveis.map(({ exercicio, indiceOriginal }) => {
+                const grupo = grupos[semAcento(exercicio.nome_exercicio)];
+                return (
+                  <Card key={exercicio.cod_exercicio} style={styles.exercicio}>
+                    <Pressable
+                      onPress={() =>
+                        setExercicioSheet({ exercicio, indice: indiceOriginal })
+                      }
+                      accessibilityLabel={`Ver ${exercicio.nome_exercicio} ampliado`}
+                    >
+                      {exercicio.gif_url ? (
+                        <Image
+                          source={{ uri: exercicio.gif_url }}
+                          style={styles.gifPequeno}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={180}
+                        />
+                      ) : (
+                        <View style={[styles.gifPequeno, styles.gifVazioMini]}>
+                          <Text style={styles.gifVazioTexto}>W</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                    <Pressable
+                      style={styles.exercicioTexto}
+                      onPress={() => abrirTreino(treinoDia, indiceOriginal)}
+                      accessibilityLabel={`Abrir ${exercicio.nome_exercicio} no treino`}
+                    >
                       <Text style={styles.exercicioNome} numberOfLines={2}>
                         {exercicio.nome_exercicio}
                       </Text>
                       <Text style={ui.muted} numberOfLines={1}>
                         {detalheExercicio(exercicio) || 'Sem detalhes'}
                       </Text>
+                      {grupo ? (
+                        <Text style={styles.musculo}>{grupo}</Text>
+                      ) : null}
                       {exercicio.concluido ? (
                         <Text style={styles.feitoTexto}>✓ Concluído</Text>
                       ) : null}
-                    </View>
-                    <View
-                      style={[
-                        styles.marca,
-                        exercicio.concluido && styles.marcaFeita,
-                      ]}
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        exercicio.concluido
+                          ? avisarJaConcluido(exercicio)
+                          : confirmarConclusao(exercicio)
+                      }
+                      accessibilityLabel={
+                        exercicio.concluido
+                          ? `${exercicio.nome_exercicio} já concluído`
+                          : `Concluir ${exercicio.nome_exercicio}`
+                      }
+                      hitSlop={8}
                     >
-                      <Text
+                      <View
                         style={[
-                          styles.marcaTexto,
-                          exercicio.concluido && styles.marcaTextoFeita,
+                          styles.marca,
+                          exercicio.concluido && styles.marcaFeita,
                         ]}
                       >
-                        {exercicio.concluido ? '✓' : indiceOriginal + 1}
-                      </Text>
-                    </View>
+                        <Text
+                          style={[
+                            styles.marcaTexto,
+                            exercicio.concluido && styles.marcaTextoFeita,
+                          ]}
+                        >
+                          {exercicio.concluido ? '✓' : indiceOriginal + 1}
+                        </Text>
+                      </View>
+                    </Pressable>
                   </Card>
-                </Pressionavel>
-              ))}
+                );
+              })}
             </View>
           )}
         </>
       )}
+
+      {treinoDia &&
+      cargasDoTreino(treinoDia).valores.some((v) => v !== null) ? (
+        <Entrada atraso={120}>
+          <Card>
+            <Text style={styles.graficoTitulo}>Carga dos exercícios</Text>
+            <GraficoLinha
+              labels={cargasDoTreino(treinoDia).labels}
+              valores={cargasDoTreino(treinoDia).valores}
+              unidade=" kg"
+              altura={140}
+            />
+            <Text style={styles.graficoLegenda}>
+              Carga prescrita de cada exercício, na ordem da lista.
+            </Text>
+          </Card>
+        </Entrada>
+      ) : null}
+
+      {diaSeguro < ordenados.length - 1 ? (
+        <Botao
+          texto="Ver próximo treino ›"
+          variante="secundario"
+          aoTocar={() => irParaDia(diaSeguro + 1)}
+        />
+      ) : null}
+
+      {treinoAtual === null ? (
+        <Dialogo
+          dados={dialogo}
+          aoFechar={() => setDialogo(null)}
+          carregando={concluindo !== null}
+        />
+      ) : null}
+
+      <Modal
+        visible={exercicioSheet !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setExercicioSheet(null)}
+      >
+        <View style={styles.sheetFundo}>
+          <Pressable
+            style={styles.sheetToqueFundo}
+            onPress={() => setExercicioSheet(null)}
+            accessibilityLabel="Fechar exercício"
+          />
+          {exercicioSheet ? (
+            <View style={styles.sheet}>
+              <View style={styles.sheetAlca} />
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <View style={styles.sheetConteudo}>
+                  <View style={styles.gifCaixa}>
+                    <GifExercicio
+                      exercicio={exercicioSheet.exercicio}
+                      altura={280}
+                    />
+                    <View style={styles.gifSelo}>
+                      <Text style={styles.gifSeloTexto}>
+                        {exercicioSheet.exercicio.concluido
+                          ? '✓ Concluído'
+                          : `Exercício ${exercicioSheet.indice + 1}`}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.exercicioGrande}>
+                    {exercicioSheet.exercicio.nome_exercicio}
+                  </Text>
+                  {grupos[semAcento(exercicioSheet.exercicio.nome_exercicio)] ? (
+                    <Text style={styles.musculo}>
+                      {grupos[semAcento(exercicioSheet.exercicio.nome_exercicio)]}
+                    </Text>
+                  ) : null}
+                  <View style={styles.metricas}>
+                    {partesExercicio(exercicioSheet.exercicio).map((parte) => (
+                      <View key={parte.rotulo} style={styles.metrica}>
+                        <Text style={styles.metricaValor}>{parte.valor}</Text>
+                        <Text style={styles.metricaRotulo}>{parte.rotulo}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  {exercicioSheet.exercicio.observacao ? (
+                    <Text style={ui.muted}>
+                      Observação: {exercicioSheet.exercicio.observacao}
+                    </Text>
+                  ) : null}
+                  {exercicioSheet.exercicio.gif_instrucao ? (
+                    <Text style={styles.dica}>
+                      💡 {exercicioSheet.exercicio.gif_instrucao}
+                    </Text>
+                  ) : null}
+                  {exercicioSheet.exercicio.concluido ? (
+                    <Botao
+                      texto="✓ Exercício concluído"
+                      variante="secundario"
+                      aoTocar={() =>
+                        avisarJaConcluido(exercicioSheet.exercicio)
+                      }
+                    />
+                  ) : (
+                    <Botao
+                      texto="✓ Concluir exercício"
+                      carregando={
+                        concluindo === exercicioSheet.exercicio.cod_exercicio
+                      }
+                      aoTocar={() =>
+                        confirmarConclusao(exercicioSheet.exercicio)
+                      }
+                    />
+                  )}
+                  <Botao
+                    texto="Fechar"
+                    variante="secundario"
+                    aoTocar={() => setExercicioSheet(null)}
+                  />
+                </View>
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
 
       <Modal
         visible={treinoAtual !== null}
@@ -971,9 +1263,9 @@ const styles = StyleSheet.create({
   exercicioTexto: { flex: 1, gap: 3 },
   exercicioNome: { color: colors.text, fontSize: 16, fontWeight: '800' },
   marca: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: colors.surfaceAlt,
     borderColor: colors.border,
     borderWidth: 1,
@@ -1112,4 +1404,53 @@ const styles = StyleSheet.create({
   descansoTempo: { color: colors.text, fontSize: 42, fontWeight: '900' },
   descansoRotulo: { color: colors.muted, fontSize: 13, fontWeight: '700' },
   linhaCentro: { flexDirection: 'row', gap: spacing.sm },
+  timerCard: { alignItems: 'stretch', gap: spacing.sm },
+  timerTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timerTitulo: { color: colors.text, fontSize: 17, fontWeight: '800' },
+  timerNumero: {
+    color: colors.text,
+    fontSize: 64,
+    fontWeight: '900',
+    textAlign: 'center',
+    letterSpacing: 2,
+  },
+  timerChips: { flexDirection: 'row', justifyContent: 'center', gap: spacing.xs },
+  timerAcoes: { flexDirection: 'row', gap: spacing.sm },
+  timerAcaoPrincipal: { flex: 2 },
+  timerAcao: { flex: 1 },
+  musculo: { color: colors.accent, fontSize: 13, fontWeight: '900' },
+  graficoTitulo: { color: colors.text, fontSize: 17, fontWeight: '800' },
+  graficoLegenda: { color: colors.mutedFraco, fontSize: 12 },
+  sheetFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(5,5,7,0.78)',
+    justifyContent: 'flex-end',
+  },
+  sheetToqueFundo: { flex: 1 },
+  sheet: {
+    maxHeight: '88%',
+    backgroundColor: colors.surfaceViva,
+    borderColor: colors.accentEscuro,
+    borderWidth: 1,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingTop: spacing.sm,
+  },
+  sheetAlca: {
+    alignSelf: 'center',
+    width: 48,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+    marginBottom: spacing.sm,
+  },
+  sheetConteudo: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+  },
 });

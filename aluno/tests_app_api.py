@@ -472,3 +472,144 @@ class AppSessaoEstavelTests(AppApiBase):
 
         with self.assertRaises(tokens.ErroTransitorio):
             tokens._com_retry(operacao)
+
+
+class AppMetodosPagamentoTests(AppApiBase):
+    """Abas Pix/Cartao/Boleto do app: payload e acoes do aluno.
+
+    Metodos ativos vem do gateway da academia, cartao salvo e
+    boleto pendente vem de servicos_metodos.historico_aluno,
+    e boleto/cancelar-cartao so agem sobre o proprio aluno.
+    """
+
+    def _gateway(self, **flags):
+        from aluno.models_plataforma import GatewayAcademia
+        return GatewayAcademia.objects.create(
+            academia=self.academia_a, gateway="mercadopago",
+            pix_manual=True, **flags)
+
+    def _assinatura(self, cod_aluno=None, academia=None,
+                    referencia="erpway-assin-app-1",
+                    status="ativa"):
+        from aluno.models_plataforma import AssinaturaAluno
+        return AssinaturaAluno.objects.create(
+            academia=academia or self.academia_a,
+            cod_aluno=cod_aluno or self.aluno_a.cod_aluno,
+            metodo="cartao_recorrente", status=status,
+            valor="100.00", dia_vencimento=10,
+            provedor_id="", referencia_externa=referencia,
+            email_pagador="maria@exemplo.com",
+            cartao_bandeira="visa", cartao_final="4242",
+            proxima_cobranca="2027-01-10")
+
+    def test_pagamentos_traz_metodos_cartao_e_boleto(self):
+        par = self.login()
+        self._gateway(cartao_recorrente=True, boleto_hibrido=True)
+        assinatura = self._assinatura()
+        CobrancaAluno.objects.create(
+            academia=self.academia_a,
+            cod_aluno=self.aluno_a.cod_aluno,
+            metodo="boleto_hibrido", competencia="202612",
+            valor="100.00", vencimento="2027-01-13",
+            status="pendente", provedor_id="bol-app-1",
+            referencia_externa="erpway-boleto-app-1",
+            codigo_barras="23793.38128 60007.827136",
+            boleto_url="https://exemplo/boleto.pdf",
+            qr_code="000201-boleto", qr_code_base64="iVBOR")
+        with patch.object(base, "supabase", self.fake()):
+            dados = self.get_token(
+                "app_pagamentos", par["access_token"]).json()
+        self.assertEqual(dados["metodos"], {
+            "pix_manual": True, "cartao_recorrente": True,
+            "boleto_hibrido": True})
+        self.assertEqual(
+            dados["cartao_salvo"]["assinatura_id"], assinatura.pk)
+        self.assertEqual(dados["cartao_salvo"]["final"], "4242")
+        self.assertEqual(dados["cartao_salvo"]["bandeira"], "visa")
+        self.assertEqual(dados["cartao_salvo"]["status"], "ativa")
+        self.assertEqual(
+            dados["cartao_salvo"]["proxima_cobranca"],
+            "2027-01-10")
+        self.assertEqual(
+            dados["boleto_pendente"]["codigo_barras"],
+            "23793.38128 60007.827136")
+        self.assertEqual(
+            dados["boleto_pendente"]["boleto_url"],
+            "https://exemplo/boleto.pdf")
+        self.assertTrue(any(
+            p["metodo"] == "boleto_hibrido"
+            for p in dados["pagamentos"]))
+
+    def test_metodos_desligados_e_sem_cartao_nem_boleto(self):
+        par = self.login()
+        with patch.object(base, "supabase", self.fake()):
+            dados = self.get_token(
+                "app_pagamentos", par["access_token"]).json()
+        # Sem config de gateway: so o Pix legado, resto honesto.
+        self.assertEqual(dados["metodos"], {
+            "pix_manual": True, "cartao_recorrente": False,
+            "boleto_hibrido": False})
+        self.assertIsNone(dados["cartao_salvo"])
+        self.assertIsNone(dados["boleto_pendente"])
+
+    def test_emitir_boleto_usa_servico_com_endereco_limpo(self):
+        par = self.login()
+        resultado = SimpleNamespace(
+            dados={"cobranca_id": 7, "status": "pendente",
+                   "codigo_barras": "23793.38128",
+                   "boleto_url": "https://exemplo/b.pdf",
+                   "vencimento": "2027-01-13"},
+            mensagem="Boleto híbrido emitido.")
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.app.views.metodos_servicos"
+                ".emitir_boleto_hibrido",
+                return_value=resultado) as emitir:
+            resposta = self.post_json(
+                "app_emitir_boleto",
+                {"cep": "90010-000", "rua": "Rua A",
+                 "numero": "10", "bairro": "Centro",
+                 "cidade": "Porto Alegre", "uf": "RS",
+                 "valor": 1, "cod_aluno": 999},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(
+            resposta.json()["codigo_barras"], "23793.38128")
+        # Valor/cod_aluno do corpo nao entram: aluno do token e
+        # so o endereco limpo chega ao servico.
+        self.assertEqual(
+            emitir.call_args.args[1], self.aluno_a.cod_aluno)
+        self.assertEqual(set(emitir.call_args.args[2]), {
+            "cep", "rua", "numero", "bairro", "cidade", "uf"})
+
+    def test_cancelar_cartao_proprio_e_alheio_recusado(self):
+        par = self.login()
+        assinatura = self._assinatura()
+        alheia = self._assinatura(
+            cod_aluno=self.dados["b"]["aluno"].cod_aluno,
+            academia=self.academia_b,
+            referencia="erpway-assin-app-2")
+        with patch.object(base, "supabase", self.fake()):
+            recusado = self.post_json(
+                "app_cancelar_cartao",
+                {"assinatura_id": alheia.pk},
+                token=par["access_token"])
+            self.assertEqual(recusado.status_code, 404)
+            resposta = self.post_json(
+                "app_cancelar_cartao",
+                {"assinatura_id": assinatura.pk},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(resposta.json()["status"], "cancelada")
+        assinatura.refresh_from_db()
+        alheia.refresh_from_db()
+        self.assertEqual(assinatura.status, "cancelada")
+        self.assertEqual(alheia.status, "ativa")
+
+    def test_boleto_e_cartao_sem_token_recusados(self):
+        self.assertEqual(
+            self.post_json("app_emitir_boleto", {}).status_code,
+            401)
+        self.assertEqual(
+            self.post_json(
+                "app_cancelar_cartao",
+                {"assinatura_id": 1}).status_code, 401)

@@ -42,6 +42,10 @@ urlpatterns = [
          name='app_gerar_pix'),
     path('api/app/v1/pagamentos/pix/cancelar/',
          app_views.cancelar_pix, name='app_cancelar_pix'),
+    path('api/app/v1/pagamentos/boleto/',
+         app_views.emitir_boleto, name='app_emitir_boleto'),
+    path('api/app/v1/pagamentos/cartao/cancelar/',
+         app_views.cancelar_cartao, name='app_cancelar_cartao'),
     # Fase 6: textos legais publicos e saude do sistema.
     path('privacidade/', lgpd_views.privacidade,
          name='privacidade'),

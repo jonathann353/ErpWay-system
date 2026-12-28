@@ -8,6 +8,8 @@ import type {
   InicioResposta,
   NotificacoesResposta,
   LoginResposta,
+  BoletoResposta,
+  EnderecoBoleto,
   PagamentosResposta,
   PixResposta,
   Tokens,
@@ -440,6 +442,33 @@ export const api = {
         },
       },
     );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
+  // Boleto hibrido: o corpo so leva o endereco que o provedor
+  // exige; valor/plano/gateway sao do servidor.
+  emitirBoleto: async (endereco: EnderecoBoleto) => {
+    const resposta = await requisicao<BoletoResposta>(
+      '/api/app/v1/pagamentos/boleto/',
+      { method: 'POST', body: endereco },
+    );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
+  // Cancela o cartao recorrente salvo do proprio aluno. Cadastrar
+  // ou trocar cartao exige tokenizacao do provedor (web); o app
+  // nao oferece botao falso para isso.
+  cancelarCartao: async (assinaturaId: number) => {
+    const resposta = await requisicao<{
+      ok: boolean;
+      status: string;
+      mensagem?: string;
+    }>('/api/app/v1/pagamentos/cartao/cancelar/', {
+      method: 'POST',
+      body: { assinatura_id: assinaturaId },
+    });
     invalidarCache('inicio', 'eu', 'pagamentos');
     return resposta;
   },

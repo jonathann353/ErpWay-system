@@ -275,7 +275,7 @@ export function Botao({
 }: {
   texto: string;
   aoTocar: () => void;
-  variante?: 'primario' | 'secundario' | 'perigo';
+  variante?: 'primario' | 'secundario' | 'perigo' | 'escuro';
   carregando?: boolean;
   desabilitado?: boolean;
 }) {
@@ -288,12 +288,19 @@ export function Botao({
           variante === 'primario' && styles.botaoPrimario,
           variante === 'secundario' && styles.botaoSecundario,
           variante === 'perigo' && styles.botaoPerigo,
+          variante === 'escuro' && styles.botaoEscuro,
           inativo && styles.botaoInativo,
         ]}
       >
         {carregando ? (
           <ActivityIndicator
-            color={variante === 'primario' ? colors.onAccent : colors.accent}
+            color={
+              variante === 'primario'
+                ? colors.onAccent
+                : variante === 'escuro'
+                  ? colors.accent
+                  : colors.accent
+            }
           />
         ) : (
           <Text
@@ -303,6 +310,7 @@ export function Botao({
                 ? styles.botaoTextoPrimario
                 : styles.botaoTextoSecundario,
               variante === 'perigo' && styles.botaoTextoPerigo,
+              variante === 'escuro' && styles.botaoTextoEscuro,
             ]}
           >
             {texto}
@@ -571,11 +579,14 @@ export function GraficoLinha({
   valores,
   unidade = '',
   altura = 150,
+  area = false,
 }: {
   labels: string[];
   valores: (number | null)[];
   unidade?: string;
   altura?: number;
+  /** Preenchimento amarelo sob a linha (card da previa). */
+  area?: boolean;
 }) {
   const [largura, setLargura] = useState(0);
   const pontos = valores
@@ -606,6 +617,26 @@ export function GraficoLinha({
             style={[styles.graficoGrade, { top: altura * f }]}
           />
         ))}
+        {area && largura > 0
+          ? pontos.map((p) => {
+              const larguraColuna =
+                valores.length > 1 ? util / (valores.length - 1) : util;
+              return (
+                <View
+                  key={`area-${p.i}`}
+                  style={[
+                    styles.graficoArea,
+                    {
+                      left: x(p.i) - larguraColuna / 2,
+                      width: larguraColuna,
+                      top: y(p.v),
+                      height: Math.max(0, altura - 34 - y(p.v)),
+                    },
+                  ]}
+                />
+              );
+            })
+          : null}
         {largura > 0
           ? pontos.slice(1).map((p, k) => {
               const anterior = pontos[k];
@@ -666,6 +697,152 @@ export function GraficoLinha({
           </Text>
         ))}
       </View>
+    </View>
+  );
+}
+
+
+/** Selo pill da previa: Nova/Lida, Ativo, Treino de hoje etc. */
+export function Selo({
+  texto,
+  tom = 'amarelo',
+}: {
+  texto: string;
+  tom?: 'amarelo' | 'verde' | 'neutro' | 'vermelho' | 'escuro';
+}) {
+  return (
+    <View
+      style={[
+        styles.selo,
+        tom === 'amarelo' && styles.seloAmarelo,
+        tom === 'verde' && styles.seloVerde,
+        tom === 'neutro' && styles.seloNeutro,
+        tom === 'vermelho' && styles.seloVermelho,
+        tom === 'escuro' && styles.seloEscuro,
+      ]}
+    >
+      <Text
+        style={[
+          styles.seloTexto,
+          (tom === 'amarelo' || tom === 'verde') && styles.seloTextoEscuro,
+          tom === 'escuro' && styles.seloTextoAmarelo,
+          tom === 'vermelho' && styles.seloTextoClaro,
+        ]}
+      >
+        {texto}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Delta colorido dos KPIs da previa. `bomQuando` diz qual sinal
+ * e positivo para aquele numero (peso caindo pode ser bom);
+ * sem delta real, nao renderiza nada (nunca numero inventado).
+ */
+export function Delta({
+  texto,
+  valor,
+  bomQuando = 'sobe',
+}: {
+  texto: string | null;
+  valor: number | null;
+  bomQuando?: 'sobe' | 'desce' | 'neutro';
+}) {
+  if (!texto || valor === null) return null;
+  const bom =
+    bomQuando === 'neutro' || valor === 0
+      ? null
+      : bomQuando === 'sobe'
+        ? valor > 0
+        : valor < 0;
+  return (
+    <Text
+      style={[
+        styles.delta,
+        bom === true && styles.deltaBom,
+        bom === false && styles.deltaRuim,
+      ]}
+    >
+      {valor > 0 ? '▲ ' : valor < 0 ? '▼ ' : ''}
+      {texto}
+    </Text>
+  );
+}
+
+/** Segmentado Pix | Cartao | Boleto da previa. */
+export function Segmentado<T extends string>({
+  opcoes,
+  valor,
+  aoTrocar,
+}: {
+  opcoes: { id: T; rotulo: string }[];
+  valor: T;
+  aoTrocar: (id: T) => void;
+}) {
+  return (
+    <View style={styles.segmentado}>
+      {opcoes.map((opcao) => {
+        const ativo = opcao.id === valor;
+        return (
+          <Pressable
+            key={opcao.id}
+            style={[styles.segmentoBotao, ativo && styles.segmentoAtivo]}
+            onPress={() => {
+              vibrar(10);
+              aoTrocar(opcao.id);
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: ativo }}
+            accessibilityLabel={opcao.rotulo}
+          >
+            <Text
+              style={[
+                styles.segmentoTexto,
+                ativo && styles.segmentoTextoAtivo,
+              ]}
+            >
+              {opcao.rotulo}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export interface BarraSemana {
+  rotulo: string;
+  percentual: number | null;
+  hoje?: boolean;
+}
+
+/** Barras Seg-Dom da frequencia semanal (previa). */
+export function BarrasSemana({ dias }: { dias: BarraSemana[] }) {
+  return (
+    <View style={styles.semana}>
+      {dias.map((dia) => (
+        <View key={dia.rotulo} style={styles.semanaColuna}>
+          <View style={styles.semanaTrilho}>
+            {dia.percentual !== null ? (
+              <View
+                style={[
+                  styles.semanaBarra,
+                  dia.percentual >= 100 && styles.semanaBarraCheia,
+                  {
+                    height: `${Math.max(6, Math.min(100, dia.percentual))}%`,
+                  },
+                ]}
+              />
+            ) : null}
+          </View>
+          <Text
+            style={[styles.semanaRotulo, dia.hoje && styles.semanaHoje]}
+          >
+            {dia.rotulo}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -869,6 +1046,70 @@ export const styles = StyleSheet.create({
   botaoTextoPrimario: { color: colors.onAccent },
   botaoTextoSecundario: { color: colors.text },
   botaoTextoPerigo: { color: colors.danger },
+  botaoEscuro: { backgroundColor: colors.onAccent },
+  botaoTextoEscuro: { color: colors.accent },
+  selo: {
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+  },
+  seloAmarelo: { backgroundColor: colors.accent },
+  seloVerde: { backgroundColor: colors.success },
+  seloNeutro: { backgroundColor: colors.surfaceAlt },
+  seloVermelho: { backgroundColor: colors.danger },
+  seloEscuro: { backgroundColor: 'rgba(22,19,0,0.16)' },
+  seloTexto: { color: colors.muted, fontSize: 11, fontWeight: '900' },
+  seloTextoEscuro: { color: colors.onAccent },
+  seloTextoAmarelo: { color: colors.accent },
+  seloTextoClaro: { color: '#FFFFFF' },
+  delta: { color: colors.muted, fontSize: 12, fontWeight: '800' },
+  deltaBom: { color: colors.success },
+  deltaRuim: { color: colors.danger },
+  segmentado: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 999,
+    padding: 4,
+    gap: 4,
+  },
+  segmentoBotao: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentoAtivo: { backgroundColor: colors.accent, ...glowAmarelo },
+  segmentoTexto: { color: colors.muted, fontSize: 15, fontWeight: '800' },
+  segmentoTextoAtivo: { color: colors.onAccent },
+  semana: { flexDirection: 'row', gap: spacing.xs, alignItems: 'flex-end' },
+  semanaColuna: { flex: 1, alignItems: 'center', gap: 6 },
+  semanaTrilho: {
+    width: '72%',
+    maxWidth: 30,
+    height: 92,
+    borderRadius: 9,
+    backgroundColor: colors.surfaceAlt,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  semanaBarra: {
+    width: '100%',
+    backgroundColor: colors.accentEscuro,
+    borderTopLeftRadius: 9,
+    borderTopRightRadius: 9,
+  },
+  semanaBarraCheia: { backgroundColor: colors.accent },
+  semanaRotulo: { color: colors.mutedFraco, fontSize: 11, fontWeight: '800' },
+  semanaHoje: { color: colors.accent },
+  graficoArea: {
+    position: 'absolute',
+    backgroundColor: colors.accent,
+    opacity: 0.14,
+  },
   skeletonTela: {
     flex: 1,
     backgroundColor: colors.bg,

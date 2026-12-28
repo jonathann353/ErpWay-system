@@ -25,14 +25,17 @@ import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
-type Aba = 'inicio' | 'treino' | 'evolucao' | 'mais';
-type TelaExtra = 'catalogo' | 'pagamento' | 'avisos' | null;
+// Menu inferior da previa com os ajustes de Jonathan:
+// Início, Treino, Pagar, Mais. Avisos fora do menu (so o sino
+// no cabecalho) e Evolucao fora como aba (vive dentro de Mais).
+type Aba = 'inicio' | 'treino' | 'pagar' | 'mais';
+type TelaExtra = 'catalogo' | 'evolucao' | 'avisos' | null;
 
 const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
-  { id: 'evolucao', rotulo: 'Evolução', icone: '↗' },
-  { id: 'mais', rotulo: 'Menu', icone: '•••' },
+  { id: 'pagar', rotulo: 'Pagar', icone: '◆' },
+  { id: 'mais', rotulo: 'Mais', icone: '•••' },
 ];
 
 function TelaBloqueio() {
@@ -82,6 +85,10 @@ function Abertura() {
   return (
     <View style={styles.abertura}>
       <View style={styles.brilho} />
+      {/* Aneis amarelos concentricos da previa atras do logo W. */}
+      <View style={[styles.anelSplash, styles.anelSplashUm]} />
+      <View style={[styles.anelSplash, styles.anelSplashDois]} />
+      <View style={[styles.anelSplash, styles.anelSplashTres]} />
       <LogoW tamanho={96} />
       <Text style={styles.aberturaNome}>WayGym</Text>
       <Text style={styles.aberturaTexto}>Abrindo seu treino…</Text>
@@ -339,7 +346,7 @@ function Conteudo() {
               setNaoLidas(n);
             }}
           />
-        ) : extra === 'pagamento' ? (
+        ) : extra === 'evolucao' ? (
           <View style={styles.area}>
             <Pressable
               style={styles.voltarFlutuante}
@@ -348,27 +355,24 @@ function Conteudo() {
             >
               <Text style={styles.voltarTexto}>‹</Text>
             </Pressable>
-            <PagamentoScreen />
+            <EvolucaoScreen />
           </View>
         ) : aba === 'inicio' ? (
           <HomeScreen
             aoAbrirTreino={() => trocarAba('treino')}
-            aoAbrirPagamento={() => setExtra('pagamento')}
-            aoAbrirEvolucao={() => trocarAba('evolucao')}
-            aoAbrirCatalogo={() => setExtra('catalogo')}
-            aoAbrirAvisos={() => setExtra('avisos')}
+            aoAbrirPagamento={() => trocarAba('pagar')}
+            aoAbrirEvolucao={() => trocarAba('mais')}
           />
         ) : aba === 'treino' ? (
           <TreinoScreen aoAbrirCatalogo={() => setExtra('catalogo')} />
-        ) : aba === 'evolucao' ? (
-          <EvolucaoScreen />
+        ) : aba === 'pagar' ? (
+          <PagamentoScreen />
         ) : (
           <MaisScreen
             aoAbrirTreino={() => trocarAba('treino')}
             aoAbrirCatalogo={() => setExtra('catalogo')}
-            aoAbrirEvolucao={() => trocarAba('evolucao')}
-            aoAbrirPagamento={() => setExtra('pagamento')}
-            aoAbrirAvisos={() => setExtra('avisos')}
+            aoAbrirEvolucao={() => setExtra('evolucao')}
+            aoAbrirPagamento={() => trocarAba('pagar')}
           />
         )}
       </Animated.View>
@@ -452,6 +456,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.md,
+  },
+  anelSplash: {
+    position: 'absolute',
+    borderWidth: 2,
+    borderColor: colors.accent,
+    alignSelf: 'center',
+  },
+  anelSplashUm: {
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    top: '30%',
+    opacity: 0.55,
+  },
+  anelSplashDois: {
+    width: 270,
+    height: 270,
+    borderRadius: 135,
+    top: '30%',
+    marginTop: -40,
+    opacity: 0.3,
+  },
+  anelSplashTres: {
+    width: 360,
+    height: 360,
+    borderRadius: 180,
+    top: '30%',
+    marginTop: -85,
+    opacity: 0.16,
   },
   aberturaNome: {
     color: colors.text,

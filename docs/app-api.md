@@ -41,9 +41,11 @@ dados vêm dos mesmos serviços das telas.
 | `GET avaliacoes/` | histórico, gráfico peso/IMC, diferenças |
 | `GET notificacoes/?desde=` | avisos Nova/Lida do próprio aluno |
 | `POST notificacoes/lidas/` | marca lidas (`{ids}` ou todas) |
-| `GET pagamentos/` | plano, histórico (Mercado Pago + cobranças Pix de banco direto/gateway) e Pix pendente com `cobranca_id`/`qr_code` quando não há `mp_payment_id` |
+| `GET pagamentos/` | plano, histórico (Mercado Pago + cobranças do aluno: Pix banco direto, boleto, cartão, com `metodo`), Pix pendente com `cobranca_id`/`qr_code` quando não há `mp_payment_id`, `metodos {pix_manual, cartao_recorrente, boleto_hibrido}` ativos no gateway da academia, `cartao_salvo {assinatura_id, bandeira, final, status, proxima_cobranca, valor_fmt}` (ou `null`) e `boleto_pendente {cobranca_id, codigo_barras, boleto_url, vencimento, valor_fmt, qr_code}` (ou `null`); leitura de métodos/cartão/boleto é fail-soft e nunca quebra o payload |
 | `POST pagamentos/pix/` | gera Pix pelo gateway da academia (banco direto inclusive), valor do plano no servidor |
 | `POST pagamentos/pix/cancelar/` | cancela o próprio Pix pendente: `{mp_payment_id}` no Mercado Pago ou `{cobranca_id}` no banco direto/outro gateway (sem id, cancela a cobrança Pix pendente do próprio aluno) |
+| `POST pagamentos/boleto/` | emite boleto híbrido do próprio aluno: corpo só com endereço `{cep, rua, numero, bairro, cidade, uf}`; valor/plano/gateway são do servidor (`emitir_boleto_hibrido`) |
+| `POST pagamentos/cartao/cancelar/` | cancela o cartão recorrente salvo do próprio aluno: `{assinatura_id}` conferido contra aluno+academia+método (id alheio = 404) |
 
 Erros: `{erro: "...", codigo: "..."}`. `401 sessao_expirada`
 pede refresh (uma tentativa) ou novo login; `429 rate_limit`
@@ -55,3 +57,10 @@ Ver `app/README.md`: instalar o Expo Go, `npm install` em
 `app/`, apontar `EXPO_PUBLIC_API_URL` para o IP da máquina na
 mesma rede Wi-Fi (servidor local) ou para o staging depois do
 deploy, `npx expo start` e escanear o QR.
+
+Cadastrar ou trocar cartão não acontece no app: exige a
+tokenização do provedor de pagamento, feita no sistema web da
+academia. No app, a aba Cartão mostra o cartão salvo
+(bandeira/final/status/próxima cobrança), permite cancelar e
+orienta o cadastro pelo web, sem botão falso. O upsell anual
+da prévia não entrou: preço não decidido.

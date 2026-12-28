@@ -24,6 +24,7 @@ from ..contas.autenticacao import ip_cliente
 from ..core import base, servicos_notificacoes, tenant
 from ..core.base import formatar_brl, limpar_none, status_bool
 from ..core.servicos import ContextoOperacao, ErroDominio
+from ..pagamentos import gateway as gateway_mod
 from ..pagamentos import servicos as pagamentos_servicos
 from ..pagamentos import servicos_metodos as metodos_servicos
 from ..treinos import servicos as treinos_servicos
@@ -260,8 +261,110 @@ def _pagamento_json(pagamento):
         # identifica o Pix pendente e a cobranca do aluno.
         "cobranca_id": pagamento.get("cobranca_id"),
         "vencimento": pagamento.get("vencimento"),
+        "metodo": pagamento.get("metodo") or "",
         "qr_code": pagamento.get("qr_code") or "",
         "qr_code_base64": pagamento.get("qr_code_base64") or "",
+    })
+
+
+def _metodos_pagamento(claims):
+    """Metodos ativos da academia para as abas Pix/Cartao/Boleto.
+
+    Fail-soft: gateway ilegivel nao quebra o payload de
+    pagamentos; o app mostra Pix (legado) e esconde o resto
+    atras de mensagem honesta, sem botao falso.
+    """
+    padrao = {"pix_manual": True, "cartao_recorrente": False,
+              "boleto_hibrido": False}
+    academia_id = (claims or {}).get("academia_id")
+    if not academia_id:
+        return padrao
+    try:
+        from ..pagamentos.adaptadores import SUPORTE
+        suporte = SUPORTE.get(
+            gateway_mod.gateway_da_academia(academia_id), set())
+        return {
+            metodo: bool(
+                metodo in suporte
+                and gateway_mod.metodo_ativo(academia_id, metodo))
+            for metodo in padrao
+        }
+    except Exception:
+        logger.exception("Metodos de pagamento ilegíveis no app")
+        return padrao
+
+
+def _historico_metodos(claims):
+    """Assinaturas/cobrancas do aluno via servicos_metodos.
+
+    Fail-soft total: pre-0020/erro de leitura devolve vazio e
+    o payload atual (plano/historico MP/pix pendente) segue.
+    """
+    if not claims or not claims.get("academia_id"):
+        return {"assinaturas": [], "cobrancas": []}
+    try:
+        return metodos_servicos.historico_aluno(
+            claims["academia_id"], claims["cod_aluno"]) or {}
+    except Exception:
+        logger.exception("Historico de metodos ilegivel no app")
+        return {"assinaturas": [], "cobrancas": []}
+
+
+def _cartao_salvo_json(historico):
+    for assinatura in historico.get("assinaturas") or []:
+        if getattr(assinatura, "metodo", "") != "cartao_recorrente":
+            continue
+        if getattr(assinatura, "status", "") == "cancelada":
+            continue
+        return _serializar({
+            "assinatura_id": assinatura.pk,
+            # Pre-0021 a mascara pode nao existir: vazio honesto,
+            # nunca final inventado.
+            "bandeira": getattr(assinatura, "cartao_bandeira", "") or "",
+            "final": getattr(assinatura, "cartao_final", "") or "",
+            "status": assinatura.status,
+            "proxima_cobranca": assinatura.proxima_cobranca,
+            "dia_vencimento": assinatura.dia_vencimento,
+            "valor": assinatura.valor,
+            "valor_fmt": formatar_brl(assinatura.valor),
+        })
+    return None
+
+
+def _boleto_pendente_json(historico):
+    for cobranca in historico.get("cobrancas") or []:
+        if getattr(cobranca, "metodo", "") != "boleto_hibrido":
+            continue
+        if getattr(cobranca, "status", "") != "pendente":
+            continue
+        return _serializar({
+            "cobranca_id": cobranca.pk,
+            "status": cobranca.status,
+            "valor": cobranca.valor,
+            "valor_fmt": formatar_brl(cobranca.valor),
+            "vencimento": cobranca.vencimento,
+            # codigo_barras guarda a linha digitavel do boleto.
+            "codigo_barras": cobranca.codigo_barras or "",
+            "boleto_url": cobranca.boleto_url or "",
+            "qr_code": cobranca.qr_code or "",
+            "qr_code_base64": cobranca.qr_code_base64 or "",
+            "criado_em": cobranca.criado_em,
+        })
+    return None
+
+
+def _cobranca_historico_json(cobranca):
+    return _pagamento_json({
+        "status": cobranca.status,
+        "valor": cobranca.valor,
+        "valor_fmt": formatar_brl(cobranca.valor),
+        "criado_em": cobranca.criado_em,
+        "mp_payment_id": "",
+        "cobranca_id": cobranca.pk,
+        "vencimento": cobranca.vencimento,
+        "metodo": cobranca.metodo,
+        "qr_code": cobranca.qr_code or "",
+        "qr_code_base64": cobranca.qr_code_base64 or "",
     })
 
 
@@ -292,6 +395,7 @@ def _cobrancas_pix(claims):
         "mp_payment_id": "",
         "cobranca_id": c.pk,
         "vencimento": c.vencimento,
+        "metodo": c.metodo,
         "qr_code": c.qr_code or "",
         "qr_code_base64": c.qr_code_base64 or "",
     } for c in cobrancas]
@@ -490,10 +594,25 @@ def _avaliacoes_json(tela):
 def _pagamentos_json(tela, claims=None):
     historico = [_pagamento_json(p)
                  for p in tela.get("pagamentos") or []]
-    # Historico unico: pagamentos Mercado Pago + cobrancas
-    # Pix de banco direto/gateway, mais recentes primeiro.
-    historico += [_pagamento_json(c)
-                  for c in _cobrancas_pix(claims)]
+    # Historico unico: pagamentos Mercado Pago + cobrancas do
+    # aluno (Pix banco direto, boleto, cartao), sem duplicar a
+    # mesma cobranca; mais recentes primeiro.
+    metodos = _historico_metodos(claims)
+    vistos = {p.get("cobranca_id") for p in historico
+              if p.get("cobranca_id")}
+    for cobranca in metodos.get("cobrancas") or []:
+        if cobranca.pk in vistos:
+            continue
+        vistos.add(cobranca.pk)
+        historico.append(_cobranca_historico_json(cobranca))
+    if not metodos.get("cobrancas"):
+        # Historico de metodos vazio/ilegivel: caminho antigo
+        # das cobrancas Pix continua valendo (fail-soft).
+        for cobranca in _cobrancas_pix(claims):
+            if cobranca.get("cobranca_id") in vistos:
+                continue
+            vistos.add(cobranca.get("cobranca_id"))
+            historico.append(_pagamento_json(cobranca))
     historico.sort(
         key=lambda p: str(p.get("criado_em") or ""), reverse=True)
     return {
@@ -501,6 +620,9 @@ def _pagamentos_json(tela, claims=None):
         "pagamentos": historico[:30],
         "pix_pendente": _pix_pendente(tela, claims),
         "status": tela.get("status") or "",
+        "metodos": _metodos_pagamento(claims),
+        "cartao_salvo": _cartao_salvo_json(metodos),
+        "boleto_pendente": _boleto_pendente_json(metodos),
     }
 
 
@@ -701,5 +823,73 @@ def cancelar_pix(request, claims):
     return _resposta({
         "ok": True,
         "status": resultado.dados.get("status") or "",
+        "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def emitir_boleto(request, claims):
+    """Boleto hibrido do proprio aluno (endereco no corpo).
+
+    Valor/plano/gateway sao do servidor (servicos_metodos);
+    o corpo so carrega o endereco que o provedor exige.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    endereco = dados.get("endereco")
+    if isinstance(endereco, dict):
+        dados = {**endereco, **{
+            k: v for k, v in dados.items() if k != "endereco"}}
+    limpos = {
+        campo: str(dados.get(campo) or "").strip()[:120]
+        for campo in ("cep", "rua", "numero", "bairro",
+                      "cidade", "uf")
+    }
+    resultado = metodos_servicos.emitir_boleto_hibrido(
+        _contexto(claims, request), claims["cod_aluno"], limpos)
+    return _resposta({
+        **_serializar(resultado.dados),
+        "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def cancelar_cartao(request, claims):
+    """Cancela o cartao recorrente do proprio aluno.
+
+    A assinatura precisa ser deste aluno, desta academia e
+    do metodo cartao_recorrente; id de outro aluno nao existe
+    para este pedido (404), nunca cancela no escuro.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+        assinatura_id = int(dados.get("assinatura_id") or 0)
+    except (ValueError, TypeError):
+        return _erro("Dados inválidos.")
+    if assinatura_id <= 0:
+        return _erro("Informe o cartão salvo para cancelar.")
+    historico = _historico_metodos(claims)
+    propria = next(
+        (a for a in historico.get("assinaturas") or []
+         if a.pk == assinatura_id
+         and getattr(a, "metodo", "") == "cartao_recorrente"),
+        None)
+    if propria is None:
+        return _erro("Cartão salvo não encontrado.", status=404)
+    resultado = metodos_servicos.cancelar_assinatura(
+        _contexto(claims, request), claims["cod_aluno"],
+        assinatura_id)
+    return _resposta({
+        "ok": True,
+        "assinatura_id": assinatura_id,
+        "status": "cancelada",
         "mensagem": resultado.mensagem,
     })

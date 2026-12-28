@@ -1,0 +1,253 @@
+import type { Treino } from '../api/types';
+
+/**
+ * Derivacoes honestas para os cards da previa aprovada.
+ *
+ * A previa mostra numeros de exemplo; aqui nada e transplantado:
+ * cada valor sai dos treinos/avaliacoes reais que a API ja
+ * entrega (api.inicio). Quando o sistema nao tem o dado, a
+ * funcao devolve null/vazio e a tela omite ou adapta o card.
+ */
+
+export function dataDoTreino(treino: Treino): Date | null {
+  const bruto = treino.data_inicio;
+  if (!bruto) return null;
+  const data = new Date(bruto.length === 10 ? `${bruto}T12:00:00` : bruto);
+  return Number.isNaN(data.getTime()) ? null : data;
+}
+
+export function treinoConcluido(treino: Treino): boolean {
+  if (treino.conclusao === true || treino.conclusao === 'true') return true;
+  return (
+    treino.exercicios.length > 0 &&
+    treino.exercicios.every((e) => e.concluido)
+  );
+}
+
+export function percentualDoTreino(treino: Treino): number {
+  const total = treino.exercicios.length;
+  if (total === 0) return 0;
+  return Math.round(
+    (treino.exercicios.filter((e) => e.concluido).length / total) * 100,
+  );
+}
+
+/** Segunda-feira da semana de `referencia` (00:00 local). */
+export function inicioDaSemana(referencia = new Date()): Date {
+  const data = new Date(referencia);
+  data.setHours(0, 0, 0, 0);
+  const deslocamento = (data.getDay() + 6) % 7; // seg=0 ... dom=6
+  data.setDate(data.getDate() - deslocamento);
+  return data;
+}
+
+export interface DiaSemana {
+  rotulo: string;
+  /** Treinos marcados para o dia (data_inicio). */
+  total: number;
+  /** Desses, quantos estao concluidos. */
+  concluidos: number;
+  /** 0..100 para a altura da barra; null = sem treino no dia. */
+  percentual: number | null;
+  hoje: boolean;
+}
+
+const ROTULOS_SEMANA = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+
+/**
+ * Frequencia da semana derivada dos treinos por data_inicio:
+ * barra cheia = treino(s) do dia concluidos; parcial = parte
+ * dos exercicios feitos; vazia = treino marcado e nao feito.
+ * Dia sem treino marcado nao inventa presenca: percentual null.
+ */
+export function frequenciaDaSemana(
+  treinos: Treino[],
+  referencia = new Date(),
+): DiaSemana[] {
+  const segunda = inicioDaSemana(referencia);
+  const hoje = new Date(referencia);
+  hoje.setHours(0, 0, 0, 0);
+  return ROTULOS_SEMANA.map((rotulo, i) => {
+    const dia = new Date(segunda);
+    dia.setDate(segunda.getDate() + i);
+    const doDia = treinos.filter((treino) => {
+      const data = dataDoTreino(treino);
+      if (!data) return false;
+      const copia = new Date(data);
+      copia.setHours(0, 0, 0, 0);
+      return copia.getTime() === dia.getTime();
+    });
+    const exercicios = doDia.flatMap((t) => t.exercicios);
+    const feitos = exercicios.filter((e) => e.concluido).length;
+    return {
+      rotulo,
+      total: doDia.length,
+      concluidos: doDia.filter(treinoConcluido).length,
+      percentual:
+        doDia.length === 0
+          ? null
+          : exercicios.length === 0
+            ? doDia.some(treinoConcluido)
+              ? 100
+              : 0
+            : Math.round((feitos / exercicios.length) * 100),
+      hoje: dia.getTime() === hoje.getTime(),
+    };
+  });
+}
+
+export interface MetaSemanal {
+  concluidos: number;
+  total: number;
+  percentual: number;
+  /** true quando a meta e a semana atual; false = plano inteiro. */
+  daSemana: boolean;
+}
+
+/**
+ * Meta com anel: treinos concluidos/total da semana atual.
+ * Semana sem treino marcado cai para o plano inteiro (rotulo
+ * muda na tela), nunca para um numero da previa.
+ */
+export function metaSemanal(
+  treinos: Treino[],
+  referencia = new Date(),
+): MetaSemanal | null {
+  if (treinos.length === 0) return null;
+  const segunda = inicioDaSemana(referencia).getTime();
+  const fim = segunda + 7 * 24 * 60 * 60 * 1000;
+  const daSemana = treinos.filter((treino) => {
+    const data = dataDoTreino(treino);
+    if (!data) return false;
+    const t = data.getTime();
+    return t >= segunda && t < fim;
+  });
+  const base = daSemana.length > 0 ? daSemana : treinos;
+  const concluidos = base.filter(treinoConcluido).length;
+  return {
+    concluidos,
+    total: base.length,
+    percentual: Math.round((concluidos / base.length) * 100),
+    daSemana: daSemana.length > 0,
+  };
+}
+
+/** Treinos concluidos no mes de `referencia` vs mes anterior. */
+export function treinosDoMes(
+  treinos: Treino[],
+  referencia = new Date(),
+): { atual: number; anterior: number; delta: number } {
+  const noMes = (ano: number, mes: number) =>
+    treinos.filter((treino) => {
+      const data = dataDoTreino(treino);
+      return (
+        data !== null &&
+        treinoConcluido(treino) &&
+        data.getFullYear() === ano &&
+        data.getMonth() === mes
+      );
+    }).length;
+  const atual = noMes(referencia.getFullYear(), referencia.getMonth());
+  const anteriorData = new Date(
+    referencia.getFullYear(),
+    referencia.getMonth() - 1,
+    1,
+  );
+  const anterior = noMes(
+    anteriorData.getFullYear(),
+    anteriorData.getMonth(),
+  );
+  return { atual, anterior, delta: atual - anterior };
+}
+
+export function numeroReal(
+  valor: number | string | null | undefined,
+): number | null {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const numero = Number(String(valor).replace(',', '.'));
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/** Maior carga numerica entre os exercicios do plano. */
+export function maiorCarga(treinos: Treino[]): number | null {
+  const cargas = treinos
+    .flatMap((t) => t.exercicios)
+    .map((e) => numeroReal(e.carga))
+    .filter((c): c is number => c !== null && c > 0);
+  return cargas.length > 0 ? Math.max(...cargas) : null;
+}
+
+/**
+ * Cargas dos exercicios de um treino, na ordem da lista, para
+ * o grafico de linha de carga. Exercicio sem carga numerica
+ * vira null (buraco honesto), nao zero inventado.
+ */
+export function cargasDoTreino(treino: Treino): {
+  labels: string[];
+  valores: (number | null)[];
+} {
+  return {
+    labels: treino.exercicios.map((_, i) => String(i + 1)),
+    valores: treino.exercicios.map((e) => numeroReal(e.carga)),
+  };
+}
+
+/** Duracao estimada real: soma dos intervalos entre series. */
+export function duracaoEstimadaMin(treino: Treino): number | null {
+  let segundos = 0;
+  let algum = false;
+  for (const exercicio of treino.exercicios) {
+    const series = numeroReal(exercicio.serie) ?? 1;
+    const intervalo = numeroReal(
+      String(exercicio.intervalo ?? '').replace(/[^0-9.,]/g, ''),
+    );
+    if (intervalo !== null && intervalo > 0) {
+      segundos += intervalo * Math.max(1, series);
+      algum = true;
+    }
+  }
+  if (!algum) return null;
+  return Math.max(1, Math.round(segundos / 60));
+}
+
+export interface Conquista {
+  marco: number;
+  titulo: string;
+  atingida: boolean;
+}
+
+/** Marcos reais de treinos concluidos; nao atingido fica apagado. */
+export function conquistas(treinosConcluidos: number): Conquista[] {
+  return [1, 10, 25, 50].map((marco) => ({
+    marco,
+    titulo:
+      marco === 1 ? 'Primeiro treino' : `${marco} treinos concluídos`,
+    atingida: treinosConcluidos >= marco,
+  }));
+}
+
+/** Dias ate uma data ISO (negativo = venceu). Null sem data real. */
+export function diasAte(
+  iso: string | null | undefined,
+  referencia = new Date(),
+): number | null {
+  if (!iso) return null;
+  const data = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+  if (Number.isNaN(data.getTime())) return null;
+  const hoje = new Date(referencia);
+  hoje.setHours(12, 0, 0, 0);
+  return Math.round((data.getTime() - hoje.getTime()) / 86400000);
+}
+
+export function formatarDelta(
+  valor: number | null,
+  unidade = '',
+  casas = 0,
+): string | null {
+  if (valor === null || !Number.isFinite(valor)) return null;
+  const texto = Math.abs(valor)
+    .toFixed(casas)
+    .replace('.', ',');
+  if (valor === 0) return `0${unidade}`;
+  return `${valor > 0 ? '+' : '−'}${texto}${unidade}`;
+}

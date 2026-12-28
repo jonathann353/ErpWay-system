@@ -117,19 +117,19 @@ export default function AvisosScreen({
       <Entrada atraso={40}>
         <View style={styles.filtros}>
           <Chip
-            texto="Todos"
+            texto="Todas"
             ativo={filtro === 'todos'}
             aoTocar={() => setFiltro('todos')}
           />
           <Chip
-            texto={`Novos${dados.nao_lidas > 0 ? ` (${dados.nao_lidas})` : ''}`}
+            texto={`Novas${dados.nao_lidas > 0 ? ` (${dados.nao_lidas})` : ''}`}
             ativo={filtro === 'novos'}
             aoTocar={() => setFiltro('novos')}
           />
           <View style={styles.espaco} />
           {dados.nao_lidas > 0 ? (
             <Chip
-              texto={marcando ? 'Marcando…' : 'Marcar todos lidos'}
+              texto={marcando ? 'Marcando…' : 'Marcar todas lidas'}
               aoTocar={() => void marcarTodas()}
             />
           ) : null}
@@ -139,7 +139,7 @@ export default function AvisosScreen({
       {visiveis.length === 0 ? (
         <EstadoVazio
           icone="🔔"
-          titulo={filtro === 'novos' ? 'Nenhum aviso novo' : 'Nenhum aviso'}
+          titulo={filtro === 'novos' ? 'Nenhuma notificação nova' : 'Nenhum aviso'}
           texto="Avisos da academia e do seu instrutor aparecem aqui."
         />
       ) : (
@@ -177,7 +177,7 @@ export default function AvisosScreen({
                           <Text style={styles.seloNovaTexto}>Nova</Text>
                         </View>
                       ) : (
-                        <Text style={styles.lida}>Lida</Text>
+                        <View style={styles.seloLida}><Text style={styles.lida}>Lida</Text></View>
                       )}
                     </View>
                     <Text style={ui.muted}>{notificacao.mensagem}</Text>
@@ -192,7 +192,7 @@ export default function AvisosScreen({
       )}
       {dados.nao_lidas > 0 ? (
         <Botao
-          texto="Marcar todos como lidos"
+          texto="Marcar todas como lidas"
           aoTocar={() => void marcarTodas()}
           variante="secundario"
           carregando={marcando}
@@ -234,7 +234,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   seloNovaTexto: { color: '#062B16', fontSize: 11, fontWeight: '900' },
-  lida: { color: colors.mutedFraco, fontSize: 12, fontWeight: '700' },
+  seloLida: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  lida: { color: colors.muted, fontSize: 11, fontWeight: '900' },
   quando: { color: colors.mutedFraco, fontSize: 12, fontWeight: '600' },
   ponto: {
     width: 10,

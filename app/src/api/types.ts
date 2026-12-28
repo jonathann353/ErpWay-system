@@ -43,6 +43,7 @@ export interface TreinoHoje {
   validade_status?: string | null;
   exercicios_total?: number;
   exercicios_concluidos?: number;
+  exercicios?: ExercicioTreino[];
   [chave: string]: unknown;
 }
 
@@ -69,6 +70,7 @@ export interface EuResposta {
   plano: Plano;
   kpis: Kpis;
   treino_hoje: TreinoHoje | null;
+  treino_hoje_eh_hoje?: boolean;
   ultima_avaliacao: AvaliacaoResumo | null;
   pagamento: PagamentoResumo;
 }
@@ -93,7 +95,7 @@ export interface Treino {
   data_inicio: string | null;
   data_final: string | null;
   validade_status: string | null;
-  conclusao: number | string | null;
+  conclusao: boolean | number | string | null;
   exercicios: ExercicioTreino[];
 }
 
@@ -132,6 +134,60 @@ export interface Pagamento {
   mp_payment_id: string | number | null;
   cobranca_id?: number | null;
   vencimento?: string | null;
+  metodo?: string;
+}
+
+/** Metodos ativos da academia (gateway), para Pix|Cartao|Boleto. */
+export interface MetodosPagamento {
+  pix_manual: boolean;
+  cartao_recorrente: boolean;
+  boleto_hibrido: boolean;
+}
+
+/** Cartao recorrente salvo: so bandeira/final, nunca o numero. */
+export interface CartaoSalvo {
+  assinatura_id: number;
+  bandeira: string;
+  final: string;
+  status: string;
+  proxima_cobranca: string | null;
+  dia_vencimento?: number;
+  valor?: number | string | null;
+  valor_fmt?: string | null;
+}
+
+export interface BoletoPendente {
+  cobranca_id: number;
+  status: string;
+  valor: number | string | null;
+  valor_fmt: string | null;
+  vencimento: string | null;
+  /** Linha digitavel do boleto. */
+  codigo_barras: string;
+  boleto_url: string;
+  qr_code?: string;
+  qr_code_base64?: string;
+  criado_em?: string | null;
+}
+
+export interface BoletoResposta {
+  cobranca_id: number;
+  status: string;
+  boleto_url: string;
+  codigo_barras: string;
+  qr_code?: string;
+  qr_code_base64?: string;
+  vencimento?: string | null;
+  mensagem?: string;
+}
+
+export interface EnderecoBoleto {
+  cep: string;
+  rua: string;
+  numero: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
 }
 
 export interface PixPendente {
@@ -151,6 +207,9 @@ export interface PagamentosResposta {
   status?: string;
   pagamentos: Pagamento[];
   pix_pendente: PixPendente | null;
+  metodos?: MetodosPagamento;
+  cartao_salvo?: CartaoSalvo | null;
+  boleto_pendente?: BoletoPendente | null;
 }
 
 export interface PixResposta {
