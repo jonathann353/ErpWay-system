@@ -1,6 +1,10 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
+import {
+  manipulateAsync,
+  SaveFormat,
+} from 'expo-image-manipulator';
 import type {
   AvaliacoesResposta,
   CatalogoExercicio,
@@ -321,7 +325,35 @@ export function urlFoto(fotoUrl?: string | null): string | null {
   return fotoUrl.startsWith('http') ? fotoUrl : `${API_URL}${fotoUrl}`;
 }
 
-async function requisicaoFoto(uri: string): Promise<{ foto_url: string; mensagem: string }> {
+// Foto de celular moderno tem 8000px e varios MB: sem
+// redimensionar, o envio estoura o tempo e vira "Sem conexao".
+// Reduz para lado <= 1024px JPEG antes de enviar.
+async function reduzirFoto(
+  uri: string,
+  largura?: number,
+  altura?: number,
+): Promise<string> {
+  const maior = Math.max(largura ?? 0, altura ?? 0);
+  if (maior > 0 && maior <= 1024) return uri;
+  try {
+    const reduzida = await manipulateAsync(
+      uri,
+      [{ resize: (largura ?? 0) >= (altura ?? 0)
+        ? { width: 1024 } : { height: 1024 } }],
+      { compress: 0.7, format: SaveFormat.JPEG },
+    );
+    return reduzida.uri;
+  } catch {
+    return uri; // servidor tambem reduz; nao trava o envio
+  }
+}
+
+async function requisicaoFoto(
+  uriOriginal: string,
+  largura?: number,
+  altura?: number,
+): Promise<{ foto_url: string; mensagem: string }> {
+  const uri = await reduzirFoto(uriOriginal, largura, altura);
   const formulario = new FormData();
   const nome = uri.split('/').pop() || 'foto.jpg';
   const extensao = nome.split('.').pop()?.toLowerCase() ?? 'jpg';
@@ -666,8 +698,8 @@ export const api = {
         ? '/api/app/v1/instrutor/conferencia/exportar/'
         : '/api/app/v1/conferencia/exportar/'}?formato=${formato}`),
 
-  enviarFoto: async (uri: string) => {
-    const resposta = await requisicaoFoto(uri);
+  enviarFoto: async (uri: string, largura?: number, altura?: number) => {
+    const resposta = await requisicaoFoto(uri, largura, altura);
     invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
     return resposta;
   },

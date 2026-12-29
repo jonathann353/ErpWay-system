@@ -1426,11 +1426,12 @@ export function InstrutorMeusDadosScreen() {
       mediaTypes: ['images'], allowsEditing: true,
       aspect: [1, 1], quality: 0.7,
     });
-    const uri = escolha.assets?.[0]?.uri;
+    const ativo = escolha.assets?.[0];
+    const uri = ativo?.uri;
     if (escolha.canceled || !uri) return;
     setEnviandoFoto(true);
     try {
-      const resposta = await api.enviarFoto(uri);
+      const resposta = await api.enviarFoto(uri, ativo?.width, ativo?.height);
       vibrar();
       await recarregar(true);
       aviso('Foto atualizada', resposta.mensagem);

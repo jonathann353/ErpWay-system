@@ -167,10 +167,12 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # 150 particulas subindo, nao 42 pulsando no lugar.
         self.assertIn("length: 150", componente)
         self.assertNotIn("length: 42", componente)
-        # Aneis 360x120, 510x190, 660x260 centrados e girando
-        # uma volta a cada ~13s em sentidos alternados.
-        self.assertIn("360 + indice * 150", componente)
-        self.assertIn("120 + indice * 70", componente)
+        # Circulos menores e redondos: largura = altura.
+        self.assertIn("190 + indice * 75", componente)
+        self.assertIn("width: diametro", componente)
+        self.assertIn("height: diametro", componente)
+        self.assertIn("borderRadius: diametro / 2", componente)
+        self.assertNotIn("360 + indice * 150", componente)
         self.assertIn("duration: 6500", componente)
         self.assertNotIn("360}deg", componente)  # oval galaxia, nunca vertical
         self.assertIn("Inter_900Black", componente)
@@ -193,8 +195,19 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         banner = _ler("templates/banner_app.html")
         self.assertIn("banner-app-fundo", banner)
         self.assertIn("Baixar agora", banner)
-        css = _ler("static/css/identidade.css")
+        # CSS proprio do banner, imune a cache do identidade.
+        self.assertIn("css/banner-app.css", banner)
+        css = _ler("static/css/banner-app.css")
         self.assertIn(".banner-app-fundo{position:fixed;inset:0", css)
+        # Chave nova: propaganda aparece mesmo p/ quem fechou
+        # o banner antigo (escondido por 14 dias).
+        js = _ler("static/js/banner-app.js")
+        self.assertIn("banner-app-propaganda-fechado-ate", js)
+        # App redimensiona a foto antes de enviar (<=1024px).
+        cliente = _ler("app/src/api/client.ts")
+        self.assertIn("expo-image-manipulator", cliente)
+        self.assertIn("manipulateAsync", cliente)
+        self.assertIn("1024", cliente)
         imagens = _ler("aluno/dominios/core/imagens.py")
         self.assertIn("15 * 1024 * 1024", imagens)
         self.assertIn("12000", imagens)

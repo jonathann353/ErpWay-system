@@ -5,7 +5,7 @@
   var banner = document.querySelector("[data-banner-app]");
   if (!banner) return;
   if (window.ReactNativeWebView) return;
-  var chave = "waygym.banner-app-fechado-ate";
+  var chave = "waygym.banner-app-propaganda-fechado-ate";
   try {
     var ate = Number(localStorage.getItem(chave) || 0);
     if (ate && Date.now() < ate) return;
