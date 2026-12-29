@@ -1,4 +1,4 @@
-"""App instalavel (EAS/APK) e banner Baixe o app na web."""
+"""App instalavel (APK via GitHub Actions) e banner na web."""
 
 import json
 from pathlib import Path
@@ -37,6 +37,20 @@ class AppInstalavelTests(SimpleTestCase):
             (RAIZ / "app/package.json").read_text())["scripts"]
         self.assertIn("--profile preview", scripts["build:apk"])
         self.assertIn("--profile production", scripts["build:loja"])
+
+    def test_workflow_gera_apk_direto_sem_expo(self):
+        workflow = (
+            RAIZ / "docs/apk-android-workflow.yml").read_text()
+        self.assertIn("workflow_dispatch", workflow)
+        self.assertIn(
+            "EXPO_PUBLIC_API_URL: https://erpway-staging.onrender.com",
+            workflow)
+        self.assertIn("expo prebuild --platform android", workflow)
+        self.assertIn("assembleRelease", workflow)
+        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertIn("name: waygym-apk", workflow)
+        self.assertNotIn("eas build", workflow)
+        self.assertNotIn("expo.dev", workflow)
 
 
 class BannerAppTests(SimpleTestCase):

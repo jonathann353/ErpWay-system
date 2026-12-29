@@ -83,39 +83,46 @@ EXPO_PUBLIC_API_URL=https://erpway-staging.onrender.com
 ```
 Nenhuma outra mudança é necessária no app.
 
-## Baixar e instalar no celular (APK, sem Expo Go)
+## Baixar e instalar no celular (APK direto, sem conta Expo)
 
-O perfil `preview` do `app/eas.json` gera um **APK Android**
-instalável, já apontando para o staging
-(`https://erpway-staging.onrender.com`). Roteiro (uma vez):
+O GitHub compila o **APK Android** instalável pelo workflow
+`.github/workflows/apk-android.yml`, já apontando para o staging
+(`https://erpway-staging.onrender.com`). Não precisa de conta
+Expo/EAS nem do Expo Go. Roteiro:
 
-1. Crie uma conta gratuita em https://expo.dev (na sua conta).
-2. Na pasta `app/`:
+1. **Uma vez só:** ative o workflow copiando o arquivo pronto
+   para o lugar que o GitHub lê e subindo na `main`:
    ```
-   npx eas-cli login
-   npx eas-cli init
-   npm run build:apk
+   mkdir -p .github/workflows
+   cp docs/apk-android-workflow.yml .github/workflows/apk-android.yml
+   git add .github/workflows/apk-android.yml
+   git commit -m "APK Android via GitHub Actions"
+   git push
    ```
-   O `init` grava o `projectId` no `app.json` — commite essa
-   alteração. O build roda na nuvem do EAS (plano gratuito tem
-   fila) e termina com um **link de download**.
-3. Abra o link **no celular Android**, baixe o APK e instale
+   (A cópia fica em `docs/` porque a integração que publica o
+   código não tem permissão para criar workflow; a sua conta tem.)
+2. No GitHub do repositório, abra **Actions → APK Android**.
+   O build roda sozinho quando `app/` muda na `main`; para gerar
+   na hora, use **Run workflow**.
+3. Quando a execução ficar verde, abra-a e baixe o artefato
+   **waygym-apk** (vem em ZIP). Extraia e pegue o `waygym.apk`.
+4. Passe o `waygym.apk` para o celular Android e instale
    (o Android pede permissão para instalar de fora da loja —
    é o comportamento normal de APK direto). Entre com usuário
    do **staging** (o app instalável fala com o servidor online,
    não com o seu computador).
-4. Para o **banner "Baixe o app"** aparecer na página web,
-   cole o link do APK na variável `WAYGYM_APP_ANDROID_URL`
-   do serviço no Render (e `WAYGYM_APP_IOS_URL` quando houver
-   iPhone) e faça o deploy. Sem a variável, nenhum banner
-   aparece (nunca link morto). Fechar o banner esconde por
-   14 dias naquele aparelho.
+5. Para o **banner "Baixe o app"** aparecer na página web,
+   hospede o APK num link direto e cole esse link na variável
+   `WAYGYM_APP_ANDROID_URL` do serviço no Render (e
+   `WAYGYM_APP_IOS_URL` quando houver iPhone), depois faça o
+   deploy. Sem a variável, nenhum banner aparece (nunca link
+   morto). Fechar o banner esconde por 14 dias naquele aparelho.
 
-Loja (Play Store) é fase separada: perfil `production` gera
-`.aab`, exige conta de desenvolvedor paga e revisão. iPhone
-instalável fora da loja não existe do mesmo jeito (TestFlight
-exige conta Apple Developer paga). Push com o app fechado
-também é fase separada (FCM/APNs + envio pelo servidor).
+Loja (Play Store) é fase separada: exige conta de desenvolvedor
+paga, arquivo `.aab` assinado com a chave da loja e revisão.
+iPhone instalável fora da loja não existe do mesmo jeito
+(TestFlight exige conta Apple Developer paga). Push com o app
+fechado também é fase separada (FCM/APNs + envio pelo servidor).
 
 ## Segurança
 
