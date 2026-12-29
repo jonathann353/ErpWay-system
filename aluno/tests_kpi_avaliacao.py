@@ -24,6 +24,9 @@ class AvaliacaoNotificaAdminTests(SimpleTestCase):
                 treinos_servicos.leituras_orm,
                 'coluna_validade_avaliacao_existe', return_value=True), \
              patch.object(
+                treinos_servicos.leituras_orm,
+                'primeiras_avaliacoes_dos_alunos', return_value=[]), \
+             patch.object(
                 treinos_servicos.escritas_orm, 'salvar_avaliacao',
                 return_value=1), \
              patch.object(

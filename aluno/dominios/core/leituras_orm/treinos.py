@@ -70,6 +70,27 @@ def avaliacoes_do_aluno(cod_aluno, fallback):
     )
 
 
+def primeiras_avaliacoes_dos_alunos(cod_alunos, fallback):
+    """Avaliacoes dos alunos, da primeira para a mais recente.
+
+    A primeira avaliacao de cada aluno e a base fixa de altura
+    e o pre-preenchimento de meta/observacoes da proxima.
+    """
+    cod_alunos = [c for c in dict.fromkeys(cod_alunos or [])
+                  if c is not None]
+    if not cod_alunos:
+        return []
+    return _ler(
+        "primeiras avaliacoes dos alunos",
+        lambda: _consultar(
+            "avaliacao_fisica", {"cod_aluno_id__in": cod_alunos},
+            ordem=("data_avaliacao", "id"),
+            campos=("id", "cod_aluno_id", "data_avaliacao",
+                    "altura", "meta", "observacoes")),
+        fallback,
+    )
+
+
 def avaliacoes_cod_instrutor(fallback):
     """cod_instrutor de todas as avaliacoes (carga no admin).
 

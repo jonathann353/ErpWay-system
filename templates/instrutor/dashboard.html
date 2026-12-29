@@ -116,7 +116,7 @@
             <div class="pv-actions">
               <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.treino_validade|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
               <button type="button" onclick="editarAluno('{{ aluno.cod_aluno }}','{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.treino_validade|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
-              <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
+              <button type="button" onclick="abrirAvaliacao('{{ aluno.cod_aluno }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
               <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
             </div>
           </div>
@@ -232,7 +232,7 @@
             <div class="pv-actions">
               <button type="button" onclick="verAluno('{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.treino_validade|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Ver</button>
               <button type="button" onclick="editarAluno('{{ aluno.cod_aluno }}','{{ aluno.nome|escapejs }}','{{ aluno.email|escapejs }}','{{ aluno.telefone|default:''|escapejs }}','{{ aluno.status|escapejs }}','{{ aluno.treino_validade|escapejs }}','{{ aluno.foto_url|escapejs }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Editar</button>
-              <button type="button" onclick="document.getElementById('codAluno').value='{{ aluno.cod_aluno }}'; closeModal('modalTodosMeusAlunos'); openModal('avaliacaoModal')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
+              <button type="button" onclick="closeModal('modalTodosMeusAlunos'); abrirAvaliacao('{{ aluno.cod_aluno }}')" class="erp-btn erp-btn-ghost erp-btn-sm">Avaliação</button>
               <a href="{% url 'gerar_relatorio_pdf' cod_aluno=aluno.cod_aluno %}?cod_instrutor={{ cod_instrutor }}" target="_blank" rel="noopener" class="erp-btn erp-btn-sm">PDF</a>
             </div>
           </div>
@@ -597,6 +597,7 @@
   </div>
 </div>
 
+{{ avaliacao_base_por_aluno|default:"{}"|json_script:"avaliacao-base-por-aluno" }}
 <!-- ===== Modal: nova avaliação ===== -->
 <div id="avaliacaoModal" class="erp-modal hidden">
   <div class="erp-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
@@ -615,7 +616,7 @@
       </div>
       <div>
         <label class="text-sm font-semibold">Aluno</label>
-        <select name="cod_aluno" id="codAluno" class="erp-select" required>
+        <select name="cod_aluno" id="codAluno" class="erp-select" required onchange="preencherBaseAvaliacao()">
           <option value="">Selecione um aluno</option>
           {% for aluno in alunos %}<option value="{{ aluno.cod_aluno }}">{{ aluno.nome_completo|default:aluno.nome }}</option>{% endfor %}
         </select>
@@ -629,7 +630,7 @@
         <div><label class="text-sm font-semibold">Data da Avaliação</label><input type="date" name="data_avaliacao" id="dataAvaliacao" class="erp-input" required></div>
         <div><label class="text-sm font-semibold">Validade da avaliação</label><input type="date" name="validade_ate" id="validadeAvaliacao" class="erp-input" required></div>
         <div><label class="text-sm font-semibold">Peso (kg)</label><input type="number" name="peso" id="peso" step="0.1" class="erp-input" oninput="calcularIMC()" required></div>
-        <div><label class="text-sm font-semibold">Altura (m)</label><input type="number" name="altura" id="altura" step="0.01" class="erp-input" oninput="calcularIMC()" required></div>
+        <div><label class="text-sm font-semibold">Altura (m)</label><input type="number" name="altura" id="altura" step="0.01" class="erp-input" oninput="calcularIMC()" required><small id="alturaAjuda" class="erp-muted"></small></div>
         <div><label class="text-sm font-semibold">IMC</label><input type="number" name="imc" id="imc" step="0.01" class="erp-input" readonly></div>
         <div><label class="text-sm font-semibold">Meta</label><input type="number" name="meta" id="meta" step="0.1" class="erp-input"></div>
         <div><label class="text-sm font-semibold">Observações</label><textarea name="observacoes" id="observacoes" class="erp-input" rows="3"></textarea></div>
@@ -1341,6 +1342,47 @@
 
   </script>
 <script nonce="{{ csp_nonce }}">
+    // Base da primeira avaliacao: altura fixa (readonly),
+    // meta/observacoes pre-preenchidas e editaveis; peso,
+    // datas e IMC/resultado sao de cada avaliacao.
+    function baseAvaliacao() {
+      try {
+        var dados = JSON.parse(document.getElementById(
+          'avaliacao-base-por-aluno').textContent) || {};
+        return typeof dados === 'string' ? JSON.parse(dados) : dados;
+      } catch (e) { return {}; }
+    }
+    function preencherBaseAvaliacao() {
+      var cod = document.getElementById('codAluno').value;
+      var base = baseAvaliacao()[String(cod)] || null;
+      var altura = document.getElementById('altura');
+      var ajuda = document.getElementById('alturaAjuda');
+      document.getElementById('peso').value = '';
+      document.getElementById('imc').value = '';
+      if (base) {
+        altura.value = base.altura != null ? base.altura : '';
+        altura.readOnly = base.altura != null;
+        ajuda.textContent = base.altura != null
+          ? 'Altura fixa da primeira avaliação.' : '';
+        document.getElementById('meta').value =
+          base.meta != null ? base.meta : '';
+        document.getElementById('observacoes').value =
+          base.observacoes || '';
+      } else {
+        altura.value = '';
+        altura.readOnly = false;
+        ajuda.textContent = '';
+        document.getElementById('meta').value = '';
+        document.getElementById('observacoes').value = '';
+      }
+    }
+    function abrirAvaliacao(codAluno) {
+      document.getElementById('codAluno').value = codAluno;
+      document.getElementById('dataAvaliacao').value = '';
+      document.getElementById('validadeAvaliacao').value = '';
+      preencherBaseAvaliacao();
+      openModal('avaliacaoModal');
+    }
     function calcularIMC() {
       const peso = parseFloat(document.getElementById('peso').value);
       const altura = parseFloat(document.getElementById('altura').value);

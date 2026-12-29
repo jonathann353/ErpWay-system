@@ -498,6 +498,7 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
             'alunos': [], 'dia': dia, 'year': datetime.now().year,
             'treino_count': 0, 'avaliacao_count': 0,
             'ultimos_treinos': [], 'ultimas_avaliacoes': [],
+            'avaliacao_base_por_aluno': {},
             'mapa_alunos': {}, 'alunos_ids': [], 'avaliacoes_mes': 0,
             'alunos_ativos': 0, 'alunos_inativos': 0,
             'treinos_semana_labels': [], 'treinos_semana_valores': [],
@@ -545,12 +546,46 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
                     rotulo = f"{tipo} sem validade definida · definir"
                 mapa[cod] = rotulo
         return mapa
+    def _primeiras_avaliacoes():
+        if not ids_alunos:
+            return []
+        return leituras_orm.primeiras_avaliacoes_dos_alunos(
+            ids_alunos,
+            lambda: base.supabase.table('avaliacao_fisica')
+            .select('id, cod_aluno, data_avaliacao, altura, meta, '
+                    'observacoes')
+            .in_('cod_aluno', ids_alunos)
+            .order('data_avaliacao', desc=False)
+            .order('id', desc=False).execute().data or [])
+
     _extras = base._paralelo(
         linhas=lambda: base._linhas_supabase('aluno', 'cod_aluno', ids_alunos),
         ultimos=_ultimos_por_aluno,
+        primeiras_avaliacoes=_primeiras_avaliacoes,
     )
     linhas_aluno = _extras['linhas'] if not isinstance(_extras['linhas'], Exception) else {}
     ultimo_treino_por_aluno = _extras['ultimos'] if not isinstance(_extras['ultimos'], Exception) else {}
+    # Base da proxima avaliacao: altura/meta/observacoes da
+    # PRIMEIRA avaliacao do aluno (altura fixa; meta e
+    # observacoes so pre-preenchidas e editaveis no modal).
+    avaliacao_base_por_aluno = {}
+    _primeiras = _extras.get('primeiras_avaliacoes')
+    if not isinstance(_primeiras, Exception):
+        for _linha in _primeiras or []:
+            _cod = _linha.get('cod_aluno')
+            if _cod is None or str(_cod) in avaliacao_base_por_aluno:
+                continue
+            def _num(_valor):
+                try:
+                    return float(_valor) if _valor is not None else None
+                except (TypeError, ValueError):
+                    return None
+            avaliacao_base_por_aluno[str(_cod)] = {
+                'altura': _num(_linha.get('altura')),
+                'meta': _num(_linha.get('meta')),
+                'observacoes': limpar_none(
+                    _linha.get('observacoes')) or '',
+            }
     for aluno in alunos:
         _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
                    ('status', 'foto', 'foto_url', 'email', 'telefone'))
@@ -641,6 +676,7 @@ def dados_dashboard_instrutor(cod_instrutor, nome_reserva="",
         'hoje_iso': hoje.isoformat(),
         'ultimos_treinos': treinos_todos[:5],
         'ultimas_avaliacoes': avaliacoes_todas[:5],
+        'avaliacao_base_por_aluno': avaliacao_base_por_aluno,
         'mapa_alunos': mapa_alunos,
         'alunos_ids': list(mapa_alunos.keys()),
         'aulas_experimentais': aulas_experimentais,

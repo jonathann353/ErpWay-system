@@ -446,7 +446,7 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
             observacoes = dados_post.get('observacoes', '')
             validade = parse_data(dados_post.get('validade_ate'))
 
-            if not (cod_aluno and data_avaliacao and peso and altura):
+            if not (cod_aluno and data_avaliacao and peso):
                 raise ErroDominio('Preencha todos os campos obrigatórios.')
             if validade is None:
                 raise ErroDominio(
@@ -470,10 +470,12 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                 cod_instrutor_int = inteiro(
                     cod_instrutor, 'Instrutor', 1, 10 ** 18)
                 peso_num = numero_finito(peso, 'Peso', 20, 500)
-                altura_num = numero_finito(altura, 'Altura', 0.5, 2.8)
+                altura_num = (numero_finito(altura, 'Altura', 0.5, 2.8)
+                              if str(altura or '').strip() else None)
                 # IMC é calculado no servidor; o valor do cliente
                 # nunca governa o registro (M14).
-                imc_num = round(peso_num / (altura_num ** 2), 2)
+                imc_num = (round(peso_num / (altura_num ** 2), 2)
+                           if altura_num else None)
                 meta_num = (numero_finito(meta, 'Meta', 0, 500)
                             if str(meta or '').strip() else None)
                 observacoes_txt = texto(observacoes, 'Observações', 2000)
@@ -481,6 +483,30 @@ def salvar_avaliacao(contexto, cod_instrutor, dados_post,
                 raise ErroDominio(str(erro))
             if not aluno_do_instrutor(cod_aluno_int):
                 raise ErroDominio('', status=403)
+            # Altura e fixa: vale a da PRIMEIRA avaliacao do
+            # aluno, mesmo se o formulario mandar outra (campo
+            # readonly no modal; a trava de verdade e aqui).
+            # Meta/observacoes vem pre-preenchidas da primeira,
+            # mas sao variaveis: vale o que o instrutor salvar.
+            primeiras = leituras_orm.primeiras_avaliacoes_dos_alunos(
+                [cod_aluno_int],
+                lambda: base._fallback_linhas(
+                    'avaliacao_fisica', {'cod_aluno': cod_aluno_int},
+                    ordem=('data_avaliacao', False)))
+            if primeiras:
+                primeiras = sorted(
+                    primeiras,
+                    key=lambda linha: (
+                        str(linha.get('data_avaliacao') or ''),
+                        linha.get('id') or 0))
+                try:
+                    altura_num = numero_finito(
+                        primeiras[0].get('altura'), 'Altura', 0.5, 2.8)
+                except ValueError as erro:
+                    raise ErroDominio(str(erro))
+                imc_num = round(peso_num / (altura_num ** 2), 2)
+            elif altura_num is None:
+                raise ErroDominio('Preencha todos os campos obrigatórios.')
             avaliacao = {
                 "cod_aluno": cod_aluno_int,
                 "cod_instrutor": cod_instrutor_int,

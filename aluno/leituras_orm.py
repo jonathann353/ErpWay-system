@@ -40,6 +40,7 @@ from .dominios.core.leituras_orm import (  # noqa: F401
     exercicios_dos_treinos,
     treinos_do_aluno_com_exercicios,
     avaliacoes_do_aluno,
+    primeiras_avaliacoes_dos_alunos,
     avaliacoes_cod_instrutor,
     treinos_do_instrutor,
     avaliacoes_do_instrutor,
