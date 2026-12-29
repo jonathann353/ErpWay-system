@@ -543,6 +543,28 @@ export function AnelProgresso({
   );
 }
 
+/** Escala com folga para os eixos: regua Y legivel (min/meio/max). */
+function escalaGrafico(numeros: number[]) {
+  const max = Math.max(...numeros);
+  const min = Math.min(...numeros);
+  const faixa = max - min;
+  const folga = faixa > 0 ? faixa * 0.35 : Math.max(1, Math.abs(max) * 0.1);
+  const eixoMax = max + folga;
+  const eixoMin = min - folga;
+  return {
+    eixoMax,
+    eixoMin,
+    ticks: [eixoMax, (eixoMax + eixoMin) / 2, eixoMin],
+  };
+}
+
+function formatarTick(valor: number, unidade: string) {
+  const texto = Number.isInteger(valor)
+    ? String(valor)
+    : valor.toFixed(1).replace('.', ',').replace(',0', '');
+  return `${texto}${unidade}`;
+}
+
 function BarraAnimada({ altura, atraso }: { altura: number; atraso: number }) {
   const animado = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -557,6 +579,10 @@ function BarraAnimada({ altura, atraso }: { altura: number; atraso: number }) {
   return <Animated.View style={[styles.graficoBarra, { height: animado }]} />;
 }
 
+/**
+ * Barras alinhadas pela base, com regua no eixo Y (valores) e
+ * datas legiveis no eixo X, uma sob cada barra.
+ */
 export function GraficoBarras({
   labels,
   valores,
@@ -572,30 +598,73 @@ export function GraficoBarras({
   if (numeros.length === 0) {
     return <Text style={styles.muted}>Ainda sem dados para o gráfico.</Text>;
   }
-  const max = Math.max(...numeros);
-  const min = Math.min(...numeros);
-  const faixa = max - min || 1;
+  const { eixoMax, eixoMin, ticks } = escalaGrafico(numeros);
+  const alturaPlot = 120;
+  const alturaBarra = (v: number) =>
+    Math.max(4, ((v - eixoMin) / (eixoMax - eixoMin)) * alturaPlot);
   return (
-    <View style={styles.grafico}>
-      {valores.map((valor, i) => (
-        <View key={`${labels[i] ?? i}-${i}`} style={styles.graficoColuna}>
-          <Text style={styles.graficoValor}>
-            {valor === null ? '—' : `${valor}${unidade}`}
+    <View style={styles.graficoCaixa}>
+      <View style={styles.graficoEixoY}>
+        {ticks.map((tick, i) => (
+          <Text
+            key={i}
+            style={[styles.graficoTickY, { top: [13, 73, 126][i] }]}
+            numberOfLines={1}
+          >
+            {formatarTick(tick, unidade)}
           </Text>
-          <BarraAnimada
-            altura={valor === null ? 4 : 26 + ((valor - min) / faixa) * 78}
-            atraso={i * 70}
-          />
-          <Text style={styles.graficoLabel} numberOfLines={1}>
-            {labels[i] ?? ''}
-          </Text>
+        ))}
+      </View>
+      <View style={styles.graficoPlotColuna}>
+        <View style={[styles.graficoPlot, { height: alturaPlot + 20 }]}>
+          {[0, 0.5, 1].map((f) => (
+            <View
+              key={f}
+              style={[
+                styles.graficoGrade,
+                { top: 20 + alturaPlot * f, left: 0, right: 0 },
+              ]}
+            />
+          ))}
+          <View style={styles.graficoBarrasLinha}>
+            {valores.map((valor, i) => (
+              <View
+                key={`${labels[i] ?? i}-${i}`}
+                style={styles.graficoColuna}
+              >
+                <Text style={styles.graficoValor} numberOfLines={1}>
+                  {valor === null ? '—' : formatarTick(valor, unidade)}
+                </Text>
+                <BarraAnimada
+                  altura={valor === null ? 4 : alturaBarra(valor)}
+                  atraso={i * 70}
+                />
+              </View>
+            ))}
+          </View>
         </View>
-      ))}
+        <View style={styles.graficoEixoX}>
+          {labels.map((rotulo, i) => (
+            <Text
+              key={`${rotulo}-${i}`}
+              style={styles.graficoTickX}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {rotulo}
+            </Text>
+          ))}
+        </View>
+      </View>
     </View>
   );
 }
 
-/** Linha de evolução com pontos, desenhada por segmentos rotacionados. */
+/**
+ * Linha de evolucao com pontos, regua no eixo Y (valores), datas
+ * no eixo X sob cada ponto e area sob a linha recortada dentro
+ * do grafico (sem vazar para fora do card).
+ */
 export function GraficoLinha({
   labels,
   valores,
@@ -617,48 +686,89 @@ export function GraficoLinha({
   if (pontos.length === 0) {
     return <Text style={styles.muted}>Ainda sem dados para o gráfico.</Text>;
   }
-  const max = Math.max(...pontos.map((p) => p.v));
-  const min = Math.min(...pontos.map((p) => p.v));
-  const faixa = max - min || 1;
-  const margem = 14;
-  const util = Math.max(0, largura - margem * 2);
+  const { eixoMax, eixoMin, ticks } = escalaGrafico(pontos.map((p) => p.v));
+  const margemEsquerda = 56;
+  const margemDireita = 16;
+  const topo = 24;
+  const base = altura - 8;
+  const util = Math.max(0, largura - margemEsquerda - margemDireita);
   const x = (i: number) =>
-    margem + (valores.length <= 1 ? util / 2 : (i / (valores.length - 1)) * util);
-  const y = (v: number) => 18 + (1 - (v - min) / faixa) * (altura - 52);
+    margemEsquerda +
+    (valores.length <= 1 ? util / 2 : (i / (valores.length - 1)) * util);
+  const y = (v: number) =>
+    topo + (1 - (v - eixoMin) / (eixoMax - eixoMin)) * (base - topo);
   const ultimo = pontos[pontos.length - 1];
+
+  // Area sob a linha em tiras finas interpoladas, sempre dentro
+  // do plot: nada de retangulo vazando para fora do card.
+  const tiras: { left: number; width: number; top: number }[] = [];
+  if (area && largura > 0 && pontos.length > 1) {
+    const total = 48;
+    const xIni = x(pontos[0]!.i);
+    const xFim = x(ultimo!.i);
+    for (let k = 0; k < total; k += 1) {
+      const xk = xIni + ((xFim - xIni) * k) / total;
+      let yk = y(ultimo!.v);
+      for (let sIdx = 1; sIdx < pontos.length; sIdx += 1) {
+        const a = pontos[sIdx - 1]!;
+        const b = pontos[sIdx]!;
+        if (xk <= x(b.i) || sIdx === pontos.length - 1) {
+          const fracao =
+            x(b.i) === x(a.i) ? 0 : (xk - x(a.i)) / (x(b.i) - x(a.i));
+          yk = y(a.v) + (y(b.v) - y(a.v)) * Math.max(0, Math.min(1, fracao));
+          break;
+        }
+      }
+      tiras.push({
+        left: xk,
+        width: Math.max(1, (xFim - xIni) / total + 1),
+        top: yk,
+      });
+    }
+  }
 
   return (
     <View>
       <View
-        style={{ height: altura }}
+        style={{ height: altura, overflow: 'hidden' }}
         onLayout={(e) => setLargura(e.nativeEvent.layout.width)}
       >
-        {[0.25, 0.55, 0.85].map((f) => (
+        {ticks.map((tick, i) => (
+          <View key={i}>
+            <View
+              style={[
+                styles.graficoGrade,
+                { top: y(tick), left: margemEsquerda, right: 0 },
+              ]}
+            />
+            <Text
+              style={[styles.graficoTickYLinha, { top: y(tick) - 8 }]}
+              numberOfLines={1}
+            >
+              {formatarTick(tick, unidade)}
+            </Text>
+          </View>
+        ))}
+        <View
+          style={[
+            styles.graficoEixoVertical,
+            { left: margemEsquerda, top: topo, height: base - topo },
+          ]}
+        />
+        {tiras.map((tira, i) => (
           <View
-            key={f}
-            style={[styles.graficoGrade, { top: altura * f }]}
+            key={`area-${i}`}
+            style={[
+              styles.graficoArea,
+              {
+                left: tira.left,
+                width: tira.width,
+                top: tira.top,
+                height: Math.max(0, base - tira.top),
+              },
+            ]}
           />
         ))}
-        {area && largura > 0
-          ? pontos.map((p) => {
-              const larguraColuna =
-                valores.length > 1 ? util / (valores.length - 1) : util;
-              return (
-                <View
-                  key={`area-${p.i}`}
-                  style={[
-                    styles.graficoArea,
-                    {
-                      left: x(p.i) - larguraColuna / 2,
-                      width: larguraColuna,
-                      top: y(p.v),
-                      height: Math.max(0, altura - 34 - y(p.v)),
-                    },
-                  ]}
-                />
-              );
-            })
-          : null}
         {largura > 0
           ? pontos.slice(1).map((p, k) => {
               const anterior = pontos[k];
@@ -702,22 +812,40 @@ export function GraficoLinha({
             style={[
               styles.graficoUltimoValor,
               {
-                left: Math.min(Math.max(x(ultimo.i) - 30, 0), Math.max(largura - 64, 0)),
+                left: Math.min(Math.max(x(ultimo.i) - 30, margemEsquerda), Math.max(largura - 64, 0)),
                 top: Math.max(y(ultimo.v) - 26, 0),
               },
             ]}
           >
-            {ultimo.v}
-            {unidade}
+            {formatarTick(ultimo.v, unidade)}
           </Text>
         ) : null}
       </View>
-      <View style={styles.graficoRotulos}>
-        {labels.map((rotulo, i) => (
-          <Text key={`${rotulo}-${i}`} style={styles.graficoLabel} numberOfLines={1}>
-            {rotulo}
-          </Text>
-        ))}
+      <View style={{ height: 20, marginLeft: margemEsquerda, marginRight: margemDireita }}>
+        {largura > 0
+          ? labels.map((rotulo, i) => (
+              <Text
+                key={`${rotulo}-${i}`}
+                style={[
+                  styles.graficoTickXLinha,
+                  {
+                    left: Math.max(
+                      0,
+                      Math.min(
+                        (valores.length <= 1
+                          ? util / 2
+                          : (i / (valores.length - 1)) * util) - 28,
+                        Math.max(util - 56, 0),
+                      ),
+                    ),
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {rotulo}
+              </Text>
+            ))
+          : null}
       </View>
     </View>
   );
@@ -1160,8 +1288,72 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 1,
   },
-  grafico: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs, minHeight: 140 },
-  graficoColuna: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  graficoCaixa: { flexDirection: 'row', gap: spacing.xs },
+  graficoEixoY: { width: 52, height: 140, position: 'relative' },
+  graficoTickY: {
+    position: 'absolute',
+    right: 0,
+    color: colors.mutedFraco,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  graficoPlotColuna: { flex: 1 },
+  graficoPlot: {
+    borderLeftWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  graficoBarrasLinha: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  graficoColuna: {
+    flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+  },
+  graficoEixoX: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+    marginTop: 5,
+  },
+  graficoTickX: {
+    flex: 1,
+    color: colors.mutedFraco,
+    fontSize: 11,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  graficoTickYLinha: {
+    position: 'absolute',
+    left: 0,
+    width: 48,
+    textAlign: 'right',
+    color: colors.mutedFraco,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  graficoTickXLinha: {
+    position: 'absolute',
+    top: 3,
+    width: 56,
+    textAlign: 'center',
+    color: colors.mutedFraco,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  graficoEixoVertical: {
+    position: 'absolute',
+    width: 1,
+    backgroundColor: colors.border,
+  },
   graficoBarra: {
     width: '68%',
     minWidth: 14,
