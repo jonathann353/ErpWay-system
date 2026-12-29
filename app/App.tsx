@@ -17,6 +17,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
+import BrilhoRadial from './src/components/BrilhoRadial';
 import AberturaAnimada, {
   DURACAO_ABERTURA_MS,
   DURACAO_POS_LOGIN_MS,
@@ -100,7 +101,7 @@ function TelaBloqueio() {
 
   return (
     <View style={styles.bloqueio}>
-      <View style={styles.brilho} />
+      <BrilhoRadial esquerda={88} topo={8} largura={520} altura={380} />
       <LogoW />
       <Text style={styles.bloqueioTitulo}>
         Olá, {aluno?.nome.split(' ')[0] ?? 'aluno'}
@@ -774,7 +775,22 @@ function Conteudo() {
   );
 }
 
+// Splash nativa grafite (app.json) segurada ate a abertura
+// animada montar: sem tela branca e sem salto entre as duas.
+// require com tipo proprio: no SDK 58 o .d.ts web do pacote
+// vem vazio e o tsc nao enxerga as funcoes nativas.
+const SplashScreen = require('expo-splash-screen') as {
+  preventAutoHideAsync: () => Promise<boolean | undefined>;
+  hideAsync: () => Promise<void>;
+  setOptions: (opcoes: { fade?: boolean; duration?: number }) => void;
+};
+SplashScreen.setOptions({ fade: true, duration: 300 });
+void SplashScreen.preventAutoHideAsync().catch(() => null);
+
 export default function App() {
+  useEffect(() => {
+    void SplashScreen.hideAsync().catch(() => null);
+  }, []);
   return (
     <AuthProvider>
       <SafeAreaView style={styles.fundo}>
@@ -788,16 +804,6 @@ export default function App() {
 const styles = StyleSheet.create({
   fundo: { flex: 1, backgroundColor: colors.bg },
   area: { flex: 1 },
-  brilho: {
-    position: 'absolute',
-    right: -110,
-    top: -110,
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    backgroundColor: colors.accent,
-    opacity: 0.1,
-  },
   sobreposicaoAbertura: {
     position: 'absolute',
     top: 0,

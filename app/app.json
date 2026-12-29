@@ -6,9 +6,9 @@
         "backgroundColor": "#0B0B0D"
       },
       "package": "br.com.gestaoway.waygym",
-      "versionCode": 2
+      "versionCode": 3
     },
-    "backgroundColor": "#0B0B0D",
+    "backgroundColor": "#060607",
     "ios": {
       "bundleIdentifier": "br.com.gestaoway.waygym",
       "infoPlist": {
@@ -18,7 +18,7 @@
         }
       },
       "supportsTablet": false,
-      "buildNumber": "2",
+      "buildNumber": "3",
       "icon": "./assets/icon.png"
     },
     "name": "WayGym",
@@ -36,12 +36,25 @@
         {
           "photosPermission": "O WayGym usa sua foto apenas como foto de perfil."
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#060607",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#060607"
+          }
+        }
       ]
     ],
     "scheme": "waygym",
     "slug": "waygym",
     "userInterfaceStyle": "dark",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "extra": {
       "apiUrlPadrao": "https://erpway-staging.onrender.com"
     },

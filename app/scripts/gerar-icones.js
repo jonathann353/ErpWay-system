@@ -190,10 +190,41 @@ function gerarPng(tamanho, pixelEm) {
 }
 
 fs.mkdirSync(DESTINO, { recursive: true });
+function pixelSplash(x, y) {
+  // Splash nativa: so o W amarelo em fundo transparente sobre
+  // o grafite do app.json. Sem aneis: com aneis, o Android
+  // mostrava uma grade/elipses sem sentido antes da abertura.
+  let pixel = TRANSPARENTE.slice();
+  const pontos = [
+    [0.24, 0.3],
+    [0.37, 0.72],
+    [0.5, 0.42],
+    [0.63, 0.72],
+    [0.76, 0.3],
+  ];
+  const corW = misturar(AMARELO, AMARELO_CLARO, 1 - y);
+  let menor = Infinity;
+  for (let i = 0; i < pontos.length - 1; i += 1) {
+    menor = Math.min(
+      menor,
+      distanciaSegmento(
+        x, y,
+        pontos[i][0], pontos[i][1],
+        pontos[i + 1][0], pontos[i + 1][1],
+      ),
+    );
+  }
+  const alfa = cobertura(menor, 0.045);
+  if (alfa > 0) {
+    pixel = [corW[0], corW[1], corW[2], Math.round(255 * alfa)];
+  }
+  return pixel;
+}
+
 const arquivos = [
   ['icon.png', TAMANHO, pixelIcone],
   ['adaptive-icon.png', TAMANHO, pixelAdaptativo],
-  ['splash-icon.png', TAMANHO, pixelAdaptativo],
+  ['splash-icon.png', TAMANHO, pixelSplash],
   ['favicon.png', 196, pixelIcone],
 ];
 for (const [nome, tamanho, pixelEm] of arquivos) {

@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Animated,
-  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,67 +12,20 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { API_URL, EM_DESENVOLVIMENTO } from '../api/client';
 import { Botao, Entrada } from '../components/ui';
+import BrilhoRadial from '../components/BrilhoRadial';
 import { colors, glowAmarelo, radius, spacing } from '../theme';
 
 export function LogoW({ tamanho = 84 }: { tamanho?: number }) {
-  const pulso = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulso, {
-          toValue: 1,
-          duration: 1600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulso, {
-          toValue: 0,
-          duration: 1600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulso]);
-  const anel = (escalaExtra: number, opacidade: number) => (
-    <Animated.View
-      style={[
-        styles.anel,
-        {
-          width: tamanho,
-          height: tamanho,
-          borderRadius: tamanho * 0.32,
-          opacity: pulso.interpolate({
-            inputRange: [0, 1],
-            outputRange: [opacidade, opacidade * 0.25],
-          }),
-          transform: [
-            {
-              scale: pulso.interpolate({
-                inputRange: [0, 1],
-                outputRange: [1 + escalaExtra, 1.28 + escalaExtra],
-              }),
-            },
-            { rotate: '8deg' },
-          ],
-        },
-      ]}
-    />
-  );
+  // Mesma logo da animacao web (.anim-logo): caixa grafite com
+  // borda amarela translucida, W amarelo e sombra amarela.
   return (
-    <View style={{ width: tamanho, height: tamanho }}>
-      {anel(0.14, 0.5)}
-      {anel(0.3, 0.28)}
-      <View
-        style={[
-          styles.logo,
-          { width: tamanho, height: tamanho, borderRadius: tamanho * 0.3 },
-        ]}
-      >
-        <Text style={[styles.logoTexto, { fontSize: tamanho * 0.56 }]}>W</Text>
-      </View>
+    <View
+      style={[
+        styles.logo,
+        { width: tamanho, height: tamanho, borderRadius: tamanho * 0.27 },
+      ]}
+    >
+      <Text style={[styles.logoTexto, { fontSize: tamanho * 0.5 }]}>W</Text>
     </View>
   );
 }
@@ -113,8 +64,8 @@ export default function LoginScreen() {
       style={styles.tela}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.brilhoUm} />
-      <View style={styles.brilhoDois} />
+      <BrilhoRadial esquerda={88} topo={8} largura={520} altura={380} />
+      <BrilhoRadial esquerda={12} topo={88} largura={460} altura={340} intensidade={0.06} />
       <ScrollView
         contentContainerStyle={styles.conteudo}
         keyboardShouldPersistTaps="handled"
@@ -214,44 +165,21 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: colors.bg },
-  brilhoUm: {
-    position: 'absolute',
-    right: -110,
-    top: -110,
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    backgroundColor: colors.accent,
-    opacity: 0.1,
-  },
-  brilhoDois: {
-    position: 'absolute',
-    left: -130,
-    bottom: -60,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: colors.accent,
-    opacity: 0.06,
-  },
   conteudo: {
     flexGrow: 1,
     justifyContent: 'center',
     padding: spacing.lg,
     gap: spacing.md,
   },
-  anel: {
-    position: 'absolute',
-    borderWidth: 2,
-    borderColor: colors.accent,
-  },
   logo: {
-    backgroundColor: colors.accent,
+    backgroundColor: '#101012',
+    borderWidth: 1,
+    borderColor: 'rgba(255,208,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
     ...glowAmarelo,
   },
-  logoTexto: { color: colors.onAccent, fontWeight: '900' },
+  logoTexto: { color: '#FFD000', fontWeight: '900' },
   nome: {
     color: colors.text,
     fontSize: 46,

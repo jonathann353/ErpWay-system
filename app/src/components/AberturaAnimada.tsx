@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { LogoW } from '../screens/LoginScreen';
+import BrilhoRadial from './BrilhoRadial';
 import { colors, radius, sombra, spacing } from '../theme';
 
 // Abertura do app nas mesmas variantes aprovadas no web:
@@ -388,7 +389,7 @@ export default function AberturaAnimada({
       accessibilityRole="button"
       accessibilityLabel={`${etapa} ${pct}%. Toque para pular.`}
     >
-      <View style={styles.brilho} />
+      <BrilhoRadial />
       {variante === 'particulas' ? <Particulas reduzido={reduzido} /> : null}
       <Animated.View
         style={[
@@ -471,15 +472,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
     overflow: 'hidden',
-  },
-  brilho: {
-    position: 'absolute',
-    width: 520,
-    height: 520,
-    borderRadius: 260,
-    backgroundColor: colors.accent,
-    opacity: 0.08,
-    top: '12%',
   },
   particula: {
     position: 'absolute',

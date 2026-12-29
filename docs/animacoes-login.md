@@ -60,3 +60,12 @@ voltam para quem decide, o servidor.
   APK, antes do prebuild) para `app/assets/icon.png` e
   `adaptive-icon.png`, apontados no `app/app.json`. E o icone
   que aparece no menu do celular, no lugar do robo padrao.
+
+- Splash nativa do app: grafite `#060607` com o W amarelo
+  (plugin `expo-splash-screen` no `app/app.json`, imagem
+  gerada sem aneis), segurada ate a abertura animada montar.
+  Sem isso o Android mostrava tela branca com grade/elipses
+  antes da animacao. O fundo da abertura/login/trava usa o
+  mesmo degradê radial amarelo suave do web
+  (`BrilhoRadial`, elipses em camadas), nunca circulo solido
+  translucido, que no celular vira disco marrom chapado.

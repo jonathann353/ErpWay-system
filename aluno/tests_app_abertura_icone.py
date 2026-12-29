@@ -92,3 +92,56 @@ class IconeAppTests(SimpleTestCase):
         self.assertLess(
             workflow.index("npm run gerar-icones"),
             workflow.index("expo prebuild"))
+
+
+class SplashEFundoAppTests(SimpleTestCase):
+    """Regressao das fotos de 2026-12-29: splash branca com
+    grade antes da abertura e circulo marrom chapado no fundo
+    da animacao, diferente do degradê radial do web."""
+
+    def test_splash_grafite_configurada_sem_tela_branca(self):
+        expo = json.loads(_ler("app/app.json"))["expo"]
+        plugins = {
+            p[0]: p[1]
+            for p in expo["plugins"]
+            if isinstance(p, list) and len(p) > 1
+        }
+        self.assertIn("expo-splash-screen", plugins)
+        splash = plugins["expo-splash-screen"]
+        self.assertEqual(splash["image"], "./assets/splash-icon.png")
+        self.assertEqual(splash["backgroundColor"], "#060607")
+        self.assertEqual(splash["dark"]["backgroundColor"], "#060607")
+        self.assertEqual(splash["resizeMode"], "contain")
+        pacotes = json.loads(_ler("app/package.json"))["dependencies"]
+        self.assertIn("expo-splash-screen", pacotes)
+        # Splash segurada ate a abertura montar, depois some.
+        app = _ler("app/App.tsx")
+        self.assertIn("preventAutoHideAsync", app)
+        self.assertIn("hideAsync", app)
+
+    def test_splash_so_w_sem_aneis(self):
+        script = _ler("app/scripts/gerar-icones.js")
+        self.assertIn("function pixelSplash", script)
+        self.assertIn("['splash-icon.png', TAMANHO, pixelSplash]", script)
+
+    def test_fundo_radial_como_web_sem_circulo_solido(self):
+        brilho = _ler("app/src/components/BrilhoRadial.tsx")
+        self.assertIn("radial-gradient", brilho)
+        self.assertIn("CAMADAS", brilho)
+        for caminho in (
+            "app/src/components/AberturaAnimada.tsx",
+            "app/src/screens/LoginScreen.tsx",
+            "app/App.tsx",
+        ):
+            texto = _ler(caminho)
+            self.assertIn("BrilhoRadial", texto, caminho)
+            # Nada de circulo solido translucido (disco marrom).
+            self.assertNotIn("styles.brilho", texto, caminho)
+            self.assertNotIn("brilhoUm", texto, caminho)
+            self.assertNotIn("brilhoDois", texto, caminho)
+
+    def test_logo_como_web_grafite_w_amarelo(self):
+        login = _ler("app/src/screens/LoginScreen.tsx")
+        self.assertIn("backgroundColor: '#101012'", login)
+        self.assertIn("rgba(255,208,0,0.45)", login)
+        self.assertIn("color: '#FFD000'", login)
