@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -17,7 +17,9 @@ import type {
   AulaExperimental,
   CatalogoExercicio,
   ExercicioMontado,
+  ExercicioTreino,
   InstrutorInicio,
+  Treino,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -92,6 +94,244 @@ function Kpi({
       <Text style={styles.kpiRotulo}>{rotulo}</Text>
       <Text style={styles.kpiValor}>{valor}</Text>
       {detalhe ? <Text style={styles.kpiDetalhe}>{detalhe}</Text> : null}
+    </Card>
+  );
+}
+
+
+function IndicadorTendencia({ delta }: { delta: number | undefined }) {
+  if (delta === undefined) return null;
+  if (delta === 0) return <Text style={styles.tendenciaNeutra}>● 0</Text>;
+  return (
+    <Text style={delta > 0 ? styles.tendenciaSobe : styles.tendenciaDesce}>
+      {delta > 0 ? `▲ +${delta}` : `▼ ${delta}`}
+    </Text>
+  );
+}
+
+/**
+ * KPI agrupado: total em destaque e os subitens menores abaixo,
+ * cada um com indicador de aumento/diminuicao (tendencia real
+ * de 7 dias calculada no servidor).
+ */
+function KpiAgrupado({
+  rotulo,
+  total,
+  subitens,
+}: {
+  rotulo: string;
+  total: string;
+  subitens: { rotulo: string; valor: number; delta?: number }[];
+}) {
+  return (
+    <Card style={styles.kpi}>
+      <Text style={styles.kpiRotulo}>{rotulo}</Text>
+      <Text style={styles.kpiValor}>{total}</Text>
+      {subitens.map((sub) => (
+        <View key={sub.rotulo} style={styles.kpiSubLinha}>
+          <IndicadorTendencia delta={sub.delta} />
+          <Text style={styles.kpiSub}>
+            {sub.rotulo}: {sub.valor}
+          </Text>
+        </View>
+      ))}
+      <Text style={styles.kpiNota}>▲▼ vs. 7 dias atrás</Text>
+    </Card>
+  );
+}
+
+/**
+ * KPIs em grade de 2 linhas e 2 colunas por pagina, com rolagem
+ * lateral (swipe) e pontinhos indicativos abaixo.
+ */
+function GradeKpis({ paginas }: { paginas: React.ReactNode[][] }) {
+  const [largura, setLargura] = useState(0);
+  const [pagina, setPagina] = useState(0);
+  const rolagem = useRef<React.ElementRef<typeof ScrollView>>(null);
+  return (
+    <View onLayout={(e) => setLargura(e.nativeEvent.layout.width)}>
+      {largura > 0 ? (
+        <ScrollView
+          ref={rolagem}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={(e) =>
+            setPagina(Math.round(e.nativeEvent.contentOffset.x / largura))}
+        >
+          {paginas.map((cards, i) => (
+            <View key={i} style={[styles.paginaKpi, { width: largura }]}>
+              {cards}
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      {paginas.length > 1 ? (
+        <View style={styles.pontinhos}>
+          {paginas.map((_, i) => (
+            <Pressable
+              key={i}
+              hitSlop={10}
+              accessibilityLabel={`Página ${i + 1} dos KPIs`}
+              onPress={() => {
+                setPagina(i);
+                rolagem.current?.scrollTo({ x: i * largura, animated: true });
+              }}
+            >
+              <View
+                style={[
+                  styles.pontinho,
+                  i === pagina && styles.pontinhoAtivo,
+                ]}
+              />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Alunos por status em pizza/rosca, como na tela web. */
+function GraficoPizzaStatus({
+  labels,
+  valores,
+}: {
+  labels: string[];
+  valores: number[];
+}) {
+  const total = valores.reduce((soma, v) => soma + v, 0);
+  const corDe = (rotulo: string) =>
+    rotulo.toLowerCase().startsWith('ativ')
+      ? colors.success
+      : rotulo.toLowerCase().startsWith('inativ')
+        ? colors.danger
+        : colors.mutedFraco;
+  const pontos = 72;
+  const raio = 58;
+  const centro = 72;
+  const fatias: { inicio: number; fim: number; cor: string }[] = [];
+  let acumulado = 0;
+  labels.forEach((rotulo, i) => {
+    const fracao = total > 0 ? (valores[i] ?? 0) / total : 0;
+    fatias.push({
+      inicio: acumulado,
+      fim: acumulado + fracao,
+      cor: corDe(rotulo),
+    });
+    acumulado += fracao;
+  });
+  return (
+    <View style={styles.pizzaLinha}>
+      <View style={styles.pizzaCaixa}>
+        {Array.from({ length: pontos }, (_, i) => {
+          const fracao = i / pontos;
+          const angulo = fracao * Math.PI * 2 - Math.PI / 2;
+          const fatia = fatias.find(
+            (f) => fracao >= f.inicio && fracao < f.fim);
+          return (
+            <View
+              key={i}
+              style={[
+                styles.pizzaPonto,
+                {
+                  left: centro + Math.cos(angulo) * raio - 7,
+                  top: centro + Math.sin(angulo) * raio - 7,
+                  backgroundColor: fatia ? fatia.cor : colors.surfaceAlt,
+                },
+              ]}
+            />
+          );
+        })}
+        <View style={styles.pizzaCentro}>
+          <Text style={styles.pizzaTotal}>{total}</Text>
+          <Text style={styles.pizzaRotulo}>ALUNOS</Text>
+        </View>
+      </View>
+      <View style={styles.pizzaLegenda}>
+        {labels.map((rotulo, i) => (
+          <View key={rotulo} style={styles.pizzaLegendaLinha}>
+            <View
+              style={[
+                styles.pizzaLegendaCor,
+                { backgroundColor: corDe(rotulo) },
+              ]}
+            />
+            <Text style={styles.pizzaLegendaTexto}>{rotulo}</Text>
+            <Text style={styles.pizzaLegendaValor}>{valores[i] ?? 0}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function LinhaExercicioInstrutor({ ex }: { ex: ExercicioTreino }) {
+  return (
+    <View style={styles.exercicioLinha}>
+      {ex.gif_url ? (
+        <Image source={{ uri: ex.gif_url }} style={styles.gifMini}
+          contentFit="cover" cachePolicy="memory-disk" transition={150} />
+      ) : (
+        <View style={[styles.gifMini, styles.gifVazio]}>
+          <Text style={styles.gifVazioTexto}>W</Text>
+        </View>
+      )}
+      <View style={styles.linhaTexto}>
+        <Text style={styles.exercicioNome} numberOfLines={2}>
+          {ex.nome_exercicio}
+        </Text>
+        <Text style={ui.muted}>
+          {ex.serie ?? '—'} séries · {ex.repeticoes ?? '—'} reps
+          {ex.carga ? ` · ${ex.carga} kg` : ''}
+          {ex.intervalo ? ` · descanso ${ex.intervalo}` : ''}
+        </Text>
+        {ex.concluido ? (
+          <Text style={styles.concluido}>✓ Concluído</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Card do treino do aluno: so o primeiro exercicio; "Ver todos"
+ * abre outra tela com todos os exercicios e os filtros.
+ */
+function CartaoTreinoAluno({
+  treino,
+  aoVerTodos,
+}: {
+  treino: Treino;
+  aoVerTodos: () => void;
+}) {
+  const total = treino.exercicios.length;
+  const feitos = treino.exercicios.filter((e) => e.concluido).length;
+  const primeiro = treino.exercicios[0];
+  return (
+    <Card>
+      <View style={styles.linhaItem}>
+        <Text style={styles.cardTitulo}>{treino.tipo_treino}</Text>
+        <Selo texto={`${feitos}/${total} feitos`}
+          tom={total > 0 && feitos === total ? 'verde' : 'amarelo'} />
+      </View>
+      <Text style={ui.muted}>
+        {formatarData(treino.data_inicio)} até {formatarData(treino.data_final)}
+        {treino.validade_status ? ` · ${treino.validade_status}` : ''}
+      </Text>
+      {total > 0 ? (
+        <BarraProgresso percentual={Math.round((100 * feitos) / total)} />
+      ) : null}
+      {primeiro ? <LinhaExercicioInstrutor ex={primeiro} /> : (
+        <Text style={ui.muted}>Treino sem exercícios lançados.</Text>
+      )}
+      {total > 1 ? (
+        <Botao
+          texto={`Ver todos os ${total} exercícios`}
+          variante="secundario"
+          aoTocar={aoVerTodos}
+        />
+      ) : null}
     </Card>
   );
 }
@@ -175,47 +415,66 @@ export function InstrutorInicioScreen({
         </Card>
       </Entrada>
 
-      <View style={styles.gradeKpi}>
-        <Kpi rotulo="Alunos ativos" valor={String(dados.kpis.alunos_ativos)}
-          detalhe={`${dados.kpis.alunos_total} no total`} />
-        <Kpi rotulo="Treinos montados" valor={String(dados.kpis.treinos_total)}
-          detalhe={pendentes > 0 ? `${pendentes} pendente(s)` : 'em dia'} />
-        <Kpi rotulo="Avaliações no mês" valor={String(dados.kpis.avaliacoes_mes)}
-          detalhe={`${dados.kpis.avaliacoes_total} no total`} />
-        <Kpi rotulo="Aulas experimentais" valor={String(proximas.length)}
-          detalhe="agendadas" />
-      </View>
+      <GradeKpis
+        paginas={[
+          [
+            <Kpi key="ativos" rotulo="Alunos ativos" valor={String(dados.kpis.alunos_ativos)}
+              detalhe={`${dados.kpis.alunos_total} no total`} />,
+            <Kpi key="montados" rotulo="Treinos montados" valor={String(dados.kpis.treinos_total)}
+              detalhe={pendentes > 0 ? `${pendentes} pendente(s)` : 'em dia'} />,
+            <Kpi key="aval-mes" rotulo="Avaliações no mês" valor={String(dados.kpis.avaliacoes_mes)}
+              detalhe={`${dados.kpis.avaliacoes_total} no total`} />,
+            <Kpi key="aulas" rotulo="Aulas experimentais" valor={String(proximas.length)}
+              detalhe="agendadas" />,
+          ],
+          [
+            <KpiAgrupado key="treinos-validade" rotulo="Treinos vencendo/vencidos"
+              total={String(
+                dados.kpi_validade.treinos.vencendo
+                + dados.kpi_validade.treinos.vencido)}
+              subitens={[
+                { rotulo: 'vencendo', valor: dados.kpi_validade.treinos.vencendo,
+                  delta: dados.kpi_validade.treinos.tendencia_7d?.vencendo },
+                { rotulo: 'vencidos', valor: dados.kpi_validade.treinos.vencido,
+                  delta: dados.kpi_validade.treinos.tendencia_7d?.vencido },
+              ]} />,
+            <KpiAgrupado key="avaliacoes-validade" rotulo="Avaliações vencendo/vencidas"
+              total={String(
+                dados.kpi_validade.avaliacoes.vencendo
+                + dados.kpi_validade.avaliacoes.vencido)}
+              subitens={[
+                { rotulo: 'vencendo', valor: dados.kpi_validade.avaliacoes.vencendo,
+                  delta: dados.kpi_validade.avaliacoes.tendencia_7d?.vencendo },
+                { rotulo: 'vencidas', valor: dados.kpi_validade.avaliacoes.vencido,
+                  delta: dados.kpi_validade.avaliacoes.tendencia_7d?.vencido },
+              ]} />,
+            <KpiAgrupado key="conferencia" rotulo="Cadastros aguardando conferência"
+              total={dados.kpi_conferencia.disponivel
+                ? String(dados.kpi_conferencia.total) : '—'}
+              subitens={dados.kpi_conferencia.disponivel ? [
+                { rotulo: 'aguardando seu OK',
+                  valor: dados.kpi_conferencia.aguardando_ok,
+                  delta: dados.kpi_conferencia.tendencia_7d?.aguardando_ok },
+                { rotulo: 'divergências',
+                  valor: dados.kpi_conferencia.divergencia,
+                  delta: dados.kpi_conferencia.tendencia_7d?.divergencia },
+                { rotulo: 'pendentes',
+                  valor: dados.kpi_conferencia.pendente,
+                  delta: dados.kpi_conferencia.tendencia_7d?.pendente },
+              ] : []} />,
+            <Kpi key="evolucao" rotulo="Alunos com evolução"
+              valor={String(dados.kpi_validade.evolucao.alunos_com_historico)}
+              detalhe={dados.kpi_validade.evolucao.variacao_peso_media !== null
+                ? `variação média ${String(dados.kpi_validade.evolucao.variacao_peso_media).replace('.', ',')} kg`
+                : '2+ avaliações'} />,
+          ],
+        ]}
+      />
 
-      <Secao titulo="Validades e conferência" />
-      <View style={styles.gradeKpi}>
-        <Kpi rotulo="Treinos vencendo"
-          valor={String(dados.kpi_validade.treinos.vencendo)}
-          detalhe="renovar em até 7 dias" />
-        <Kpi rotulo="Treinos vencidos"
-          valor={String(dados.kpi_validade.treinos.vencido)}
-          detalhe="aguardando renovação" />
-        <Kpi rotulo="Avaliações vencendo"
-          valor={String(dados.kpi_validade.avaliacoes.vencendo)}
-          detalhe="reavaliar em até 7 dias" />
-        <Kpi rotulo="Avaliações vencidas"
-          valor={String(dados.kpi_validade.avaliacoes.vencido)}
-          detalhe="aguardando nova avaliação" />
-        <Kpi rotulo="Cadastros aguardando conferência"
-          valor={dados.kpi_conferencia.disponivel
-            ? String(dados.kpi_conferencia.total) : '—'}
-          detalhe={dados.kpi_conferencia.disponivel
-            ? `${dados.kpi_conferencia.aguardando_ok} aguardando seu OK · ${dados.kpi_conferencia.divergencia} divergência(s) · ${dados.kpi_conferencia.pendente} pendente(s)`
-            : 'fila indisponível agora'} />
-        <Kpi rotulo="Alunos com evolução"
-          valor={String(dados.kpi_validade.evolucao.alunos_com_historico)}
-          detalhe={dados.kpi_validade.evolucao.variacao_peso_media !== null
-            ? `variação média ${String(dados.kpi_validade.evolucao.variacao_peso_media).replace('.', ',')} kg`
-            : '2+ avaliações'} />
-      </View>
-
-      <Secao titulo="Alunos por status" />
+      <Secao titulo="Meus alunos por status" />
       <Card>
-        <GraficoBarras
+        <Text style={ui.muted}>Distribuição da sua carteira.</Text>
+        <GraficoPizzaStatus
           labels={dados.alunos_status.labels}
           valores={dados.alunos_status.valores}
         />
@@ -655,7 +914,16 @@ export function InstrutorAlunoScreen({
   const [email, setEmail] = useState<string | null>(null);
   const [telefone, setTelefone] = useState<string | null>(null);
   const [salvandoContato, setSalvandoContato] = useState(false);
-  const [expandidos, setExpandidos] = useState<Record<number, boolean>>({});
+  // Outras telas dentro da ficha: todos os treinos e todos os
+  // exercicios de um treino (com filtros), sem expandir card.
+  const [telaInterna, setTelaInterna] = useState<
+    | { tipo: 'ficha' }
+    | { tipo: 'treinos' }
+    | { tipo: 'exercicios'; codTreino: number; voltarPara: 'ficha' | 'treinos' }
+  >({ tipo: 'ficha' });
+  const [buscaExercicio, setBuscaExercicio] = useState('');
+  const [filtroExercicio, setFiltroExercicio] =
+    useState<'todos' | 'pendentes' | 'concluidos'>('todos');
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
 
   if (carregando) return <Carregando texto="Carregando a ficha do aluno…" />;
@@ -710,6 +978,108 @@ export function InstrutorAlunoScreen({
     } finally {
       setSalvandoContato(false);
     }
+  }
+
+  const treinosOrdenados = dados.treinos.slice().sort((a, b) => {
+    const da = a.data_inicio ?? '';
+    const db = b.data_inicio ?? '';
+    return db.localeCompare(da) || b.cod_treino - a.cod_treino;
+  });
+  function abrirExercicios(codTreino: number, voltarPara: 'ficha' | 'treinos') {
+    setBuscaExercicio('');
+    setFiltroExercicio('todos');
+    setTelaInterna({ tipo: 'exercicios', codTreino, voltarPara });
+  }
+
+  if (telaInterna.tipo === 'exercicios') {
+    const treino = treinosOrdenados.find(
+      (t) => t.cod_treino === telaInterna.codTreino);
+    const voltar = () => setTelaInterna(
+      telaInterna.voltarPara === 'treinos'
+        ? { tipo: 'treinos' } : { tipo: 'ficha' });
+    if (!treino) {
+      return (
+        <Tela titulo="Exercícios do treino">
+          <EstadoVazio icone="🏋" titulo="Treino não encontrado"
+            texto="Este treino não está mais na ficha do aluno." />
+          <Botao texto="Voltar" variante="secundario" aoTocar={voltar} />
+        </Tela>
+      );
+    }
+    const termo = semAcento(buscaExercicio.trim());
+    const visiveis = treino.exercicios.filter((ex) => {
+      if (filtroExercicio === 'pendentes' && ex.concluido) return false;
+      if (filtroExercicio === 'concluidos' && !ex.concluido) return false;
+      return !termo || semAcento(ex.nome_exercicio).includes(termo);
+    });
+    const pendentesEx = treino.exercicios.filter((e) => !e.concluido).length;
+    const concluidosEx = treino.exercicios.length - pendentesEx;
+    return (
+      <Tela
+        titulo={treino.tipo_treino}
+        subtitulo={`Exercícios do treino de ${aluno.nome}`}
+        direita={(
+          <Pressable onPress={voltar} hitSlop={12} accessibilityLabel="Voltar">
+            <Text style={styles.voltar}>‹</Text>
+          </Pressable>
+        )}
+      >
+        <Campo rotulo="" valor={buscaExercicio} aoMudar={setBuscaExercicio}
+          placeholder="Buscar exercício deste treino…" />
+        <View style={styles.chips}>
+          <Chip texto={`Todos (${treino.exercicios.length})`}
+            ativo={filtroExercicio === 'todos'}
+            aoTocar={() => setFiltroExercicio('todos')} />
+          <Chip texto={`Pendentes (${pendentesEx})`}
+            ativo={filtroExercicio === 'pendentes'}
+            aoTocar={() => setFiltroExercicio('pendentes')} />
+          <Chip texto={`Concluídos (${concluidosEx})`}
+            ativo={filtroExercicio === 'concluidos'}
+            aoTocar={() => setFiltroExercicio('concluidos')} />
+        </View>
+        {visiveis.length === 0 ? (
+          <EstadoVazio icone="🏋" titulo="Nenhum exercício encontrado"
+            texto="Ajuste a busca ou o filtro deste treino." />
+        ) : (
+          <Card>
+            {visiveis.map((ex) => (
+              <LinhaExercicioInstrutor key={ex.cod_exercicio} ex={ex} />
+            ))}
+          </Card>
+        )}
+        <Botao texto="Voltar" variante="secundario" aoTocar={voltar} />
+      </Tela>
+    );
+  }
+
+  if (telaInterna.tipo === 'treinos') {
+    return (
+      <Tela
+        titulo="Todos os treinos"
+        subtitulo={`Treinos de ${aluno.nome}, do mais recente ao mais antigo`}
+        direita={(
+          <Pressable onPress={() => setTelaInterna({ tipo: 'ficha' })}
+            hitSlop={12} accessibilityLabel="Voltar">
+            <Text style={styles.voltar}>‹</Text>
+          </Pressable>
+        )}
+      >
+        {treinosOrdenados.length === 0 ? (
+          <EstadoVazio icone="🏋" titulo="Sem treino montado"
+            texto="Este aluno ainda não tem treinos." />
+        ) : (
+          treinosOrdenados.map((treino) => (
+            <CartaoTreinoAluno
+              key={treino.cod_treino}
+              treino={treino}
+              aoVerTodos={() => abrirExercicios(treino.cod_treino, 'treinos')}
+            />
+          ))
+        )}
+        <Botao texto="Voltar" variante="secundario"
+          aoTocar={() => setTelaInterna({ tipo: 'ficha' })} />
+      </Tela>
+    );
   }
 
   return (
@@ -784,69 +1154,26 @@ export function InstrutorAlunoScreen({
             </Card>
           ))}
         </>
-      ) : dados.treinos.length === 0 ? (
+      ) : treinosOrdenados.length === 0 ? (
         <EstadoVazio icone="🏋" titulo="Sem treino montado"
           texto="Toque em Montar treino para montar o primeiro treino deste aluno." />
       ) : (
-        dados.treinos.map((treino) => {
-          const total = treino.exercicios.length;
-          const feitos = treino.exercicios.filter((e) => e.concluido).length;
-          return (
-            <Card key={treino.cod_treino}>
-              <View style={styles.linhaItem}>
-                <Text style={styles.cardTitulo}>{treino.tipo_treino}</Text>
-                <Selo texto={`${feitos}/${total} feitos`}
-                  tom={total > 0 && feitos === total ? 'verde' : 'amarelo'} />
-              </View>
-              <Text style={ui.muted}>
-                {formatarData(treino.data_inicio)} até {formatarData(treino.data_final)}
-                {treino.validade_status ? ` · ${treino.validade_status}` : ''}
-              </Text>
-              {total > 0 ? (
-                <BarraProgresso percentual={Math.round((100 * feitos) / total)} />
-              ) : null}
-              {(expandidos[treino.cod_treino]
-                ? treino.exercicios
-                : treino.exercicios.slice(0, 1)).map((ex) => (
-                <View key={ex.cod_exercicio} style={styles.exercicioLinha}>
-                  {ex.gif_url ? (
-                    <Image source={{ uri: ex.gif_url }} style={styles.gifMini}
-                      contentFit="cover" cachePolicy="memory-disk" transition={150} />
-                  ) : (
-                    <View style={[styles.gifMini, styles.gifVazio]}>
-                      <Text style={styles.gifVazioTexto}>W</Text>
-                    </View>
-                  )}
-                  <View style={styles.linhaTexto}>
-                    <Text style={styles.exercicioNome} numberOfLines={2}>
-                      {ex.nome_exercicio}
-                    </Text>
-                    <Text style={ui.muted}>
-                      {ex.serie ?? '—'} séries · {ex.repeticoes ?? '—'} reps
-                      {ex.carga ? ` · ${ex.carga} kg` : ''}
-                      {ex.intervalo ? ` · ${ex.intervalo}` : ''}
-                    </Text>
-                    {ex.concluido ? (
-                      <Text style={styles.concluido}>✓ Concluído</Text>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
-              {total > 1 ? (
-                <Botao
-                  texto={expandidos[treino.cod_treino]
-                    ? 'Ver menos'
-                    : `Ver todos os ${total} exercícios`}
-                  variante="secundario"
-                  aoTocar={() => setExpandidos((atuais) => ({
-                    ...atuais,
-                    [treino.cod_treino]: !atuais[treino.cod_treino],
-                  }))}
-                />
-              ) : null}
-            </Card>
-          );
-        })
+        <>
+          {treinosOrdenados.slice(0, 3).map((treino) => (
+            <CartaoTreinoAluno
+              key={treino.cod_treino}
+              treino={treino}
+              aoVerTodos={() => abrirExercicios(treino.cod_treino, 'ficha')}
+            />
+          ))}
+          {treinosOrdenados.length > 3 ? (
+            <Botao
+              texto={`Ver todos os ${treinosOrdenados.length} treinos`}
+              variante="secundario"
+              aoTocar={() => setTelaInterna({ tipo: 'treinos' })}
+            />
+          ) : null}
+        </>
       )}
 
       {aba === 'treinos' ? (
@@ -1360,6 +1687,41 @@ const styles = StyleSheet.create({
   heroAcoes: { flexDirection: 'row', gap: spacing.sm },
   heroAcao: { flex: 1 },
   gradeKpi: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  paginaKpi: {
+    flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm,
+    alignContent: 'flex-start',
+  },
+  pontinhos: {
+    flexDirection: 'row', justifyContent: 'center',
+    gap: spacing.xs, paddingTop: spacing.sm,
+  },
+  pontinho: {
+    width: 8, height: 8, borderRadius: 4,
+    backgroundColor: colors.surfaceAlt,
+  },
+  pontinhoAtivo: { backgroundColor: colors.accent, width: 22 },
+  kpiSubLinha: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  kpiSub: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  kpiNota: { color: colors.mutedFraco, fontSize: 10, fontWeight: '700' },
+  tendenciaSobe: { color: colors.danger, fontSize: 12, fontWeight: '900' },
+  tendenciaDesce: { color: colors.success, fontSize: 12, fontWeight: '900' },
+  tendenciaNeutra: { color: colors.mutedFraco, fontSize: 12, fontWeight: '900' },
+  pizzaLinha: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  pizzaCaixa: { width: 144, height: 144 },
+  pizzaPonto: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
+  pizzaCentro: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  pizzaTotal: { color: colors.text, fontSize: 30, fontWeight: '900' },
+  pizzaRotulo: {
+    color: colors.muted, fontSize: 11, fontWeight: '800', letterSpacing: 1,
+  },
+  pizzaLegenda: { flex: 1, gap: spacing.sm },
+  pizzaLegendaLinha: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  pizzaLegendaCor: { width: 12, height: 12, borderRadius: 6 },
+  pizzaLegendaTexto: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1 },
+  pizzaLegendaValor: { color: colors.text, fontSize: 15, fontWeight: '900' },
   kpi: { width: '48%', flexGrow: 1, gap: 2 },
   kpiRotulo: { color: colors.muted, fontSize: 13, fontWeight: '800' },
   kpiValor: { color: colors.text, fontSize: 30, fontWeight: '900' },

@@ -6,7 +6,7 @@ Legado sem validade e estado honesto ``sem_validade`` (pendente
 definir), nunca vigente por omissao.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 JANELA_VENCENDO_DIAS = 7
 
@@ -72,12 +72,31 @@ def resumo_validade(treinos, avaliacoes, hoje=None):
     """
     hoje = hoje or date.today()
 
-    def contar(linhas, campo):
+    def contar(linhas, campo, referencia=None):
+        referencia = referencia or hoje
         contagem = {'vigente': 0, 'vencendo': 0, 'vencido': 0,
                     'sem_validade': 0, 'total_alunos': len(linhas)}
         for linha in linhas:
             contagem[status_validade(
-                linha.get(campo), hoje)['estado']] += 1
+                linha.get(campo), referencia)['estado']] += 1
+        return contagem
+
+    def com_tendencia(todas, campo_data, campo_validade):
+        atuais = _ultimos_por_aluno(todas, campo_data, campo_validade)
+        contagem = contar(atuais, campo_validade)
+        # Tendencia real: mesmo calculo 7 dias atras, so com
+        # registros que ja existiam naquela data (ultimo por
+        # aluno ate la). Delta positivo = aumentou.
+        referencia = hoje - timedelta(days=7)
+        anteriores = _ultimos_por_aluno(
+            [linha for linha in todas or []
+             if (parse_data(linha.get(campo_data)) or date.min)
+             <= referencia],
+            campo_data, campo_validade)
+        antes = contar(anteriores, campo_validade, referencia)
+        contagem['tendencia_7d'] = {
+            estado: contagem[estado] - antes[estado]
+            for estado in ('vencendo', 'vencido')}
         return contagem
 
     treinos_atuais = _ultimos_por_aluno(
@@ -105,8 +124,8 @@ def resumo_validade(treinos, avaliacoes, hoje=None):
         except (TypeError, ValueError, KeyError):
             pass
     return {
-        'treinos': contar(treinos_atuais, 'data_final'),
-        'avaliacoes': contar(avaliacoes_atuais, 'validade_ate'),
+        'treinos': com_tendencia(treinos, 'data_inicio', 'data_final'),
+        'avaliacoes': com_tendencia(avaliacoes, 'data_avaliacao', 'validade_ate'),
         'evolucao': {
             # Historico = 2+ avaliacoes do mesmo aluno; uma so
             # avaliacao e o ponto de partida, ainda sem evolucao.

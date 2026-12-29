@@ -9,6 +9,7 @@ admin validar, com autor e data em cada passo.
 """
 
 import re
+from datetime import timedelta
 
 from django.db import (
     DatabaseError, IntegrityError, connections, transaction)
@@ -548,16 +549,37 @@ def contar_estados_conferencia(estados):
 def resumo_conferencia_instrutor(academia_id, cod_alunos):
     """KPI da fila so dos alunos atuais deste instrutor."""
     vazio = {**contar_estados_conferencia([]),
-             "disponivel": False}
+             "disponivel": False,
+             "tendencia_7d": {"pendente": 0, "aguardando_ok": 0,
+                              "divergencia": 0}}
     if not academia_id or not disponivel():
         return vazio
     try:
-        estados = ConferenciaCadastro.objects.using(alias()).filter(
+        linhas = list(ConferenciaCadastro.objects.using(alias()).filter(
             academia_id=academia_id, papel="aluno",
             cod_registro__in=list(cod_alunos or []),
-        ).values_list("estado", flat=True)
-        return {**contar_estados_conferencia(list(estados)),
-                "disponivel": True}
+        ).values_list("estado", "criado_em"))
+        resumo = {**contar_estados_conferencia(
+            [estado for estado, _ in linhas]), "disponivel": True}
+        # Tendencia: entradas na fila nos ultimos 7 dias menos
+        # as da semana anterior, por estado atual acionavel.
+        agora = timezone.now()
+        mapa = {
+            ConferenciaCadastro.Estado.PENDENTE: "pendente",
+            ConferenciaCadastro.Estado.COMPLETADO: "aguardando_ok",
+            ConferenciaCadastro.Estado.SINALIZADO: "divergencia",
+        }
+        tendencia = {chave: 0 for chave in mapa.values()}
+        for estado, criado_em in linhas:
+            chave = mapa.get(estado)
+            if not chave or criado_em is None:
+                continue
+            if criado_em >= agora - timedelta(days=7):
+                tendencia[chave] += 1
+            elif criado_em >= agora - timedelta(days=14):
+                tendencia[chave] -= 1
+        resumo["tendencia_7d"] = tendencia
+        return resumo
     except DatabaseError:
         return vazio
 

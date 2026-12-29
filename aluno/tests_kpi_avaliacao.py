@@ -114,3 +114,27 @@ class KpiConferenciaEPendenciasTests(SimpleTestCase):
         self.assertEqual(resumo['sem_validade'], 1)
         self.assertEqual(resumo['vigente'], 1)
         self.assertEqual(resumo['pendentes'], 3)
+
+
+class TendenciaValidadeTests(SimpleTestCase):
+    def test_tendencia_7d_contra_semana_anterior(self):
+        from datetime import date
+        # Hoje 28/12: treino vencido (validade 20/12). Sete dias
+        # atras (21/12) ele ja estava vencido: delta 0. Outro
+        # aluno vence em 02/01: hoje vencendo, semana atras
+        # vigente: delta +1 em vencendo.
+        treinos = [
+            {'cod_aluno': 1, 'cod_treino': 1,
+             'data_inicio': '2026-11-20', 'data_final': '2026-12-20'},
+            {'cod_aluno': 2, 'cod_treino': 2,
+             'data_inicio': '2026-12-02', 'data_final': '2027-01-02'},
+            # Lancado depois da referencia: nao entra no passado.
+            {'cod_aluno': 3, 'cod_treino': 3,
+             'data_inicio': '2026-12-27', 'data_final': '2026-12-27'},
+        ]
+        resumo = resumo_validade(treinos, [], hoje=date(2026, 12, 28))
+        self.assertEqual(resumo['treinos']['vencendo'], 1)
+        self.assertEqual(resumo['treinos']['vencido'], 2)
+        self.assertEqual(
+            resumo['treinos']['tendencia_7d'],
+            {'vencendo': 1, 'vencido': 1})

@@ -192,6 +192,10 @@ class AppInstrutorCompletarTests(AppInstrutorBase):
         for campo in ("total", "aguardando_ok", "divergencia",
                       "pendente", "disponivel"):
             self.assertIn(campo, dados["kpi_conferencia"])
+        for grupo in ("treinos", "avaliacoes"):
+            tendencia = dados["kpi_validade"][grupo]["tendencia_7d"]
+            self.assertIn("vencendo", tendencia)
+            self.assertIn("vencido", tendencia)
 
     def test_meus_dados_e_contato_so_email_telefone(self):
         from aluno.dominios.academia import servicos as academia_svc
@@ -233,14 +237,21 @@ class AppInstrutorCompletarTests(AppInstrutorBase):
         tela = (raiz / "app/src/screens/InstrutorScreens.tsx").read_text(
             encoding="utf-8")
         for trecho in (
-                "Alunos por status", "Treinos vencendo",
-                "Treinos vencidos", "Avaliações vencendo",
-                "Avaliações vencidas",
+                "Meus alunos por status", "GraficoPizzaStatus",
+                "Treinos vencendo/vencidos",
+                "Avaliações vencendo/vencidas",
                 "Cadastros aguardando conferência",
+                "GradeKpis", "pontinhos", "KpiAgrupado",
                 "Ver todos os", "Evolução do aluno",
                 "Progresso até a meta", "InstrutorMeusDadosScreen",
-                "Trocar foto", "Salvar alterações"):
+                "Trocar foto", "Salvar alterações",
+                "Todos os treinos", "Buscar exercício deste treino"):
             self.assertIn(trecho, tela)
-        # Card do treino mostra so o primeiro exercicio ate
-        # tocar em Ver todos.
-        self.assertIn("treino.exercicios.slice(0, 1)", tela)
+        # Ficha mostra so os 3 ultimos treinos; Ver todos abre
+        # outra tela (sem expandir o card para baixo).
+        self.assertIn("treinosOrdenados.slice(0, 3)", tela)
+        self.assertIn("Ver todos os ${treinosOrdenados.length} treinos", tela)
+        self.assertNotIn("Ver menos", tela)
+        self.assertNotIn("expandidos", tela)
+        # Card do treino mostra so o primeiro exercicio.
+        self.assertIn("treino.exercicios[0]", tela)

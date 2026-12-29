@@ -316,6 +316,7 @@ export interface ContagemValidade {
   vencido: number;
   sem_validade: number;
   total_alunos: number;
+  tendencia_7d?: { vencendo: number; vencido: number };
 }
 
 export interface InstrutorInicio {
@@ -349,6 +350,11 @@ export interface InstrutorInicio {
     divergencia: number;
     total: number;
     disponivel: boolean;
+    tendencia_7d?: {
+      pendente: number;
+      aguardando_ok: number;
+      divergencia: number;
+    };
   };
   alunos: AlunoDoInstrutor[];
   agenda: AulaExperimental[];
