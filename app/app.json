@@ -38,9 +38,6 @@
     ],
     "scheme": "waygym",
     "slug": "waygym",
-    "splash": {
-      "backgroundColor": "#0B0B0D"
-    },
     "userInterfaceStyle": "dark",
     "version": "1.0.0",
     "extra": {
