@@ -6,7 +6,7 @@
         "backgroundColor": "#0B0B0D"
       },
       "package": "br.com.gestaoway.waygym",
-      "versionCode": 6
+      "versionCode": 7
     },
     "backgroundColor": "#060607",
     "ios": {
@@ -54,7 +54,7 @@
     "scheme": "waygym",
     "slug": "waygym",
     "userInterfaceStyle": "dark",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "extra": {
       "apiUrlPadrao": "https://erpway-staging.onrender.com"
     },

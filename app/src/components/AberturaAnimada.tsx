@@ -153,50 +153,47 @@ function Anel({
   indice: number;
   reduzido: boolean;
 }) {
-  const pulso = useRef(new Animated.Value(0)).current;
-  // Circulos menores e redondos (largura = altura), centrados
-  // no meio da tela, pulsando de leve. Nada de elipse larga
-  // lendo como retangulo arredondado no celular.
-  const diametro = 190 + indice * 75;
+  const giro = useRef(new Animated.Value(0)).current;
+  // Tres ovais centrados, cada um girando para um lado:
+  // horario, anti-horario e horario, em ritmos diferentes.
+  const largura = 240 + indice * 85;
+  const altura = Math.round(largura * 0.46);
+  const sentido = indice === 1 ? -1 : 1;
+  const inclinacaoInicial = [-24, 18, -12][indice] ?? 0;
   useEffect(() => {
     if (reduzido) return;
-    const loopPulso = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulso, {
-          toValue: 1,
-          duration: 6500,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulso, {
-          toValue: 0,
-          duration: 6500,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ]),
+    const loopGiro = Animated.loop(
+      Animated.timing(giro, {
+        toValue: 1,
+        duration: 14000 + indice * 4000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
     );
-    loopPulso.start();
-    return () => loopPulso.stop();
-  }, [pulso, reduzido]);
+    loopGiro.start();
+    return () => loopGiro.stop();
+  }, [giro, indice, reduzido]);
   return (
     <Animated.View
       style={[
         styles.anel,
         {
-          width: diametro,
-          height: diametro,
-          marginLeft: -diametro / 2,
-          marginTop: -diametro / 2,
-          borderRadius: diametro / 2,
-          borderColor: `rgba(255,208,0,${0.16 - indice * 0.035})`,
+          width: largura,
+          height: altura,
+          marginLeft: -largura / 2,
+          marginTop: -altura / 2,
+          borderRadius: altura / 2,
+          borderColor: `rgba(255,208,0,${0.2 - indice * 0.045})`,
           transform: [
             {
-              scale: reduzido
-                ? 1
-                : pulso.interpolate({
+              rotate: reduzido
+                ? `${inclinacaoInicial}deg`
+                : giro.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0.97, 1.03],
+                    outputRange: [
+                      `${inclinacaoInicial}deg`,
+                      `${inclinacaoInicial + sentido * 360}deg`,
+                    ],
                   }),
             },
           ],

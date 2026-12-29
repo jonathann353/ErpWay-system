@@ -167,14 +167,16 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # 150 particulas subindo, nao 42 pulsando no lugar.
         self.assertIn("length: 150", componente)
         self.assertNotIn("length: 42", componente)
-        # Circulos menores e redondos: largura = altura.
-        self.assertIn("190 + indice * 75", componente)
-        self.assertIn("width: diametro", componente)
-        self.assertIn("height: diametro", componente)
-        self.assertIn("borderRadius: diametro / 2", componente)
-        self.assertNotIn("360 + indice * 150", componente)
-        self.assertIn("duration: 6500", componente)
-        self.assertNotIn("360}deg", componente)  # oval galaxia, nunca vertical
+        # Tres ovais, cada um girando para um lado.
+        self.assertIn("240 + indice * 85", componente)
+        self.assertIn("largura * 0.46", componente)
+        self.assertIn("width: largura", componente)
+        self.assertIn("height: altura", componente)
+        self.assertIn("borderRadius: altura / 2", componente)
+        self.assertIn("indice === 1 ? -1 : 1", componente)
+        self.assertIn("sentido * 360", componente)
+        self.assertIn("14000 + indice * 4000", componente)
+        self.assertNotIn("190 + indice * 75", componente)
         self.assertIn("Inter_900Black", componente)
         self.assertIn("top: '50%'", componente)
         self.assertNotIn("top: '42%'", componente)
@@ -212,3 +214,13 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         self.assertIn("15 * 1024 * 1024", imagens)
         self.assertIn("12000", imagens)
         self.assertIn("createImageBitmap", _ler("templates/lgpd/meus_dados.html"))
+
+
+class IconeMelhoradoTests(SimpleTestCase):
+    def test_icone_placa_orbitas_e_w_forte(self):
+        script = _ler("app/scripts/gerar-icones.js")
+        self.assertIn("function desenharPlaca", script)
+        self.assertIn("function desenharAnelRotacionado", script)
+        self.assertIn("desenharPlaca(pixel, x, y, 0.335", script)
+        self.assertIn("desenharPlaca(pixel, x, y, 0.285", script)
+        self.assertIn("pontos, 0.048, corW", script)

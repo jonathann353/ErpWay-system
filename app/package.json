@@ -34,5 +34,5 @@
     "gerar-icones": "node scripts/gerar-icones.js",
     "postinstall": "node scripts/gerar-icones.js"
   },
-  "version": "1.0.5"
+  "version": "1.0.6"
 }
