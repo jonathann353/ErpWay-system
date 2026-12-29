@@ -112,14 +112,15 @@ class BancoDiretoTests(TestCase):
 class AdaptadoresTests(TestCase):
     def test_asaas_pix(self):
         transporte = TransporteFake(
-            {"id": "cus_1"}, {"id": "pay_1", "invoiceUrl": "https://i"},
+            {"data": []}, {"id": "cus_1"},
+            {"id": "pay_1", "invoiceUrl": "https://i"},
             {"payload": "000201pix", "encodedImage": "base64"})
         cliente = adaptadores.AsaasCliente("chave", "teste", transporte)
         resultado = cliente.cobrar(
             "pix_manual", ALUNO, "149.90", "ref-1",
             {"vencimento": "2027-01-10"})
         self.assertEqual(resultado["qr_code"], "000201pix")
-        self.assertEqual(transporte.chamadas[1][2]["billingType"], "PIX")
+        self.assertEqual(transporte.chamadas[2][2]["billingType"], "PIX")
 
     def test_pagbank_pix_e_recusa_recorrente(self):
         transporte = TransporteFake(

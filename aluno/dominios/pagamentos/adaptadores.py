@@ -221,7 +221,16 @@ class AsaasCliente(ClienteHttp):
                                 "User-Agent": "WayGym/1.0"},
                          transporte=transporte)
 
+    def testar(self):
+        return self.chamar("GET", "/finance/balance")
+
     def _cliente(self, aluno):
+        existentes = self.chamar(
+            "GET", "/customers?externalReference="
+            f"aluno-{aluno['cod_aluno']}")
+        lista = existentes.get("data") or []
+        if lista and lista[0].get("id"):
+            return lista[0]["id"]
         dados = self.chamar("POST", "/customers", {
             "name": aluno["nome_completo"], "email": aluno["email"],
             "cpfCnpj": aluno["documento"] or None,
@@ -230,9 +239,33 @@ class AsaasCliente(ClienteHttp):
 
     def cobrar(self, metodo, aluno, valor, referencia, dados):
         cliente = self._cliente(aluno)
+        if metodo == "cartao_recorrente":
+            # Assinatura mensal real: Asaas gera a cobranca de
+            # cada ciclo e o aluno paga na fatura (cartao/Pix/
+            # boleto); webhook baixa pela externalReference.
+            assinatura = self.chamar("POST", "/subscriptions", {
+                "customer": cliente, "billingType": "UNDEFINED",
+                "nextDueDate": dados["vencimento"],
+                "value": float(Decimal(str(valor))),
+                "cycle": "MONTHLY", "description": "Mensalidade",
+                "externalReference": referencia})
+            resultado = {"provedor_id": assinatura.get("id", ""),
+                         "url": ""}
+            try:
+                cobrancas = self.chamar(
+                    "GET",
+                    f"/subscriptions/{assinatura['id']}/payments")
+                lista = cobrancas.get("data") or []
+                if lista:
+                    resultado["provedor_id"] = lista[0].get(
+                        "id", resultado["provedor_id"])
+                    resultado["url"] = lista[0].get(
+                        "invoiceUrl", "")
+            except ErroDominio:
+                pass
+            return resultado
         tipo = {"pix_manual": "PIX", "boleto_hibrido": "BOLETO",
-                "cartao_parcelado": "CREDIT_CARD",
-                "cartao_recorrente": "UNDEFINED"}.get(metodo)
+                "cartao_parcelado": "CREDIT_CARD"}.get(metodo)
         if tipo is None:
             _recusa("asaas", metodo)
         corpo = {"customer": cliente, "billingType": tipo,
@@ -246,7 +279,8 @@ class AsaasCliente(ClienteHttp):
         cobranca = self.chamar("POST", "/payments", corpo)
         resultado = {"provedor_id": cobranca.get("id", ""),
                      "url": cobranca.get("invoiceUrl", "")}
-        if metodo in ("pix_manual", "boleto_hibrido"):
+        if metodo in ("pix_manual", "boleto_hibrido") \
+                and cobranca.get("id"):
             try:
                 qr = self.chamar(
                     "GET", f"/payments/{cobranca['id']}/pixQrCode")
@@ -260,6 +294,9 @@ class AsaasCliente(ClienteHttp):
 
 
 class PagBankCliente(ClienteHttp):
+    def testar(self):
+        return self.chamar("GET", "/orders?reference_id=waygym-teste")
+
     def __init__(self, token, ambiente="teste", transporte=None):
         base = ("https://api.pagseguro.com" if ambiente == "producao"
                 else "https://sandbox.api.pagseguro.com")
@@ -280,7 +317,11 @@ class PagBankCliente(ClienteHttp):
                 if dados.get("notification_url") else [],
         }
         if metodo == "pix_manual":
-            corpo["qr_codes"] = [{"amount": {"value": centavos(valor)}}]
+            corpo["qr_codes"] = [{
+                "amount": {"value": centavos(valor)},
+                "expiration_date":
+                    f"{dados.get('vencimento')}T23:59:59-03:00"
+                    if dados.get("vencimento") else None}]
         elif metodo == "boleto_hibrido":
             endereco = dados.get("endereco") or {}
             corpo["charges"] = [{
@@ -334,6 +375,9 @@ class PagBankCliente(ClienteHttp):
 
 
 class PagarMeCliente(ClienteHttp):
+    def testar(self):
+        return self.chamar("GET", "/customers?size=1")
+
     def __init__(self, secret_key, ambiente="teste", transporte=None):
         basico = base64.b64encode(
             f"{secret_key}:".encode()).decode()
@@ -346,6 +390,8 @@ class PagarMeCliente(ClienteHttp):
         cliente = {"name": aluno["nome_completo"],
                    "email": aluno["email"],
                    "document": aluno["documento"],
+                   "document_type": "CNPJ"
+                   if len(aluno["documento"] or "") == 14 else "CPF",
                    "type": "individual"}
         if metodo == "cartao_recorrente":
             plano = self.chamar("POST", "/plans", {
@@ -358,6 +404,7 @@ class PagarMeCliente(ClienteHttp):
             link = self.chamar("POST", "/paymentlinks", {
                 "name": "Mensalidade recorrente",
                 "type": "subscription", "plan_id": plano["id"],
+                "order_code": referencia,
                 "payment_settings": {
                     "accepted_payment_methods": ["credit_card"]}})
             return {"provedor_id": link.get("id", ""),
@@ -371,7 +418,7 @@ class PagarMeCliente(ClienteHttp):
         if metodo == "cartao_parcelado":
             link = self.chamar("POST", "/paymentlinks", {
                 "name": "Mensalidade",
-                "type": "order",
+                "type": "order", "order_code": referencia,
                 "cart_settings": {"items": [{
                     "name": "Mensalidade", "amount": centavos(valor),
                     "default_quantity": 1}]},
@@ -387,6 +434,7 @@ class PagarMeCliente(ClienteHttp):
             _recusa("pagarme", metodo)
         pedido = self.chamar("POST", "/orders", {
             "code": referencia, "customer": cliente,
+            "metadata": {"referencia": referencia},
             "items": [{"amount": centavos(valor), "description":
                        "Mensalidade", "quantity": 1}],
             "payments": [pagamento]})
@@ -408,6 +456,7 @@ class StripeCliente:
         self.chave = (settings.STRIPE_PLATFORM_SECRET_KEY
                       or token_academia)
         self._transporte = transporte or requests.post
+        self._transporte_get = transporte
 
     def _post(self, caminho, dados):
         cabecalhos = {"Authorization": f"Bearer {self.chave}"}
@@ -433,6 +482,24 @@ class StripeCliente:
                 f"erro {resposta.status_code}"), status=502)
         return corpo
 
+    def testar(self):
+        cabecalhos = {"Authorization": f"Bearer {self.chave}"}
+        if self.conta:
+            cabecalhos["Stripe-Account"] = self.conta
+        try:
+            resposta = (self._transporte_get or requests.get)(
+                "https://api.stripe.com/v1/account",
+                headers=cabecalhos, timeout=20)
+        except Exception:
+            raise ErroDominio(
+                "Não foi possível falar com a Stripe agora.",
+                status=502)
+        if resposta.status_code >= 400:
+            raise ErroDominio(
+                "A Stripe recusou a conexão da academia "
+                f"(erro {resposta.status_code}).", status=502)
+        return resposta.json()
+
     def cobrar(self, metodo, aluno, valor, referencia, dados):
         metodos = {"pix_manual": "pix", "boleto_hibrido": "boleto",
                    "cartao_parcelado": "card",
@@ -443,7 +510,7 @@ class StripeCliente:
         corpo = {
             "mode": "subscription" if metodo == "cartao_recorrente"
                     else "payment",
-            "success_url": f"{base}/pagamento/{aluno['cod_aluno']}/metodos/",
+            "success_url": f"{base}/pagamento/{aluno['cod_aluno']}/metodos/?sessao={{CHECKOUT_SESSION_ID}}",
             "cancel_url": f"{base}/pagamento/{aluno['cod_aluno']}/metodos/",
             "customer_email": aluno["email"],
             "payment_method_types[0]": metodos,
@@ -458,9 +525,15 @@ class StripeCliente:
         if metodo == "cartao_recorrente":
             corpo["line_items[0][price_data][recurring][interval]"] = \
                 "month"
+            corpo["subscription_data[metadata][referencia]"] = \
+                referencia
         if metodo == "cartao_parcelado":
             corpo["payment_method_options[card][installments]"
                   "[enabled]"] = "true"
+            corpo["payment_method_options[card][installments]"
+                  "[plan][count]"] = int(dados.get("parcelas") or 1)
+            corpo["payment_method_options[card][installments]"
+                  "[plan][type]"] = "fixed_count"
         sessao = self._post("/v1/checkout/sessions", corpo)
         return {"provedor_id": sessao.get("id", ""),
                 "url": sessao.get("url", "")}

@@ -204,6 +204,13 @@ def exigir_metodo(academia_id, metodo):
             "Boleto pelo banco direto aguarda a academia conectar "
             "a API do banco/PSP dela em Financeiro. Fale com a "
             "administração para pagar a mensalidade.", status=403)
+    elif gateway != "mercadopago" and not conta_conectada(academia_id):
+        # Pix de outro gateway sem conta dele nunca cai na
+        # credencial global do Mercado Pago (dinheiro errado).
+        raise ErroDominio(
+            f"{rotulo} aguarda a academia conectar a conta dela "
+            "em Financeiro. Fale com a administração para pagar "
+            "a mensalidade.", status=403)
     elif metodo != "pix_manual" and not conta_conectada(academia_id):
         raise ErroDominio(
             f"{rotulo} aguarda a academia conectar a conta dela "
@@ -384,3 +391,46 @@ def salvar_configuracao(academia, dados, ator=None):
     else:
         config.save(using=_alias())
     return config
+
+
+def testar_conexao(academia_id, transporte=None):
+    """Prova a conta conectada sem cobrar nada nem expor segredo.
+
+    Chama uma leitura de identidade/saldo do provedor com a
+    credencial da propria academia; banco direto valida chave,
+    nome e cidade gerando o BR Code de R$ 0,01 em memoria.
+    """
+    from . import adaptadores
+    config = _config(academia_id)
+    gateway = config.gateway if config else "mercadopago"
+    rotulo = adaptadores.ROTULOS.get(gateway, gateway)
+    if gateway == "banco_direto":
+        if config is None:
+            raise ErroDominio(
+                "Banco direto aguarda chave Pix, nome e cidade "
+                "em Financeiro.", status=403)
+        adaptadores.br_code_pix(
+            config.chave_pix, config.nome_recebedor,
+            config.cidade_recebedor, "0.01", "WGTESTE")
+        return f"{rotulo}: chave Pix, nome e cidade válidos."
+    if gateway == "mercadopago":
+        token, _segredo, origem = credenciais(academia_id)
+        if origem != "academia" or not token:
+            raise ErroDominio(
+                "Mercado Pago aguarda conectar a conta da "
+                "academia em Financeiro.", status=403)
+        cliente_mercadopago(academia_id, transporte).testar()
+        return f"{rotulo}: conta da academia respondeu."
+    if not conta_conectada(academia_id):
+        raise ErroDominio(
+            f"{rotulo} aguarda conectar a conta da academia "
+            "em Financeiro.", status=403)
+    token, _segredo, origem = credenciais(academia_id)
+    if origem != "academia" and gateway != "stripe":
+        raise ErroDominio(
+            f"{rotulo} aguarda a chave da conta da academia "
+            "em Financeiro.", status=403)
+    cliente = adaptadores.cliente_para(config, token, transporte)
+    cliente.testar()
+    ambiente = config.ambiente if config else "teste"
+    return f"{rotulo} ({ambiente}): conta da academia respondeu."

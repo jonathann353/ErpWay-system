@@ -25,6 +25,15 @@ def financeiro_gateway(request):
             request,
             "Financeiro disponível só para academia vinculada.")
         return redirect("dashboard")
+    if request.method == "POST" \
+            and request.POST.get("acao") == "testar":
+        try:
+            mensagem = gateway_mod.testar_conexao(academia.pk)
+        except ErroDominio as erro:
+            messages.error(request, erro.mensagem)
+        else:
+            messages.success(request, mensagem)
+        return redirect("financeiro_gateway")
     if request.method == "POST":
         dados = {
             "gateway": request.POST.get("gateway", "mercadopago"),

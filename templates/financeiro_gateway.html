@@ -83,7 +83,7 @@
         </label>
       {% endfor %}
       </div>
-      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
+      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Salve e toque Testar conexão para provar a conta (teste ou produção) sem cobrar nada. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div><label class="erp-muted" for="psp_url">Pix Automático — URL da API Pix do PSP</label>
           <input id="psp_url" name="pix_automatico_psp_url" class="erp-input" value="{{ resumo.pix_automatico_psp_url }}" placeholder="https://api-pix.seubanco.com.br"></div>
@@ -95,6 +95,7 @@
     </fieldset>
     <div class="flex gap-4 md:col-span-2">
       <button type="submit" class="erp-btn">Salvar financeiro</button>
+      <button type="submit" name="acao" value="testar" class="erp-btn erp-btn-ghost">Testar conexão</button>
       <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
     </div>
   </form>

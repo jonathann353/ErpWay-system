@@ -90,6 +90,9 @@ class MercadoPagoCliente(ClienteHttp):
             {"Authorization": f"Bearer {access_token}"},
             transporte=transporte)
 
+    def testar(self):
+        return self.chamar("GET", "/users/me")
+
     # -- Cartão recorrente: assinatura sem plano associado -------
     def criar_assinatura_cartao(self, *, valor, email, card_token_id,
                                 referencia, descricao, inicio,
@@ -226,6 +229,15 @@ class PixAutomaticoCliente(ClienteHttp):
             base_url,
             {"Authorization": f"Bearer {token}"},
             transporte=transporte)
+
+    def testar(self):
+        try:
+            return self.chamar("GET", "/rec/waygym-teste-conexao")
+        except ErroDominio as erro:
+            # 404 = PSP respondeu e autenticou; so nao existe.
+            if erro.dados.get("provedor_status") == 404:
+                return {"status": "conectado"}
+            raise
 
     def criar_recorrencia(self, *, contrato, objeto, devedor_cpf,
                           devedor_nome, data_inicial, valor,

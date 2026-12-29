@@ -751,10 +751,12 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
     vencimento = _proximo_vencimento(int(dados.get("dia_vencimento") or 10))
     gateway = gateway_mod.gateway_da_academia(academia_id)
     config = gateway_mod._config(academia_id)
+    if metodo == "pix_automatico":
+        # Pix Automatico roda no PSP da academia, qualquer que
+        # seja o gateway escolhido para os demais metodos.
+        return autorizar_pix_automatico(
+            contexto, cod_aluno, dados, transporte=transporte)
     if gateway == "banco_direto":
-        if metodo == "pix_automatico":
-            return autorizar_pix_automatico(
-                contexto, cod_aluno, dados, transporte=transporte)
         if metodo != "pix_manual":
             raise ErroDominio(
                 "Banco direto cobra Pix pela chave da academia; "
@@ -822,34 +824,148 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
         mensagem="Cobrança criada na conta da academia.")
 
 
-def processar_webhook_gateway(gateway, corpo, cabecalhos):
+def _webhook_autorizado(gateway, cabecalhos, corpo_bruto,
+                        token_academia, segredo):
+    """Assinatura de cada provedor, nunca segredo global.
+
+    Asaas: header asaas-access-token igual ao authToken do
+    webhook. Pagar.me: Basic Auth configurado no webhook (senha
+    = segredo guardado). PagBank: x-authenticity-token =
+    SHA-256(token da conta + corpo bruto). Stripe:
+    Stripe-Signature HMAC-SHA256 de "t.corpo" com o whsec da
+    academia, tolerancia de 5 minutos. Banco direto/PSP:
+    x-webhook-secret igual ao segredo guardado.
+    """
+    import base64 as b64_mod
+    import hashlib
+    import hmac as hmac_mod
+    import time as time_mod
+    if gateway == "asaas":
+        enviado = str(cabecalhos.get("asaas-access-token") or "")
+        return bool(segredo) and hmac_mod.compare_digest(
+            segredo, enviado)
+    if gateway == "pagarme":
+        auth = str(cabecalhos.get("authorization") or "")
+        if auth.startswith("Basic "):
+            try:
+                decodificado = b64_mod.b64decode(
+                    auth[6:]).decode("utf-8", "ignore")
+            except Exception:
+                decodificado = ""
+            senha = decodificado.partition(":")[2]
+            return bool(segredo) and hmac_mod.compare_digest(
+                segredo, senha)
+        enviado = str(cabecalhos.get("x-webhook-secret") or "")
+        return bool(segredo) and hmac_mod.compare_digest(
+            segredo, enviado)
+    if gateway == "pagbank":
+        enviado = str(
+            cabecalhos.get("x-authenticity-token") or "")
+        if enviado and token_academia:
+            esperado = hashlib.sha256(
+                token_academia.encode()
+                + (corpo_bruto or b"")).hexdigest()
+            if hmac_mod.compare_digest(esperado, enviado):
+                return True
+        enviado = str(cabecalhos.get("x-webhook-secret") or "")
+        return bool(segredo) and hmac_mod.compare_digest(
+            segredo, enviado)
+    if gateway == "stripe":
+        assinatura = str(cabecalhos.get("stripe-signature") or "")
+        partes = dict(
+            item.split("=", 1) for item in assinatura.split(",")
+            if "=" in item)
+        carimbo = partes.get("t", "")
+        v1 = partes.get("v1", "")
+        if not segredo or not carimbo or not v1:
+            return False
+        try:
+            if abs(time_mod.time() - int(carimbo)) > 300:
+                return False
+        except ValueError:
+            return False
+        esperado = hmac_mod.new(
+            segredo.encode(),
+            carimbo.encode() + b"." + (corpo_bruto or b""),
+            hashlib.sha256).hexdigest()
+        return hmac_mod.compare_digest(esperado, v1)
+    enviado = str(cabecalhos.get("x-webhook-secret") or "")
+    return bool(segredo) and hmac_mod.compare_digest(
+        segredo, enviado)
+
+
+def processar_webhook_gateway(gateway, corpo, cabecalhos,
+                              corpo_bruto=b""):
     """Baixa idempotente dos gateways/banco direto.
 
-    Sem segredo de webhook configurado na academia, recusa:
-    ninguem baixa cobranca postando JSON solto.
+    So baixa com a assinatura do provedor conferida contra a
+    credencial da propria academia (nunca a global), gateway da
+    rota igual ao configurado na academia e valor igual ao da
+    cobranca. Formato de cada provedor lido no campo dele:
+    Asaas payment.externalReference/value em reais; PagBank
+    reference_id + charges[].status/amount.value em centavos;
+    Pagar.me data.code/order.code + amount em centavos; Stripe
+    data.object.client_reference_id/amount_total em centavos e
+    payment_status pago (sessao concluida sem pagar nao baixa).
     """
-    import hmac as hmac_mod
     _, CobrancaAluno = _modelos()
     referencia = ""
-    status_bruto = ""
     valor = None
+    pago = False
     if isinstance(corpo, dict):
-        pagamento = corpo.get("payment") or {}
-        dados = corpo.get("data") or {}
-        objeto = dados.get("object") or {}
-        referencia = str(
-            corpo.get("externalReference")
-            or pagamento.get("externalReference")
-            or corpo.get("reference_id")
-            or corpo.get("code")
-            or objeto.get("client_reference_id")
-            or (objeto.get("metadata") or {}).get("referencia")
-            or "")
-        status_bruto = str(
-            corpo.get("event") or pagamento.get("status")
-            or corpo.get("status") or objeto.get("payment_status")
-            or objeto.get("status") or "")
-        valor = pagamento.get("value") or objeto.get("amount_total")
+        if gateway == "asaas":
+            pagamento = corpo.get("payment") or {}
+            referencia = str(
+                pagamento.get("externalReference") or "")
+            valor = pagamento.get("value")
+            pago = str(corpo.get("event") or "").upper() in {
+                "PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"} and \
+                str(pagamento.get("status") or "").upper() in {
+                    "CONFIRMED", "RECEIVED", ""}
+        elif gateway == "pagbank":
+            referencia = str(corpo.get("reference_id") or "")
+            for cobranca_pg in corpo.get("charges") or []:
+                if str(cobranca_pg.get("status") or "").upper() \
+                        == "PAID":
+                    pago = True
+                    valor = (cobranca_pg.get("amount") or {}).get(
+                        "value")
+                    if valor is not None:
+                        valor = Decimal(str(valor)) / 100
+                    break
+        elif gateway == "pagarme":
+            dados = corpo.get("data") or {}
+            referencia = str(
+                dados.get("code")
+                or (dados.get("order") or {}).get("code")
+                or (dados.get("metadata") or {}).get("referencia")
+                or "")
+            pago = str(corpo.get("type") or "").lower() in {
+                "order.paid", "charge.paid"}
+            bruto = dados.get("amount")
+            if bruto is not None:
+                valor = Decimal(str(bruto)) / 100
+        elif gateway == "stripe":
+            objeto = (corpo.get("data") or {}).get("object") or {}
+            referencia = str(
+                objeto.get("client_reference_id")
+                or (objeto.get("metadata") or {}).get("referencia")
+                or "")
+            tipo = str(corpo.get("type") or "")
+            pago = (
+                tipo == "checkout.session.completed"
+                and objeto.get("payment_status") == "paid") or \
+                tipo == "checkout.session.async_payment_succeeded"
+            bruto = objeto.get("amount_total")
+            if bruto is not None:
+                valor = Decimal(str(bruto)) / 100
+        else:
+            referencia = str(
+                corpo.get("referencia")
+                or corpo.get("externalReference") or "")
+            valor = corpo.get("valor")
+            pago = str(corpo.get("status") or "").upper() in {
+                "PAGO", "PAID", "RECEIVED", "CONFIRMED"}
     if not referencia:
         return Resultado(dados={"status": "ignored"})
     try:
@@ -859,33 +975,31 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos):
         return Resultado(dados={"status": "ignored"})
     if cobranca is None:
         return Resultado(dados={"status": "ignored"})
-    _token, segredo, _origem = gateway_mod.credenciais(
+    config = gateway_mod._config(cobranca.academia_id)
+    if config is None or config.gateway != gateway:
+        raise ErroDominio("Webhook não autorizado.", status=403)
+    token, segredo, origem = gateway_mod.credenciais(
         cobranca.academia_id)
-    enviado = ""
-    for nome in ("x-webhook-secret", "asaas-access-token",
-                 "authorization"):
-        if cabecalhos.get(nome):
-            enviado = str(cabecalhos[nome]).replace("Bearer ", "")
-            break
-    if not segredo or not hmac_mod.compare_digest(segredo, enviado):
+    if origem != "academia":
+        token = ""
+    if gateway != "banco_direto" and not segredo \
+            and gateway != "pagbank":
+        raise ErroDominio("Webhook não autorizado.", status=403)
+    if not _webhook_autorizado(
+            gateway, cabecalhos, corpo_bruto, token, segredo):
         raise ErroDominio("Webhook não autorizado.", status=403)
     if valor is not None:
-        valor_decimal = Decimal(str(valor))
-        if valor_decimal > cobranca.valor * 10:
-            valor_decimal = valor_decimal / 100
-        if valor_decimal != cobranca.valor:
+        if Decimal(str(valor)) != cobranca.valor:
             cobranca.ultimo_erro = "valor divergente no webhook"
             cobranca.save(using=_alias(), update_fields=[
                 "ultimo_erro", "atualizado_em"])
             return Resultado(dados={"status": "divergent"})
-    pago = status_bruto.upper() in {
-        "PAYMENT_RECEIVED", "PAYMENT_CONFIRMED", "RECEIVED",
-        "CONFIRMED", "PAID", "CHARGE.PAID", "ORDER.PAID",
-        "CHECKOUT.SESSION.COMPLETED", "PAYMENT_INTENT.SUCCEEDED"}
     if pago and cobranca.status != "paga":
         cobranca.status = "paga"
         cobranca.pago_em = timezone.now()
         cobranca.tentativas += 1
         cobranca.save(using=_alias(), update_fields=[
             "status", "pago_em", "tentativas", "atualizado_em"])
+        logger.info(
+            "Webhook %s baixou cobranca %s", gateway, cobranca.pk)
     return Resultado(dados={"status": "updated"})

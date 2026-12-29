@@ -119,7 +119,8 @@ def webhook_gateway(request, gateway):
     try:
         resultado = servicos_metodos.processar_webhook_gateway(
             gateway, corpo,
-            {k.lower(): v for k, v in request.headers.items()})
+            {k.lower(): v for k, v in request.headers.items()},
+            corpo_bruto=request.body or b"")
     except ErroDominio as erro:
         return JsonResponse({"error": erro.mensagem},
                             status=erro.status)

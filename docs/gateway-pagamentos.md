@@ -118,7 +118,44 @@ academia:
 Checkout do aluno é uma tela só no padrão de mercado: total,
 lista de métodos com aprovação, cartão salvo mascarado quando
 houver, novo cartão, Pix, boleto e **Confirmar pagamento**.
-Webhook dos gateways em `/webhook/<gateway>/` só baixa com o
-segredo configurado da academia e valor conferido; sem segredo,
-recusa. Nada disso foi provado contra conta real ainda: provar
-cada gateway com credencial de teste antes de vender.
+Webhook dos gateways em `/webhook/<gateway>/` só baixa com a
+assinatura do provedor conferida contra a credencial da própria
+academia (nunca a global), gateway da rota igual ao configurado
+e valor igual ao da cobrança: Asaas pelo header
+`asaas-access-token` (authToken do webhook, 32–255 caracteres),
+Pagar.me pelo Basic Auth do webhook (senha = segredo guardado),
+PagBank pelo `x-authenticity-token` SHA-256 do token da conta
+com o corpo, Stripe pela `Stripe-Signature` HMAC com o `whsec`
+da academia (sessão concluída sem `payment_status=paid` não
+baixa). Pix de gateway sem a conta dele conectada recusa: nunca
+cai na credencial global do Mercado Pago.
+
+## Provar cada gateway (grátis, sem segredo no chat)
+
+Contrato e webhook assinado de todos estão provados por teste
+(`aluno/tests_gateways_prova.py`). Conta real/sandbox prova na
+tela: Financeiro → escolher gateway e ambiente Teste → colar a
+chave de teste da conta → Salvar financeiro → **Testar
+conexão** (leitura de identidade/saldo, não cobra nada). Depois
+gerar Pix/boleto de teste como aluno, pagar no sandbox do
+provedor e conferir a baixa pelo webhook:
+
+- **Mercado Pago**: conta de teste/OAuth; webhook `/webhook/`.
+- **Asaas**: conta sandbox (sandbox.asaas.com), chave
+  `$aact_hmlg_...`, webhook `/webhook/asaas/` com authToken
+  igual ao segredo guardado; eventos PAYMENT_CONFIRMED e
+  PAYMENT_RECEIVED. Recorrente é assinatura mensal Asaas.
+- **PagBank**: token sandbox, webhook `/webhook/pagbank/`
+  (notification_urls já vão no pedido/checkout).
+- **Pagar.me**: chave secreta de teste `sk_test_...`, webhook
+  `/webhook/pagarme/` com Basic Auth (senha = segredo
+  guardado), eventos order.paid e charge.paid.
+- **Stripe**: Connect em modo teste, webhook
+  `/webhook/stripe/` com o `whsec_...` do endpoint guardado
+  como segredo; eventos checkout.session.completed e
+  checkout.session.async_payment_succeeded.
+- **Banco direto**: já provado com chave real reconhecida pelo
+  banco; baixa na conferência manual.
+
+Só depois dessa prova em sandbox trocar o ambiente para
+Produção com a chave de produção da academia.
