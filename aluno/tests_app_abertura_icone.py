@@ -145,3 +145,44 @@ class SplashEFundoAppTests(SimpleTestCase):
         self.assertIn("backgroundColor: '#101012'", login)
         self.assertIn("rgba(255,208,0,0.45)", login)
         self.assertIn("color: '#FFD000'", login)
+
+
+class AberturaIgualWebCelularTests(SimpleTestCase):
+    """Foto 1 (web no celular) x foto 2 (app): a abertura do
+    app deve ficar igual a abertura web no celular."""
+
+    def test_textos_da_abertura_como_web(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        self.assertIn("'Way Systems'", componente)
+        self.assertIn("'Sua academia, sob controle'", componente)
+        self.assertIn("'Gestão para academias'", componente)
+        # Nada dos textos antigos da foto 2.
+        self.assertNotIn("WayGym", componente)
+        self.assertNotIn("Seu treino, sua evolução", componente)
+        # Abertura nao usa o nome da academia (web e fixo).
+        self.assertIn("abertura ? 'Way Systems'", componente)
+
+    def test_particulas_e_aneis_como_web(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        # 150 particulas subindo, nao 42 pulsando no lugar.
+        self.assertIn("length: 150", componente)
+        self.assertNotIn("length: 42", componente)
+        # Aneis 360x120, 510x190, 660x260 centrados e girando
+        # uma volta a cada ~13s em sentidos alternados.
+        self.assertIn("360 + indice * 150", componente)
+        self.assertIn("120 + indice * 70", componente)
+        self.assertIn("duration: 13000", componente)
+        self.assertIn("top: '50%'", componente)
+        self.assertNotIn("top: '42%'", componente)
+
+    def test_tamanhos_cores_e_vinheta_como_web(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        # Logo de 72px no celular e amarelo #ffd000 do web.
+        self.assertIn("LogoW tamanho={72}", componente)
+        self.assertIn("'#FFD000'", componente)
+        # Titulo em degrade branco->amarelo e vinheta nas bordas.
+        self.assertIn("corDoTitulo", componente)
+        self.assertIn("function Veu", componente)
+        # Linha de 220px e barra de ate 300px/70% da tela.
+        self.assertIn("width: 220", componente)
+        self.assertIn("Math.min(300, width * 0.7)", componente)

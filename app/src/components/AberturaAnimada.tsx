@@ -6,18 +6,26 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LogoW } from '../screens/LoginScreen';
 import BrilhoRadial from './BrilhoRadial';
 import { colors, radius, sombra, spacing } from '../theme';
 
-// Abertura do app nas mesmas variantes aprovadas no web:
-// entrada/login e admin na versao 1 (particulas + aneis),
-// aluno na versao 2 (barra e placas encaixando) e instrutor
-// na versao 3 (grade KPI formando W + grafico). A animacao e
-// pulavel, a barra acompanha o progresso real de quem chama e
-// a tela do papel ja esta montada atras dela (sem tela preta).
+// Abertura do app igual a abertura da versao web no celular
+// (templates/accounts/login.html + static/css/animacoes.css +
+// static/js/animacoes.js): fundo #060607 com brilho radial e
+// vinheta, 150 particulas amarelas subindo, 3 aneis elipticos
+// grandes inclinados girando em sentidos alternados, logo W
+// de 72px, GESTAO PARA ACADEMIAS, WAY SYSTEMS em degrade
+// branco->amarelo, SUA ACADEMIA, SOB CONTROLE, linha amarela
+// crescendo, barra dourada e botao Pular, com entradas
+// escalonadas nos mesmos tempos do web. Pos-login mantem as
+// variantes por papel: admin variacao da 1 (particulas +
+// aneis), aluno versao 2 (barra/placas), instrutor versao 3
+// (grade W + grafico). Pulavel, barra no progresso real de
+// quem chama e tela do papel montada atras (sem tela preta).
 export type PapelAnimacao = 'abertura' | 'admin' | 'instrutor' | 'aluno';
 
 export const VARIANTE_POR_PAPEL: Record<PapelAnimacao, string> = {
@@ -33,6 +41,9 @@ export const DURACAO_POS_LOGIN_MS: Record<string, number> = {
   instrutor: 3000,
   aluno: 2600,
 };
+
+// Amarelo da animacao web (--anim / #ffd000 do animacoes.css).
+const AMARELO = '#FFD000';
 
 interface CartaoReal {
   rotulo: string;
@@ -52,117 +63,260 @@ interface Props {
   cards?: CartaoReal[];
 }
 
-function Particulas({ reduzido }: { reduzido: boolean }) {
-  const pulso = useRef(new Animated.Value(0)).current;
-  const pontos = useMemo(
-    () =>
-      Array.from({ length: 42 }, (_, i) => {
-        const semente = (i * 137.5) % 100;
-        return {
-          left: `${(semente * 7.3 + i * 11) % 100}%` as const,
-          top: `${(semente * 3.1 + i * 17) % 100}%` as const,
-          tamanho: 2 + (i % 4),
-          atraso: (i % 9) / 9,
-        };
-      }),
-    [],
+// Pseudo-aleatorio deterministico: mesma distribuicao a cada
+// abertura, sem Math.random mudando o desenho entre renders.
+function aleatorio(semente: number) {
+  const x = Math.sin(semente * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+interface Ponto {
+  esquerda: number;
+  z: number;
+  tamanho: number;
+  velocidade: number;
+  fase: number;
+}
+
+function Particula({
+  ponto,
+  altura,
+  reduzido,
+}: {
+  ponto: Ponto;
+  altura: number;
+  reduzido: boolean;
+}) {
+  const subida = useRef(new Animated.Value(ponto.fase)).current;
+  // Web: p.y -= velocidade * z a cada quadro (~60/s), volta
+  // para baixo ao sair pelo topo.
+  const duracao = Math.min(
+    90000,
+    ((altura + 24) / (ponto.velocidade * ponto.z * 60)) * 1000,
   );
   useEffect(() => {
     if (reduzido) return;
-    const loop = Animated.loop(
+    let loop: Animated.CompositeAnimation | null = null;
+    const primeira = Animated.timing(subida, {
+      toValue: 1,
+      duration: duracao * (1 - ponto.fase),
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+    primeira.start(({ finished }) => {
+      if (!finished) return;
+      subida.setValue(0);
+      loop = Animated.loop(
+        Animated.timing(subida, {
+          toValue: 1,
+          duration: duracao,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      loop.start();
+    });
+    return () => {
+      primeira.stop();
+      loop?.stop();
+    };
+  }, [subida, duracao, ponto.fase, reduzido]);
+  const diametro = Math.max(1.5, ponto.tamanho * ponto.z * 2);
+  return (
+    <Animated.View
+      style={[
+        styles.particula,
+        {
+          left: `${ponto.esquerda * 100}%`,
+          width: diametro,
+          height: diametro,
+          borderRadius: diametro / 2,
+          opacity: 0.18 + ponto.z * 0.24,
+          transform: [
+            {
+              translateY: subida.interpolate({
+                inputRange: [0, 1],
+                outputRange: [altura + 12, -12],
+              }),
+            },
+          ],
+        },
+      ]}
+    />
+  );
+}
+
+function Anel({
+  indice,
+  reduzido,
+}: {
+  indice: number;
+  reduzido: boolean;
+}) {
+  const giro = useRef(new Animated.Value(0)).current;
+  const pulso = useRef(new Animated.Value(0)).current;
+  // Web: elipses de raio (180+i*75) x (60+i*35), centradas no
+  // meio da tela, girando tempo*(i%2?1:-1) com tempo += 0.008
+  // por quadro: uma volta a cada ~13s, sentidos alternados, e
+  // o raio x respirando com sin(tempo)*12.
+  const largura = 360 + indice * 150;
+  const altura = 120 + indice * 70;
+  useEffect(() => {
+    if (reduzido) return;
+    const loopGiro = Animated.loop(
+      Animated.timing(giro, {
+        toValue: 1,
+        duration: 13000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    const loopPulso = Animated.loop(
       Animated.sequence([
         Animated.timing(pulso, {
           toValue: 1,
-          duration: 2600,
-          easing: Easing.inOut(Easing.ease),
+          duration: 6500,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(pulso, {
           toValue: 0,
-          duration: 2600,
-          easing: Easing.inOut(Easing.ease),
+          duration: 6500,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ]),
     );
-    loop.start();
-    return () => loop.stop();
-  }, [pulso, reduzido]);
+    loopGiro.start();
+    loopPulso.start();
+    return () => {
+      loopGiro.stop();
+      loopPulso.stop();
+    };
+  }, [giro, pulso, reduzido]);
+  const sentido = indice % 2 ? 1 : -1;
+  return (
+    <Animated.View
+      style={[
+        styles.anel,
+        {
+          width: largura,
+          height: altura,
+          marginLeft: -largura / 2,
+          marginTop: -altura / 2,
+          borderColor: `rgba(255,208,0,${0.13 - indice * 0.028})`,
+          transform: [
+            {
+              rotate: reduzido
+                ? `${sentido * (18 + indice * 9)}deg`
+                : giro.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0deg', `${sentido * 360}deg`],
+                  }),
+            },
+            {
+              scaleX: reduzido
+                ? 1
+                : pulso.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [1 - 12 / largura, 1 + 12 / largura],
+                  }),
+            },
+          ],
+        },
+      ]}
+    />
+  );
+}
+
+function Particulas({ reduzido }: { reduzido: boolean }) {
+  const { height } = useWindowDimensions();
+  // Web: 150 pontos, z entre 0.3 e 2.3, tamanho ate 2 e
+  // velocidade entre 0.2 e 1.0 por quadro.
+  const pontos = useMemo<Ponto[]>(
+    () =>
+      Array.from({ length: 150 }, (_, i) => ({
+        esquerda: aleatorio(i + 1),
+        z: aleatorio(i + 301) * 2 + 0.3,
+        tamanho: aleatorio(i + 601) * 2,
+        velocidade: aleatorio(i + 901) * 0.8 + 0.2,
+        fase: aleatorio(i + 1201),
+      })),
+    [],
+  );
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {pontos.map((ponto, i) => (
-        <Animated.View
-          key={i}
-          style={[
-            styles.particula,
-            {
-              left: ponto.left,
-              top: ponto.top,
-              width: ponto.tamanho,
-              height: ponto.tamanho,
-              borderRadius: ponto.tamanho / 2,
-              opacity: reduzido
-                ? 0.35
-                : pulso.interpolate({
-                    inputRange: [0, 0.5, 1],
-                    outputRange: [
-                      0.15 + ponto.atraso * 0.3,
-                      0.75,
-                      0.15 + ponto.atraso * 0.3,
-                    ],
-                  }),
-              transform: [
-                {
-                  translateY: reduzido
-                    ? 0
-                    : pulso.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [10, -26 - ponto.atraso * 22],
-                      }),
-                },
-              ],
-            },
-          ]}
-        />
+        <Particula key={i} ponto={ponto} altura={height} reduzido={reduzido} />
       ))}
       {[0, 1, 2].map((anel) => (
-        <Animated.View
-          key={anel}
-          style={[
-            styles.anel,
-            {
-              width: 230 + anel * 110,
-              height: 104 + anel * 48,
-              borderRadius: 999,
-              marginLeft: -(230 + anel * 110) / 2,
-              marginTop: -(104 + anel * 48) / 2,
-              opacity: 0.34 - anel * 0.09,
-              transform: [
-                {
-                  rotate: reduzido
-                    ? `${anel % 2 ? -8 : 8}deg`
-                    : pulso.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [
-                          `${anel % 2 ? -10 : 10}deg`,
-                          `${anel % 2 ? 6 : -6}deg`,
-                        ],
-                      }),
-                },
-                {
-                  scale: reduzido
-                    ? 1
-                    : pulso.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.97, 1.04],
-                      }),
-                },
-              ],
-            },
-          ]}
-        />
+        <Anel key={anel} indice={anel} reduzido={reduzido} />
       ))}
     </View>
+  );
+}
+
+// Vinheta do web (.anim-veu): radial transparente no centro
+// escurecendo para rgba(0,0,0,.68) nas bordas. Aneis
+// concentricos com alfa pequeno somam o escurecimento para
+// fora, sem disco solido.
+function Veu() {
+  const { width, height } = useWindowDimensions();
+  const camadas = 16;
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {Array.from({ length: camadas }, (_, i) => {
+        const fracao = 0.18 + (i / camadas) * 1.05;
+        const w = width * 1.5 * fracao;
+        const h = height * 1.25 * fracao;
+        return (
+          <View
+            key={i}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '50%',
+              width: w,
+              height: h,
+              marginLeft: -w / 2,
+              marginTop: -h / 2,
+              borderRadius: Math.max(w, h) / 2,
+              borderWidth: Math.max(width, height) / camadas,
+              borderColor: 'rgba(0,0,0,0.055)',
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+// Titulo com o degrade do web: linear-gradient(90deg, #fff
+// 30%, #ffd000 85%) recortado no texto. Sem biblioteca de
+// degrade, cada letra recebe a cor da sua posicao.
+function corDoTitulo(fracao: number) {
+  const t = Math.max(0, Math.min(1, (fracao - 0.3) / 0.55));
+  const r = Math.round(255 + (255 - 255) * t);
+  const g = Math.round(255 + (208 - 255) * t);
+  const b = Math.round(255 + (0 - 255) * t);
+  return `rgb(${r},${g},${b})`;
+}
+
+function Titulo({ texto, tamanho }: { texto: string; tamanho: number }) {
+  const letras = texto.toUpperCase().split('');
+  return (
+    <Text
+      style={[styles.titulo, { fontSize: tamanho, lineHeight: tamanho * 1.02 }]}
+      numberOfLines={2}
+      adjustsFontSizeToFit
+      minimumFontScale={0.55}
+    >
+      {letras.map((letra, i) => (
+        <Text key={i} style={{ color: corDoTitulo(i / Math.max(1, letras.length - 1)) }}>
+          {letra}
+        </Text>
+      ))}
+    </Text>
   );
 }
 
@@ -334,8 +488,13 @@ export default function AberturaAnimada({
   cards,
 }: Props) {
   const [reduzido, setReduzido] = useState(false);
-  const entrada = useRef(new Animated.Value(0)).current;
+  const { width } = useWindowDimensions();
   const barra = useRef(new Animated.Value(0)).current;
+  // Entradas escalonadas do web: logo, titulo, subtitulo,
+  // descricao, linha, barra e Pular.
+  const entradas = useRef(
+    Array.from({ length: 7 }, () => new Animated.Value(0)),
+  ).current;
   const pct = Math.max(0, Math.min(100, Math.round(progresso)));
 
   useEffect(() => {
@@ -351,24 +510,47 @@ export default function AberturaAnimada({
   }, []);
 
   useEffect(() => {
-    Animated.timing(entrada, {
-      toValue: 1,
-      duration: reduzido ? 1 : 850,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [entrada, reduzido]);
+    if (reduzido) {
+      entradas.forEach((valor) => valor.setValue(1));
+      return;
+    }
+    // Tempos do animacoes.css: logo .9s, titulo 1.1s/.15s,
+    // subtitulo .8s/.35s, descricao .8s/.7s, linha 1.4s/.8s,
+    // barra .6s/.9s, Pular .8s/1s.
+    const tempos: [number, number][] = [
+      [900, 0],
+      [1100, 150],
+      [800, 350],
+      [800, 700],
+      [1400, 800],
+      [600, 900],
+      [800, 1000],
+    ];
+    const animacoes = entradas.map((valor, i) =>
+      Animated.timing(valor, {
+        toValue: 1,
+        duration: tempos[i]?.[0] ?? 800,
+        delay: tempos[i]?.[1] ?? 0,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    );
+    const conjunto = Animated.parallel(animacoes);
+    conjunto.start();
+    return () => conjunto.stop();
+  }, [entradas, reduzido]);
 
   useEffect(() => {
     Animated.timing(barra, {
       toValue: pct / 100,
-      duration: reduzido ? 1 : 280,
-      easing: Easing.out(Easing.cubic),
+      duration: reduzido ? 1 : 300,
+      easing: Easing.out(Easing.ease),
       useNativeDriver: false,
     }).start();
   }, [barra, pct, reduzido]);
 
   const variante = VARIANTE_POR_PAPEL[papel];
+  const abertura = papel === 'abertura';
   const subtitulo =
     papel === 'admin'
       ? 'Painel da academia'
@@ -377,10 +559,35 @@ export default function AberturaAnimada({
         : papel === 'aluno'
           ? 'Seu treino'
           : 'Gestão para academias';
-  const titulo = academia?.trim() || 'WayGym';
-  const descricao = nome?.trim()
-    ? `Bem-vindo, ${nome.trim().split(' ')[0]}`
-    : 'Seu treino, sua evolução, num lugar só';
+  // Abertura sempre Way Systems, como no web; pos-login usa o
+  // nome da academia quando existe.
+  const titulo = abertura ? 'Way Systems' : academia?.trim() || 'Way Systems';
+  const descricao = abertura
+    ? 'Sua academia, sob controle'
+    : nome?.trim()
+      ? `Bem-vindo, ${nome.trim().split(' ')[0]}`
+      : 'Gestão para academias';
+  // clamp(2.2rem, 8vw, 4.6rem) do web.
+  const tamanhoTitulo = Math.max(35, Math.min(74, width * 0.08));
+  const larguraBarra = Math.min(300, width * 0.7);
+
+  const sobe = (indice: number, distancia = 16, escala = 1) => ({
+    opacity: entradas[indice],
+    transform: [
+      {
+        translateY: entradas[indice]?.interpolate({
+          inputRange: [0, 1],
+          outputRange: [distancia, 0],
+        }),
+      },
+      {
+        scale: entradas[indice]?.interpolate({
+          inputRange: [0, 1],
+          outputRange: [escala, 1],
+        }),
+      },
+    ],
+  });
 
   return (
     <Pressable
@@ -391,34 +598,26 @@ export default function AberturaAnimada({
     >
       <BrilhoRadial />
       {variante === 'particulas' ? <Particulas reduzido={reduzido} /> : null}
-      <Animated.View
-        style={[
-          styles.centro,
-          {
-            opacity: entrada,
-            transform: [
-              {
-                translateY: entrada.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [26, 0],
-                }),
-              },
-            ],
-          },
-        ]}
-      >
-        {variante === 'grade' ? (
-          <GradeInstrutor reduzido={reduzido} />
-        ) : variante === 'barra' ? (
-          <BarraAluno reduzido={reduzido} />
-        ) : (
-          <LogoW tamanho={96} />
-        )}
-        <Text style={styles.subtitulo}>{subtitulo}</Text>
-        <Text style={styles.titulo} numberOfLines={2}>
-          {titulo}
-        </Text>
-        <Text style={styles.descricao}>{descricao}</Text>
+      <Veu />
+      <View style={styles.centro}>
+        <Animated.View style={sobe(0, 34, 0.7)}>
+          {variante === 'grade' ? (
+            <GradeInstrutor reduzido={reduzido} />
+          ) : variante === 'barra' ? (
+            <BarraAluno reduzido={reduzido} />
+          ) : (
+            <LogoW tamanho={72} />
+          )}
+        </Animated.View>
+        <Animated.View style={sobe(2)}>
+          <Text style={styles.subtitulo}>{subtitulo}</Text>
+        </Animated.View>
+        <Animated.View style={sobe(1, 48, 0.92)}>
+          <Titulo texto={titulo} tamanho={tamanhoTitulo} />
+        </Animated.View>
+        <Animated.View style={sobe(3)}>
+          <Text style={styles.descricao}>{descricao}</Text>
+        </Animated.View>
         {cards && cards.length > 0 ? (
           <View style={styles.cards}>
             {cards.slice(0, 3).map((card) => (
@@ -429,37 +628,58 @@ export default function AberturaAnimada({
             ))}
           </View>
         ) : (
-          <View style={styles.linha} />
-        )}
-        <View
-          style={styles.barraFundo}
-          accessibilityRole="progressbar"
-          accessibilityValue={{ min: 0, max: 100, now: pct }}
-        >
           <Animated.View
-            style={[
-              styles.barraPreenchimento,
-              {
-                width: barra.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0%', '100%'],
-                }),
-              },
-            ]}
+            style={[styles.linha, { transform: [{ scaleX: entradas[4] }] }]}
           />
-        </View>
-        <Text style={styles.etapa}>
-          {etapa} <Text style={styles.pct}>{pct}%</Text>
-        </Text>
-        <Pressable
-          style={styles.pular}
-          onPress={aoPular}
-          accessibilityRole="button"
-          accessibilityLabel={rotuloPular}
-        >
-          <Text style={styles.pularTexto}>{rotuloPular}</Text>
-        </Pressable>
-      </Animated.View>
+        )}
+        <Animated.View style={[styles.barraCaixa, sobe(5)]}>
+          <View
+            style={[styles.barraFundo, { width: larguraBarra }]}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: 100, now: pct }}
+          >
+            <Animated.View
+              style={[
+                styles.barraPreenchimento,
+                {
+                  width: barra.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0%', '100%'],
+                  }),
+                },
+              ]}
+            >
+              <View style={[styles.barraDegrade, { width: larguraBarra }]}>
+                {Array.from({ length: 16 }, (_, i) => {
+                  const t = i / 15;
+                  const r = Math.round(184 + (255 - 184) * t);
+                  const g = Math.round(134 + (208 - 134) * t);
+                  const b = Math.round(11 + (0 - 11) * t);
+                  return (
+                    <View
+                      key={i}
+                      style={{ flex: 1, backgroundColor: `rgb(${r},${g},${b})` }}
+                    />
+                  );
+                })}
+              </View>
+            </Animated.View>
+          </View>
+          <Text style={styles.etapa}>
+            {etapa} <Text style={styles.pct}>{pct}%</Text>
+          </Text>
+        </Animated.View>
+        <Animated.View style={sobe(6)}>
+          <Pressable
+            style={styles.pular}
+            onPress={aoPular}
+            accessibilityRole="button"
+            accessibilityLabel={rotuloPular}
+          >
+            <Text style={styles.pularTexto}>{rotuloPular}</Text>
+          </Pressable>
+        </Animated.View>
+      </View>
     </Pressable>
   );
 }
@@ -470,13 +690,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#060607',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
+    padding: 24,
     overflow: 'hidden',
   },
   particula: {
     position: 'absolute',
-    backgroundColor: colors.accent,
-    shadowColor: colors.accent,
+    top: 0,
+    backgroundColor: AMARELO,
+    shadowColor: AMARELO,
     shadowOpacity: 0.9,
     shadowRadius: 6,
     elevation: 2,
@@ -484,48 +705,53 @@ const styles = StyleSheet.create({
   anel: {
     position: 'absolute',
     left: '50%',
-    top: '42%',
+    top: '50%',
     borderWidth: 1,
-    borderColor: colors.accent,
+    borderRadius: 999,
+    shadowColor: AMARELO,
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
   },
   centro: {
     width: '100%',
-    maxWidth: 430,
+    maxWidth: 760,
     alignItems: 'center',
     zIndex: 2,
   },
   subtitulo: {
-    marginTop: spacing.lg,
-    color: colors.accent,
-    letterSpacing: 4,
+    marginTop: 22,
+    color: AMARELO,
+    letterSpacing: 4.6,
     textTransform: 'uppercase',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
     textAlign: 'center',
   },
   titulo: {
-    marginTop: spacing.sm,
-    color: colors.text,
-    fontSize: 44,
-    lineHeight: 48,
+    marginTop: 9,
     fontWeight: '900',
-    letterSpacing: -1,
+    letterSpacing: 1.4,
     textAlign: 'center',
     textTransform: 'uppercase',
+    textShadowColor: 'rgba(255,208,0,0.35)',
+    textShadowRadius: 24,
+    textShadowOffset: { width: 0, height: 0 },
   },
   descricao: {
-    marginTop: spacing.sm,
-    color: colors.muted,
-    fontSize: 15,
+    marginTop: 13,
+    color: '#A7A7AD',
+    letterSpacing: 2.6,
+    textTransform: 'uppercase',
+    fontSize: 11,
     textAlign: 'center',
   },
   linha: {
     width: 220,
     height: 2,
-    marginTop: spacing.lg,
-    backgroundColor: colors.accent,
-    shadowColor: colors.accent,
-    shadowOpacity: 0.8,
+    marginTop: 26,
+    backgroundColor: AMARELO,
+    shadowColor: AMARELO,
+    shadowOpacity: 0.9,
     shadowRadius: 10,
     elevation: 4,
   },
@@ -556,11 +782,10 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     textAlign: 'center',
   },
+  barraCaixa: { alignItems: 'center' },
   barraFundo: {
-    width: 300,
-    maxWidth: '78%',
     height: 5,
-    marginTop: spacing.lg,
+    marginTop: 19,
     borderRadius: 99,
     backgroundColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
@@ -568,26 +793,27 @@ const styles = StyleSheet.create({
   barraPreenchimento: {
     height: '100%',
     borderRadius: 99,
-    backgroundColor: colors.accent,
+    overflow: 'hidden',
   },
+  barraDegrade: { height: '100%', flexDirection: 'row' },
   etapa: {
-    marginTop: spacing.sm,
-    color: colors.muted,
+    marginTop: 10,
+    color: '#9A9AA1',
     fontSize: 12,
-    letterSpacing: 1.2,
+    letterSpacing: 1.6,
     textTransform: 'uppercase',
     textAlign: 'center',
   },
-  pct: { color: colors.accent, fontWeight: '900' },
+  pct: { color: AMARELO, fontWeight: '700' },
   pular: {
-    marginTop: spacing.lg,
+    marginTop: 26,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.25)',
     borderRadius: 99,
-    paddingVertical: 10,
-    paddingHorizontal: 22,
+    paddingVertical: 9,
+    paddingHorizontal: 19,
   },
-  pularTexto: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  pularTexto: { color: '#D8D8DC', fontSize: 13 },
   haltere: {
     height: 150,
     flexDirection: 'row',
