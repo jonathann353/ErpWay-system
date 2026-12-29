@@ -46,7 +46,7 @@ class HigieneTests(SimpleTestCase):
         self.assertEqual(settings.LANGUAGE_CODE, "pt-br")
 
     def test_migration_0018_registrada_no_precheck(self):
-        self.assertEqual(MIGRATIONS_ALUNO[-4],
+        self.assertEqual(MIGRATIONS_ALUNO[17],
                          "0018_residuos_homologacao")
 
 

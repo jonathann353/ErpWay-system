@@ -63,8 +63,22 @@ class RitualSimulacaoTests(SimpleTestCase):
                       texto)
         self.assertIn(
             'Frase de confirmacao: "APLICAR MIGRATIONS '
-            '0014 0015 0016 0017 0018 0019 0020 0021"', texto)
+            '0014 0015 0016 0017 0018 0019 0020 0021 0022"', texto)
         self.assertIn("backups-erpway", texto)
+
+    def test_pronto_0022_sobre_base_ja_aplicada_ate_0021(self):
+        # Regressao: base 0001-0021 + 20/21 tabelas era classificada
+        # ja_aplicadas e o ritual recusava a 0022 pendente.
+        with mock.patch.object(
+                ritual, "coletar_estado",
+                return_value=estado(
+                    "pronto_0022", ["0022_aparelho_push"])):
+            texto = rodar()
+        self.assertIn("cenario pronto_0022", texto)
+        self.assertIn("20 de 21", texto)
+        self.assertIn("aluno.0022_aparelho_push", texto)
+        self.assertIn(
+            'Frase de confirmacao: "APLICAR MIGRATIONS 0022"', texto)
 
     def test_ja_aplicadas_nao_faz_nada_mesmo_com_aplicar(self):
         with mock.patch.object(
@@ -145,7 +159,7 @@ class RitualAplicarTests(SimpleTestCase):
                         "builtins.input",
                         side_effect=lambda prompt="":
                         ordem.append("confirmar")
-                        or "APLICAR MIGRATIONS 0014 0015 0016 0017 0018 0019 0020 0021"), \
+                        or "APLICAR MIGRATIONS 0014 0015 0016 0017 0018 0019 0020 0021 0022"), \
                     mock.patch.object(
                         ritual, "aplicar_migrate",
                         side_effect=lambda: ordem.append("migrate")):
@@ -224,7 +238,7 @@ class RitualAplicarTests(SimpleTestCase):
                     mock.patch(
                         "builtins.input",
                         return_value="APLICAR MIGRATIONS "
-                                     "0014 0015 0016 0017 0018 0019 0020 0021"), \
+                                     "0014 0015 0016 0017 0018 0019 0020 0021 0022"), \
                     mock.patch.object(ritual, "aplicar_migrate"):
                 with self.assertRaises(CommandError) as ctx:
                     rodar(aplicar=True, backup_dir=tmp)

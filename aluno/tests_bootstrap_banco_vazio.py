@@ -137,7 +137,7 @@ class BootstrapTravasTests(SimpleTestCase):
                if "ENABLE ROW LEVEL SECURITY" in sql]
         self.assertEqual(len(rls), 2)
         self.assertIn("ja_aplicadas", texto)
-        self.assertIn("20 de 20", texto)
+        self.assertIn("21 de 21", texto)
 
     def test_pos_checagem_divergente_nao_finge_sucesso(self):
         cursor = CursorFalso(tabelas=["aluno"])

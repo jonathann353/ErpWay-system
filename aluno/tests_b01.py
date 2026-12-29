@@ -483,7 +483,9 @@ class PreChecagem0006Tests(DuasAcademiasBase):
                    | set(TABELAS_PLATAFORMA)
                    - {"plataforma_dois_fatores_dono",
                       # 0013 ainda nao existia neste cenario.
-                      "plataforma_imagem"})
+                      "plataforma_imagem",
+                      # 0022 ainda nao existia neste cenario.
+                      "plataforma_aparelho_push"})
         colunas = {}
         for (tabela, coluna), tamanho in \
                 COLUNAS_INTERNAS_ATUAIS.items():

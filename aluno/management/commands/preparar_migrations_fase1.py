@@ -47,6 +47,8 @@ Cenarios liberados por esta pre-checagem:
   pendentes.
 - ``pronto_0016``: 0001-0015 aplicadas e so a ``0016``
   (dispositivo confiavel e integridade multi-tenant) pendente.
+- ``pronto_0022``: 0001-0021 aplicadas, 20 de 21 tabelas
+  ``plataforma_*`` e so a ``0022`` (aparelhos de push) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -83,6 +85,7 @@ MIGRATIONS_ALUNO = (
     "0019_gateway_academia",
     "0020_modalidades_pagamento",
     "0021_oauth_mercadopago",
+    "0022_aparelho_push",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -102,6 +105,7 @@ MIGRATIONS_ATE_0017 = MIGRATIONS_ALUNO[:17]
 MIGRATIONS_ATE_0018 = MIGRATIONS_ALUNO[:18]
 MIGRATIONS_ATE_0019 = MIGRATIONS_ALUNO[:19]
 MIGRATIONS_ATE_0020 = MIGRATIONS_ALUNO[:20]
+MIGRATIONS_ATE_0021 = MIGRATIONS_ALUNO[:21]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -133,6 +137,7 @@ TABELAS_PLATAFORMA = (
     "plataforma_gateway_academia",
     "plataforma_assinatura_aluno",
     "plataforma_cobranca_aluno",
+    "plataforma_aparelho_push",
 )
 TABELAS_BASE = TABELAS_PLATAFORMA[:5]
 TABELA_VINCULO = TABELAS_PLATAFORMA[5]
@@ -145,6 +150,7 @@ TABELAS_0008 = TABELAS_PLATAFORMA[8:11]
 TABELAS_0009 = TABELAS_PLATAFORMA[11:13]
 TABELA_IMAGEM = TABELAS_PLATAFORMA[13]
 TABELA_DISPOSITIVO = TABELAS_PLATAFORMA[14]
+TABELA_APARELHO_PUSH = TABELAS_PLATAFORMA[20]
 TABELAS_ATE_0013 = TABELAS_PLATAFORMA[:14]
 TABELAS_ATE_0016 = TABELAS_PLATAFORMA[:15]
 TABELAS_0017 = TABELAS_PLATAFORMA[15:17]
@@ -230,7 +236,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0020),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0021),
+            set(MIGRATIONS_ATE_0020),
             set(MIGRATIONS_ATE_0019),
             set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
@@ -251,7 +258,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0020),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0021),
+            set(MIGRATIONS_ATE_0020),
             set(MIGRATIONS_ATE_0019),
             set(MIGRATIONS_ATE_0018),
             set(MIGRATIONS_ATE_0017),
@@ -261,6 +269,12 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", [
             "plataforma_imagem ja existe sem a 0013 registrada; "
             "revisao manual antes de aplicar"]
+
+    if TABELA_APARELHO_PUSH in tabelas and \
+            aluno_registradas != set(MIGRATIONS_ALUNO):
+        return "parar", [
+            "plataforma_aparelho_push ja existe sem a 0022 "
+            "registrada; revisao manual antes de aplicar"]
 
     if aluno_registradas == set(MIGRATIONS_ALUNO):
         if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
@@ -318,14 +332,30 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             return "parar", [
                 "0021 registrada, mas plataforma_gateway_academia "
                 "sem oauth_refresh_token_cifrado"]
+        if "token" not in colunas.get(TABELA_APARELHO_PUSH, {}):
+            return "parar", [
+                "0022 registrada, mas plataforma_aparelho_push "
+                "sem a coluna token"]
         if "familia_hash" not in colunas.get(TABELA_DISPOSITIVO, {}):
             return "parar", [
                 "0016 registrada, mas plataforma_dispositivo_"
                 "confiavel sem familia_hash"]
         return "ja_aplicadas", []
 
+    if aluno_registradas == set(MIGRATIONS_ATE_0021):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 1 \
+                or TABELA_APARELHO_PUSH in tabelas:
+            return "parar", [
+                "0001-0021 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0022"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0021 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0022", []
+
     if aluno_registradas == set(MIGRATIONS_ATE_0020):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 1:
             return "parar", [
                 "0001-0020 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0021"]
@@ -336,7 +366,7 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "pronto_0021", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0019):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 2:
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 3:
             return "parar", [
                 "0001-0019 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0020"]
@@ -347,7 +377,7 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "pronto_0020", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0018):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 3:
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 4:
             return "parar", [
                 "0001-0018 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0019"]
@@ -358,7 +388,7 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "pronto_0019", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0017):
-        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 3:
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA) - 4:
             return "parar", [
                 "0001-0017 registradas, mas tabelas plataforma_* "
                 "divergentes do esperado para aplicar a 0018"]
@@ -726,7 +756,7 @@ class Command(BaseCommand):
                          "pronto_0013", "pronto_0014", "pronto_0015",
                          "pronto_0016", "pronto_0017",
                          "pronto_0018", "pronto_0019",
-                         "pronto_0020", "pronto_0021"):
+                         "pronto_0020", "pronto_0021", "pronto_0022"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

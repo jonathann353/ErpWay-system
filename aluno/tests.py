@@ -1672,6 +1672,8 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
         colunas.setdefault(
             "plataforma_gateway_academia", {}
         )["oauth_refresh_token_cifrado"] = None
+        colunas.setdefault(
+            "plataforma_aparelho_push", {})["token"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

@@ -96,6 +96,7 @@ class SessoesBancoTests(TestCase):
         tabelas.discard("plataforma_gateway_academia")
         tabelas.discard("plataforma_assinatura_aluno")
         tabelas.discard("plataforma_cobranca_aluno")
+        tabelas.discard("plataforma_aparelho_push")
         colunas = {}
         for (tabela, coluna), tamanho in \
                 COLUNAS_INTERNAS_ATUAIS.items():
@@ -128,13 +129,13 @@ class SessoesBancoTests(TestCase):
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0014", []))
         del colunas["plataforma_dois_fatores_dono"]["ultimo_passo_totp"]
-        registros |= {("aluno", MIGRATIONS_ALUNO[-8])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[13])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0015", []))
         colunas["plataforma_dois_fatores_dono"][
             "ultimo_passo_totp"] = None
-        registros |= {("aluno", MIGRATIONS_ALUNO[-7])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[14])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0016", []))
@@ -142,31 +143,45 @@ class SessoesBancoTests(TestCase):
         colunas.setdefault(
             "plataforma_dispositivo_confiavel", {}
         )["familia_hash"] = None
-        registros |= {("aluno", MIGRATIONS_ALUNO[-6])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[15])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0017", []))
         tabelas.add("plataforma_assinatura_saas")
         tabelas.add("plataforma_cobranca_saas")
-        registros |= {("aluno", MIGRATIONS_ALUNO[-5])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[16])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0018", []))
-        registros |= {("aluno", MIGRATIONS_ALUNO[-4])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[17])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0019", []))
         tabelas.add("plataforma_gateway_academia")
-        registros |= {("aluno", MIGRATIONS_ALUNO[-3])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[18])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0020", []))
         tabelas.add("plataforma_assinatura_aluno")
         tabelas.add("plataforma_cobranca_aluno")
-        registros |= {("aluno", MIGRATIONS_ALUNO[-2])}
+        registros |= {("aluno", MIGRATIONS_ALUNO[19])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0021", []))
+        colunas.setdefault(
+            "plataforma_gateway_academia", {}
+        )["oauth_refresh_token_cifrado"] = None
+        registros |= {("aluno", MIGRATIONS_ALUNO[20])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("pronto_0022", []))
+        tabelas.add("plataforma_aparelho_push")
+        colunas.setdefault(
+            "plataforma_aparelho_push", {})["token"] = None
+        registros |= {("aluno", MIGRATIONS_ALUNO[21])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("ja_aplicadas", []))
 
 
 class IntrospecaoFailClosedTests(SimpleTestCase):
