@@ -17,7 +17,8 @@ from django.http import HttpResponse
 from ..academia import servicos as academia_servicos
 from ..academia import servicos_telas
 from ..core import base, imagens, servicos_notificacoes
-from ..core.base import limpar_none, status_bool
+from ..contas import servicos as contas_servicos
+from ..core.base import limpar_none, nome_completo, status_bool, status_texto
 from ..core.servicos import ErroDominio
 from ..treinos import servicos as treinos_servicos
 from .views import (
@@ -112,6 +113,18 @@ def _inicio_json(claims, tela, notificacoes):
             "notificacoes_nao_lidas": notificacoes.get(
                 "nao_lidas", 0),
         },
+        "alunos_status": {
+            "labels": ["Ativos", "Inativos", "Sem status"],
+            "valores": [
+                sum(1 for a in alunos
+                    if a["status"].lower().startswith("ativ")),
+                sum(1 for a in alunos
+                    if a["status"].lower().startswith("inativ")),
+                sum(1 for a in alunos
+                    if not a["status"].lower().startswith(
+                        ("ativ", "inativ"))),
+            ],
+        },
         "treinos_semana": {
             "labels": tela.get("treinos_semana_labels") or [],
             "valores": tela.get("treinos_semana_valores") or [],
@@ -155,6 +168,25 @@ def _exigir_aluno(claims, cod_aluno):
         raise ErroDominio("Aluno não encontrado.", status=404)
 
 
+def _eu_instrutor_json(claims):
+    """Meus dados/meu cadastro do instrutor, sem documento."""
+    linha = base._linha(
+        "instrutor", "cod_instrutor", claims["cod_instrutor"]) or {}
+    return {
+        "cod_instrutor": claims["cod_instrutor"],
+        "nome": nome_completo(
+            linha.get("nome"), linha.get("sobrenome"))
+        or claims.get("nome") or "",
+        "academia_nome": claims.get("academia_nome") or "",
+        "email": limpar_none(linha.get("email")),
+        "telefone": limpar_none(linha.get("telefone")),
+        "status": status_texto(linha.get("status")),
+        "funcao": limpar_none(linha.get("funcao")),
+        "data_admissao": _serializar(linha.get("data_admissao")),
+        "foto_url": _foto_instrutor_url(claims),
+    }
+
+
 @_com_instrutor
 def eu(request, claims):
     recusa = _metodo(request, "GET")
@@ -162,12 +194,41 @@ def eu(request, claims):
         return recusa
     return _resposta({
         "papel": "instrutor",
-        "instrutor": {
-            "cod_instrutor": claims["cod_instrutor"],
-            "nome": claims.get("nome") or "",
-            "academia_nome": claims.get("academia_nome") or "",
-            "foto_url": _foto_instrutor_url(claims),
-        },
+        "instrutor": _eu_instrutor_json(claims),
+    })
+
+
+@_com_instrutor
+def eu_contato(request, claims):
+    """Instrutor altera o proprio e-mail/telefone (Meus dados)."""
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+
+    def revogar(papel, codigo, antes, novos):
+        contas_servicos.revogar_convite_se_mudou(
+            claims.get("academia_id"), claims.get("sub"), "",
+            papel, codigo, antes, novos)
+
+    resultado = academia_servicos.editar_proprio_instrutor(
+        _contexto_instrutor(claims, request),
+        claims["cod_instrutor"],
+        {"email": dados.get("email"),
+         "telefone": dados.get("telefone"),
+         "nome": dados.get("nome"),
+         "status": dados.get("status"),
+         "funcao": dados.get("funcao"),
+         "num_confef": dados.get("num_confef")},
+        revogar)
+    return _resposta({
+        "ok": True,
+        "mensagem": resultado.mensagem
+        or "Seus dados foram atualizados.",
+        "instrutor": _eu_instrutor_json(claims),
     })
 
 
@@ -427,4 +488,24 @@ def eu_foto(request, claims):
     return _resposta({
         "ok": True, "mensagem": "Foto de perfil atualizada.",
         "foto_url": f"/api/app/v1/instrutor/eu/foto/?v={versao}",
+    })
+
+
+@_com_instrutor
+def eu_foto_remover(request, claims):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        removida = imagens.remover(
+            claims.get("academia_id"),
+            imagens.TIPO_POR_PAPEL["instrutor"],
+            claims["cod_instrutor"])
+    except imagens.ErroImagem as erro:
+        return _erro(str(erro), status=400)
+    return _resposta({
+        "ok": True, "removida": bool(removida),
+        "mensagem": ("Foto de perfil removida." if removida
+                     else "Você não tinha foto de perfil."),
+        "foto_url": "",
     })

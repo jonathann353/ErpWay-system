@@ -298,6 +298,26 @@ export interface AulaExperimental {
   plano_nome: string;
 }
 
+export interface InstrutorEu {
+  papel: PapelApp;
+  instrutor: UsuarioResumo & {
+    cod_instrutor: number;
+    email: string | null;
+    telefone: string | null;
+    status: string;
+    funcao: string | null;
+    data_admissao: string | null;
+  };
+}
+
+export interface ContagemValidade {
+  vigente: number;
+  vencendo: number;
+  vencido: number;
+  sem_validade: number;
+  total_alunos: number;
+}
+
 export interface InstrutorInicio {
   instrutor: UsuarioResumo & { cod_instrutor: number };
   kpis: {
@@ -309,11 +329,27 @@ export interface InstrutorInicio {
     avaliacoes_mes: number;
     notificacoes_nao_lidas: number;
   };
+  alunos_status: { labels: string[]; valores: number[] };
   treinos_semana: { labels: string[]; valores: number[]; fonte: string };
-  kpi_validade: Record<string, unknown>;
+  kpi_validade: {
+    treinos: ContagemValidade;
+    avaliacoes: ContagemValidade;
+    evolucao: {
+      alunos_com_historico: number;
+      alunos_com_avaliacao: number;
+      total_avaliacoes: number;
+      variacao_peso_media: number | null;
+    };
+  };
   pendencias_treino: Record<string, unknown>;
   kpi_aulas: Record<string, number | null>;
-  kpi_conferencia: Record<string, unknown>;
+  kpi_conferencia: {
+    pendente: number;
+    aguardando_ok: number;
+    divergencia: number;
+    total: number;
+    disponivel: boolean;
+  };
   alunos: AlunoDoInstrutor[];
   agenda: AulaExperimental[];
   agenda_disponivel: boolean;

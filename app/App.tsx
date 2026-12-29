@@ -34,6 +34,7 @@ import {
   InstrutorAlunosScreen,
   InstrutorConfiguracaoScreen,
   InstrutorInicioScreen,
+  InstrutorMeusDadosScreen,
 } from './src/screens/InstrutorScreens';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
@@ -267,7 +268,18 @@ function Conteudo() {
   // Resumo para o card de perfil (foto no cabecalho): mesma
   // leitura em cache da abertura, sem chamada extra pesada.
   useEffect(() => {
-    if (!aluno || bloqueado || ehInstrutor) return;
+    if (!aluno || bloqueado) return;
+    if (ehInstrutor) {
+      let ativoInstrutor = true;
+      api.instrutorEu().then((dados) => {
+        if (!ativoInstrutor) return;
+        setResumo({
+          planoNome: null, planoValor: null, status: '',
+          instrutor: '', fotoUrl: dados.instrutor.foto_url ?? null,
+        });
+      }).catch(() => null);
+      return () => { ativoInstrutor = false; };
+    }
     let ativo = true;
     api
       .inicio()
@@ -451,6 +463,8 @@ function Conteudo() {
               <EvolucaoScreen />
             ) : extra === 'conquistas' ? (
               <ConquistasScreen />
+            ) : ehInstrutor ? (
+              <InstrutorMeusDadosScreen />
             ) : (
               <MeusDadosScreen />
             )}
@@ -480,6 +494,7 @@ function Conteudo() {
           <InstrutorAgendaScreen />
         ) : ehInstrutor ? (
           <InstrutorConfiguracaoScreen
+            aoAbrirMeusDados={() => setExtra('meusdados')}
             aoAbrirAlunos={() => trocarAba('alunos')}
             aoAbrirAgenda={() => trocarAba('agenda')}
             aoAbrirCatalogo={() => setExtra('catalogo')}
@@ -552,11 +567,10 @@ function Conteudo() {
                 </Text>
               ) : null}
               <Botao
-                texto={ehInstrutor ? 'Configuração' : 'Meus dados'}
+                texto="Meus dados"
                 aoTocar={() => {
                   setPerfilAberto(false);
-                  if (ehInstrutor) trocarAba('configuracao');
-                  else setExtra('meusdados');
+                  setExtra('meusdados');
                 }}
               />
             </Card>

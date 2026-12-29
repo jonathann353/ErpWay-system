@@ -170,3 +170,77 @@ class AppInstrutorDadosTests(AppInstrutorBase):
         self.assertEqual(itens[0]["cod_treino"], criado.cod_treino)
         self.assertEqual(
             itens[0]["exercicio"], "Remada curvada com barra")
+
+
+class AppInstrutorCompletarTests(AppInstrutorBase):
+    def test_inicio_traz_status_validade_e_conferencia(self):
+        par = self.login_instrutor()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.get_token(
+                "app_instrutor_inicio", par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        dados = resposta.json()
+        self.assertEqual(
+            dados["alunos_status"]["labels"],
+            ["Ativos", "Inativos", "Sem status"])
+        self.assertEqual(
+            sum(dados["alunos_status"]["valores"]),
+            len(dados["alunos"]))
+        for grupo in ("treinos", "avaliacoes"):
+            for estado in ("vencendo", "vencido"):
+                self.assertIn(estado, dados["kpi_validade"][grupo])
+        for campo in ("total", "aguardando_ok", "divergencia",
+                      "pendente", "disponivel"):
+            self.assertIn(campo, dados["kpi_conferencia"])
+
+    def test_meus_dados_e_contato_so_email_telefone(self):
+        from aluno.dominios.academia import servicos as academia_svc
+        capturado = {}
+        par = self.login_instrutor()
+        with patch.object(base, "supabase", self.fake()):
+            eu = self.get_token(
+                "app_instrutor_eu", par["access_token"])
+            self.assertEqual(eu.status_code, 200, eu.content)
+            instrutor = eu.json()["instrutor"]
+            self.assertIn("email", instrutor)
+            self.assertIn("telefone", instrutor)
+            self.assertNotIn("documento", json.dumps(instrutor).lower())
+            with patch.object(
+                    academia_svc.escritas_orm, "atualizar_instrutor",
+                    side_effect=lambda cod, dados, fallback:
+                        capturado.update(dados) or 1):
+                resposta = self.client.post(
+                    reverse("app_instrutor_eu_contato"),
+                    data=json.dumps({
+                        "email": "igor.novo@exemplo.com",
+                        "telefone": "(51) 99999-0000",
+                        "nome": "Nome Forjado",
+                        "status": False,
+                        "funcao": "Admin",
+                        "num_confef": "000000",
+                    }),
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {par['access_token']}")
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(
+            capturado,
+            {"email": "igor.novo@exemplo.com",
+             "telefone": "(51) 99999-0000"})
+
+    def test_telas_instrutor_completas_no_app(self):
+        from pathlib import Path
+        raiz = Path(__file__).resolve().parent.parent
+        tela = (raiz / "app/src/screens/InstrutorScreens.tsx").read_text(
+            encoding="utf-8")
+        for trecho in (
+                "Alunos por status", "Treinos vencendo",
+                "Treinos vencidos", "Avaliações vencendo",
+                "Avaliações vencidas",
+                "Cadastros aguardando conferência",
+                "Ver todos os", "Evolução do aluno",
+                "Progresso até a meta", "InstrutorMeusDadosScreen",
+                "Trocar foto", "Salvar alterações"):
+            self.assertIn(trecho, tela)
+        # Card do treino mostra so o primeiro exercicio ate
+        # tocar em Ver todos.
+        self.assertIn("treino.exercicios.slice(0, 1)", tela)

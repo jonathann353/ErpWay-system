@@ -599,6 +599,52 @@ def editar_instrutor(contexto, cod_instrutor, dados_post,
         'Instrutor atualizado com sucesso!', aviso_email)
 
 
+def editar_proprio_instrutor(contexto, cod_instrutor, dados_post,
+                             revogar_convite_se_mudou):
+    """Instrutor altera o proprio e-mail/telefone (Meus dados).
+
+    Mesma regra do aluno no app: so contato muda; nome, status,
+    funcao e registro profissional nao mudam nem via corpo
+    forjado. Troca de e-mail revoga convite pendente.
+    """
+    contexto.exigir_escrita()
+    email = _validar_email_opcional(
+        dados_post.get("email") or '', 'instrutor')
+    if not email:
+        raise ErroDominio('Informe seu e-mail.')
+    telefone = (dados_post.get("telefone") or '').strip()
+    digitos = ''.join(c for c in telefone if c.isdigit())
+    if len(digitos) < 10 or len(digitos) > 15:
+        raise ErroDominio('Informe um telefone válido com DDD.')
+    antes = base._linha('instrutor', 'cod_instrutor', cod_instrutor)
+    if not antes:
+        raise ErroDominio('', status=403)
+    dados = {"email": email, "telefone": telefone}
+    try:
+        escritas_orm.atualizar_instrutor(
+            cod_instrutor, dados,
+            lambda dados_supabase: tenant.filtrar_query_supabase(
+                base.supabase.table("instrutor")
+                .update(dados_supabase)
+                .eq("cod_instrutor", cod_instrutor),
+                coluna_existe=leituras_orm.coluna_tenant_existe())
+            .execute())
+    except Exception as e:
+        logger.exception(
+            'Erro ao atualizar contato do instrutor %s', cod_instrutor)
+        raise ErroDominio(
+            'Nao foi possivel atualizar seus dados agora. '
+            'Tente de novo em alguns minutos.')
+    try:
+        revogar_convite_se_mudou(
+            'instrutor', cod_instrutor, antes, dados)
+    except Exception:
+        logger.exception(
+            'Instrutor %s atualizado, mas falhou ao revogar convite',
+            cod_instrutor)
+    return Resultado(mensagem='Seus dados foram atualizados.')
+
+
 def _excluir_com_fallback(tabela, coluna, codigo, rotulo):
     """Exclui de verdade; se vínculo (FK) impedir, inativa e avisa.
 

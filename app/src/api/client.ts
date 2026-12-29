@@ -16,6 +16,7 @@ import type {
   Treino,
   PapelApp,
   UsuarioResumo,
+  InstrutorEu,
   InstrutorInicio,
   AlunoDetalheInstrutor,
   ExercicioMontado,
@@ -546,26 +547,33 @@ export const api = {
       mensagem: string;
       email: string;
       telefone: string;
-    }>('/api/app/v1/eu/contato/', {
-      method: 'POST',
-      body: { email, telefone },
-    });
-    invalidarCache('inicio', 'eu');
+    }>(
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/eu/contato/'
+        : '/api/app/v1/eu/contato/',
+      {
+        method: 'POST',
+        body: { email, telefone },
+      },
+    );
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
     return resposta;
   },
 
   enviarFoto: async (uri: string) => {
     const resposta = await requisicaoFoto(uri);
-    invalidarCache('inicio', 'eu');
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
     return resposta;
   },
 
   removerFoto: async () => {
     const resposta = await requisicao<{ ok: boolean; mensagem: string; foto_url: string }>(
-      '/api/app/v1/eu/foto/remover/',
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/eu/foto/remover/'
+        : '/api/app/v1/eu/foto/remover/',
       { method: 'POST', body: {} },
     );
-    invalidarCache('inicio', 'eu');
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
     return resposta;
   },
 
@@ -583,9 +591,12 @@ export const api = {
   },
 
   // ---- App do instrutor (so alunos dele, sem financeiro) ----
-  instrutorEu: () =>
-    requisicao<{ papel: PapelApp; instrutor: UsuarioResumo }>(
-      '/api/app/v1/instrutor/eu/'),
+  instrutorEu: (forcar = false) =>
+    leituraComCache<InstrutorEu>(
+      'instrutor-eu',
+      () => requisicao<InstrutorEu>('/api/app/v1/instrutor/eu/'),
+      forcar,
+    ),
 
   instrutorInicio: (forcar = false) =>
     leituraComCache<InstrutorInicio>(

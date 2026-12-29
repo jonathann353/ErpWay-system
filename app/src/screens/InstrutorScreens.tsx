@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { api, CHAVE_BIOMETRIA } from '../api/client';
@@ -39,6 +40,7 @@ import {
   formatarData,
   styles as ui,
   useDados,
+  vibrar,
   type DialogoDados,
 } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
@@ -183,6 +185,41 @@ export function InstrutorInicioScreen({
         <Kpi rotulo="Aulas experimentais" valor={String(proximas.length)}
           detalhe="agendadas" />
       </View>
+
+      <Secao titulo="Validades e conferência" />
+      <View style={styles.gradeKpi}>
+        <Kpi rotulo="Treinos vencendo"
+          valor={String(dados.kpi_validade.treinos.vencendo)}
+          detalhe="renovar em até 7 dias" />
+        <Kpi rotulo="Treinos vencidos"
+          valor={String(dados.kpi_validade.treinos.vencido)}
+          detalhe="aguardando renovação" />
+        <Kpi rotulo="Avaliações vencendo"
+          valor={String(dados.kpi_validade.avaliacoes.vencendo)}
+          detalhe="reavaliar em até 7 dias" />
+        <Kpi rotulo="Avaliações vencidas"
+          valor={String(dados.kpi_validade.avaliacoes.vencido)}
+          detalhe="aguardando nova avaliação" />
+        <Kpi rotulo="Cadastros aguardando conferência"
+          valor={dados.kpi_conferencia.disponivel
+            ? String(dados.kpi_conferencia.total) : '—'}
+          detalhe={dados.kpi_conferencia.disponivel
+            ? `${dados.kpi_conferencia.aguardando_ok} aguardando seu OK · ${dados.kpi_conferencia.divergencia} divergência(s) · ${dados.kpi_conferencia.pendente} pendente(s)`
+            : 'fila indisponível agora'} />
+        <Kpi rotulo="Alunos com evolução"
+          valor={String(dados.kpi_validade.evolucao.alunos_com_historico)}
+          detalhe={dados.kpi_validade.evolucao.variacao_peso_media !== null
+            ? `variação média ${String(dados.kpi_validade.evolucao.variacao_peso_media).replace('.', ',')} kg`
+            : '2+ avaliações'} />
+      </View>
+
+      <Secao titulo="Alunos por status" />
+      <Card>
+        <GraficoBarras
+          labels={dados.alunos_status.labels}
+          valores={dados.alunos_status.valores}
+        />
+      </Card>
 
       <Secao titulo="Treinos montados na semana" />
       <Card>
@@ -618,6 +655,7 @@ export function InstrutorAlunoScreen({
   const [email, setEmail] = useState<string | null>(null);
   const [telefone, setTelefone] = useState<string | null>(null);
   const [salvandoContato, setSalvandoContato] = useState(false);
+  const [expandidos, setExpandidos] = useState<Record<number, boolean>>({});
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
 
   if (carregando) return <Carregando texto="Carregando a ficha do aluno…" />;
@@ -633,6 +671,21 @@ export function InstrutorAlunoScreen({
   const emailAtual = email ?? aluno.email ?? '';
   const telefoneAtual = telefone ?? aluno.telefone ?? '';
   const avaliacoes = dados.avaliacoes.avaliacoes ?? [];
+  const cronologicas = avaliacoes.slice().reverse();
+  const ultima = avaliacoes[0] ?? null;
+  const primeira = cronologicas[0] ?? null;
+  const pesoAtual = ultima?.peso !== null && ultima?.peso !== undefined
+    ? Number(ultima.peso) : null;
+  const pesoInicial = primeira?.peso !== null
+    && primeira?.peso !== undefined ? Number(primeira.peso) : null;
+  const metaAtual = ultima?.meta !== null && ultima?.meta !== undefined
+    ? Number(ultima.meta) : null;
+  const variacao = pesoAtual !== null && pesoInicial !== null
+    && avaliacoes.length > 1 ? pesoAtual - pesoInicial : null;
+  const faltaMeta = pesoAtual !== null && metaAtual !== null
+    ? pesoAtual - metaAtual : null;
+  const fmtKg = (v: number | null) => (v === null
+    ? '—' : `${v.toFixed(1).replace('.', ',')} kg`);
 
   function sucesso(mensagem: string) {
     setDialogo({
@@ -752,7 +805,9 @@ export function InstrutorAlunoScreen({
               {total > 0 ? (
                 <BarraProgresso percentual={Math.round((100 * feitos) / total)} />
               ) : null}
-              {treino.exercicios.map((ex) => (
+              {(expandidos[treino.cod_treino]
+                ? treino.exercicios
+                : treino.exercicios.slice(0, 1)).map((ex) => (
                 <View key={ex.cod_exercicio} style={styles.exercicioLinha}>
                   {ex.gif_url ? (
                     <Image source={{ uri: ex.gif_url }} style={styles.gifMini}
@@ -777,10 +832,90 @@ export function InstrutorAlunoScreen({
                   </View>
                 </View>
               ))}
+              {total > 1 ? (
+                <Botao
+                  texto={expandidos[treino.cod_treino]
+                    ? 'Ver menos'
+                    : `Ver todos os ${total} exercícios`}
+                  variante="secundario"
+                  aoTocar={() => setExpandidos((atuais) => ({
+                    ...atuais,
+                    [treino.cod_treino]: !atuais[treino.cod_treino],
+                  }))}
+                />
+              ) : null}
             </Card>
           );
         })
       )}
+
+      {aba === 'treinos' ? (
+        <>
+          <Secao titulo="Evolução do aluno" />
+          {avaliacoes.length === 0 ? (
+            <EstadoVazio icone="📈" titulo="Sem avaliações ainda"
+              texto="Registre a primeira avaliação na aba Avaliação para acompanhar a evolução e a meta." />
+          ) : (
+            <>
+              <View style={styles.gradeKpi}>
+                <Kpi rotulo="Peso atual" valor={fmtKg(pesoAtual)}
+                  detalhe={ultima?.data_avaliacao
+                    ? formatarData(ultima.data_avaliacao) : undefined} />
+                <Kpi rotulo="IMC atual"
+                  valor={ultima?.imc !== null && ultima?.imc !== undefined
+                    ? String(ultima.imc).replace('.', ',') : '—'}
+                  detalhe={ultima?.altura
+                    ? `altura ${String(ultima.altura).replace('.', ',')} m` : undefined} />
+                <Kpi rotulo="Meta" valor={fmtKg(metaAtual)}
+                  detalhe={faltaMeta === null ? 'sem meta definida'
+                    : faltaMeta > 0
+                      ? `faltam ${fmtKg(faltaMeta)}`
+                      : 'meta atingida ✓'} />
+                <Kpi rotulo="Variação de peso"
+                  valor={variacao === null ? '—'
+                    : `${variacao > 0 ? '+' : ''}${fmtKg(variacao)}`}
+                  detalhe={`${avaliacoes.length} avaliação(ões)`} />
+              </View>
+              <Card>
+                <Text style={styles.cardTitulo}>Evolução do peso</Text>
+                <GraficoLinha
+                  labels={cronologicas.map(
+                    (a) => formatarData(a.data_avaliacao).slice(0, 5))}
+                  valores={cronologicas.map(
+                    (a) => (a.peso === null || a.peso === undefined
+                      ? null : Number(a.peso)))}
+                  unidade=" kg" area
+                />
+              </Card>
+              <Card>
+                <Text style={styles.cardTitulo}>IMC por avaliação</Text>
+                <GraficoBarras
+                  labels={cronologicas.map(
+                    (a) => formatarData(a.data_avaliacao).slice(0, 5))}
+                  valores={cronologicas.map(
+                    (a) => (a.imc === null || a.imc === undefined
+                      ? 0 : Number(a.imc)))}
+                />
+              </Card>
+              {metaAtual !== null && pesoAtual !== null ? (
+                <Card>
+                  <Text style={styles.cardTitulo}>Progresso até a meta</Text>
+                  <Text style={ui.muted}>
+                    {fmtKg(pesoInicial)} → {fmtKg(pesoAtual)} · meta {fmtKg(metaAtual)}
+                  </Text>
+                  <BarraProgresso percentual={(() => {
+                    if (pesoInicial === null || pesoInicial === metaAtual) return 100;
+                    const pct = Math.round(
+                      (100 * (pesoInicial - pesoAtual))
+                      / (pesoInicial - metaAtual));
+                    return Math.max(0, Math.min(100, pct));
+                  })()} />
+                </Card>
+              ) : null}
+            </>
+          )}
+        </>
+      ) : null}
       <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
     </Tela>
   );
@@ -924,12 +1059,200 @@ export function InstrutorAgendaScreen() {
   );
 }
 
+
+export function InstrutorMeusDadosScreen() {
+  const buscar = useCallback(
+    (forcar: boolean) => api.instrutorEu(forcar), []);
+  const { dados, carregando, atualizando, erro, recarregar } =
+    useDados(buscar);
+  const [email, setEmail] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [erros, setErros] = useState<{ email?: string; telefone?: string }>({});
+  const [salvando, setSalvando] = useState(false);
+  const [enviandoFoto, setEnviandoFoto] = useState(false);
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+
+  const emailServidor = dados?.instrutor.email ?? '';
+  const telefoneServidor = dados?.instrutor.telefone ?? '';
+  useEffect(() => {
+    setEmail(emailServidor);
+    setTelefone(telefoneServidor);
+  }, [emailServidor, telefoneServidor]);
+
+  if (carregando) return <Carregando texto="Carregando seus dados…" />;
+  if (erro || !dados) {
+    return (
+      <Tela titulo="Meus dados">
+        <EstadoErro mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()} />
+      </Tela>
+    );
+  }
+  const instrutor = dados.instrutor;
+  const alterado =
+    email.trim().toLowerCase() !== emailServidor.trim().toLowerCase()
+    || telefone.trim() !== telefoneServidor.trim();
+
+  function aviso(titulo: string, mensagem: string, icone = '✓') {
+    setDialogo({
+      titulo, mensagem, icone, somenteOk: true, textoConfirmar: 'OK',
+    });
+  }
+
+  async function salvar() {
+    const novos: typeof erros = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      novos.email = 'Informe um e-mail válido.';
+    }
+    const digitos = telefone.replace(/\D/g, '');
+    if (digitos.length < 10 || digitos.length > 15) {
+      novos.telefone = 'Informe um telefone válido com DDD.';
+    }
+    setErros(novos);
+    if (Object.keys(novos).length > 0) return;
+    setSalvando(true);
+    try {
+      const resposta = await api.atualizarContato(
+        email.trim(), telefone.trim());
+      vibrar();
+      await recarregar(true);
+      aviso('Dados atualizados', resposta.mensagem);
+    } catch (e) {
+      aviso('Não foi possível salvar',
+        e instanceof Error ? e.message : 'Tente de novo.', '!');
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function trocarFoto() {
+    const permissao =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissao.granted) {
+      aviso('Foto de perfil',
+        'Para trocar a foto, permita o acesso às suas fotos nas configurações do aparelho.',
+        '◎');
+      return;
+    }
+    const escolha = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsEditing: true,
+      aspect: [1, 1], quality: 0.85,
+    });
+    const uri = escolha.assets?.[0]?.uri;
+    if (escolha.canceled || !uri) return;
+    setEnviandoFoto(true);
+    try {
+      const resposta = await api.enviarFoto(uri);
+      vibrar();
+      await recarregar(true);
+      aviso('Foto atualizada', resposta.mensagem);
+    } catch (e) {
+      aviso('Não foi possível enviar a foto',
+        e instanceof Error ? e.message : 'Tente de novo.', '!');
+    } finally {
+      setEnviandoFoto(false);
+    }
+  }
+
+  function removerFoto() {
+    setDialogo({
+      titulo: 'Remover foto?',
+      mensagem: 'Sua foto de perfil será removida e voltam as iniciais.',
+      icone: '◎', perigo: true, textoConfirmar: 'Remover',
+      aoConfirmar: () => {
+        setDialogo(null);
+        void (async () => {
+          setEnviandoFoto(true);
+          try {
+            await api.removerFoto();
+            await recarregar(true);
+          } catch (e) {
+            aviso('Não foi possível remover',
+              e instanceof Error ? e.message : 'Tente de novo.', '!');
+          } finally {
+            setEnviandoFoto(false);
+          }
+        })();
+      },
+    });
+  }
+
+  return (
+    <Tela titulo="Meus dados" subtitulo="Seu cadastro na academia"
+      atualizando={atualizando} aoAtualizar={() => void recarregar(true)}>
+      <Entrada>
+        <Card destaque style={styles.perfilInstrutor}>
+          <Pressable onPress={() => void trocarFoto()}
+            disabled={enviandoFoto}
+            accessibilityLabel="Trocar foto de perfil">
+            <Avatar nome={instrutor.nome} tamanho={84}
+              fotoUrl={instrutor.foto_url} />
+          </Pressable>
+          <Text style={styles.perfilNome}>{instrutor.nome}</Text>
+          <Text style={ui.muted}>
+            {instrutor.academia_nome || 'WayGym'} · Instrutor
+          </Text>
+          {instrutor.status ? (
+            <Selo texto={instrutor.status} tom="neutro" />
+          ) : null}
+          <View style={styles.fotoAcoes}>
+            <Text style={styles.fotoAcao}
+              onPress={() => void trocarFoto()}>
+              {enviandoFoto ? 'Enviando…'
+                : instrutor.foto_url ? 'Trocar foto' : 'Adicionar foto'}
+            </Text>
+            {instrutor.foto_url ? (
+              <Text style={styles.fotoRemover} onPress={removerFoto}>
+                Remover foto
+              </Text>
+            ) : null}
+          </View>
+        </Card>
+      </Entrada>
+
+      <Secao titulo="Cadastro" />
+      <Card>
+        <Text style={styles.cardTitulo}>{instrutor.nome}</Text>
+        <Campo rotulo="E-mail" valor={email}
+          aoMudar={(v) => {
+            setEmail(v);
+            setErros((a) => ({ ...a, email: undefined }));
+          }}
+          teclado="email-address" erro={erros.email}
+          placeholder="seu@email.com" />
+        <Campo rotulo="Telefone" valor={telefone}
+          aoMudar={(v) => {
+            setTelefone(v);
+            setErros((a) => ({ ...a, telefone: undefined }));
+          }}
+          teclado="phone-pad" erro={erros.telefone}
+          placeholder="(51) 99999-9999" />
+        {instrutor.funcao ? (
+          <Text style={ui.muted}>Função: {instrutor.funcao}</Text>
+        ) : null}
+        {instrutor.data_admissao ? (
+          <Text style={ui.muted}>
+            Na academia desde {formatarData(instrutor.data_admissao)}
+          </Text>
+        ) : null}
+        {alterado ? (
+          <Botao texto="Salvar alterações" aoTocar={() => void salvar()}
+            carregando={salvando} />
+        ) : null}
+      </Card>
+      <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
+    </Tela>
+  );
+}
+
 export function InstrutorConfiguracaoScreen({
+  aoAbrirMeusDados,
   aoAbrirAlunos,
   aoAbrirAgenda,
   aoAbrirCatalogo,
   aoAbrirAvisos,
 }: {
+  aoAbrirMeusDados: () => void;
   aoAbrirAlunos: () => void;
   aoAbrirAgenda: () => void;
   aoAbrirCatalogo: () => void;
@@ -969,6 +1292,7 @@ export function InstrutorConfiguracaoScreen({
   }
 
   const itens: { icone: string; titulo: string; detalhe: string; aoTocar: () => void }[] = [
+    { icone: '🪪', titulo: 'Meus dados', detalhe: 'Meu cadastro, foto, e-mail e telefone', aoTocar: aoAbrirMeusDados },
     { icone: '👥', titulo: 'Meus alunos', detalhe: 'Treinos, avaliações e contato', aoTocar: aoAbrirAlunos },
     { icone: '📅', titulo: 'Agenda experimental', detalhe: 'Presença, falta e cancelamento', aoTocar: aoAbrirAgenda },
     { icone: '▦', titulo: 'Catálogo de exercícios', detalhe: 'GIFs do catálogo WayGym', aoTocar: aoAbrirCatalogo },
@@ -1089,4 +1413,9 @@ const styles = StyleSheet.create({
   concluido: { color: colors.success, fontWeight: '800' },
   acoesAula: { flexDirection: 'row', gap: spacing.xs },
   itemIcone: { fontSize: 24 },
+  perfilInstrutor: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg },
+  perfilNome: { color: colors.text, fontSize: 25, fontWeight: '900', textAlign: 'center' },
+  fotoAcoes: { flexDirection: 'row', gap: spacing.lg, justifyContent: 'center' },
+  fotoAcao: { color: colors.accent, fontSize: 15, fontWeight: '900' },
+  fotoRemover: { color: colors.danger, fontSize: 15, fontWeight: '800' },
 });

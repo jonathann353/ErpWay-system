@@ -64,8 +64,8 @@ do web).
 
 | Rota | O que devolve/faz |
 | --- | --- |
-| `GET instrutor/inicio/` | abertura numa chamada: instrutor, KPIs, treinos da semana (gráfico), pendências de treino, KPIs de aulas/conferência, alunos dele (contato/objetivo/foto/validade do treino/avaliação base), agenda experimental e notificações |
-| `GET instrutor/eu/` · `GET/POST instrutor/eu/foto/` | perfil e foto do próprio instrutor |
+| `GET instrutor/inicio/` | abertura numa chamada: instrutor, KPIs, alunos por status (gráfico), KPIs de treinos/avaliações vencendo e vencidos, cadastros aguardando conferência, treinos da semana (gráfico), pendências de treino, KPIs de aulas, alunos dele (contato/objetivo/foto/validade do treino/avaliação base), agenda experimental e notificações |
+| `GET instrutor/eu/` · `POST instrutor/eu/contato/` · `GET/POST instrutor/eu/foto/` · `POST instrutor/eu/foto/remover/` | Meus dados/meu cadastro do instrutor: e-mail/telefone editáveis (só contato muda) e foto de perfil, sem documento |
 | `GET instrutor/alunos/<id>/` | ficha do aluno dele (404 se não for dele): contato, treinos com GIFs, avaliações e avaliação base; sem financeiro |
 | `POST instrutor/alunos/<id>/contato/` | altera só e-mail/telefone do aluno dele (trava do web) |
 | `POST instrutor/alunos/<id>/treinos/` | monta treino + exercícios (catálogo ou manual) com dia/início/validade/objetivo; avisa o aluno |
