@@ -5,6 +5,7 @@ import {
   ImageManipulator,
   SaveFormat,
 } from 'expo-image-manipulator';
+import { File } from 'expo-file-system';
 import type {
   AvaliacoesResposta,
   CatalogoExercicio,
@@ -390,10 +391,14 @@ async function requisicaoFoto(
         setTimeout(resolver, tentativa * 2500));
     }
     const formulario = new FormData();
-    formulario.append(
-      'foto',
-      { uri, name: 'foto.jpg', type: 'image/jpeg' } as unknown as Blob,
-    );
+    // SDK 58: o fetch global e o do Expo, que nao aceita o
+    // objeto { uri, name, type } do React Native antigo no
+    // FormData ("Unsupported FormDataPart implementation"):
+    // a requisicao morria no aparelho, sem tocar a rede, e
+    // virava "Sem conexao" mesmo com o servidor no ar. O
+    // File do expo-file-system e um Blob com bytes(), que e
+    // o que o codificador multipart do Expo aceita.
+    formulario.append('foto', new File(uri), 'foto.jpg');
     const controle = new AbortController();
     const relogio = setTimeout(() => controle.abort(), 90000);
     let resposta: Response;
@@ -441,8 +446,14 @@ async function requisicaoFoto(
       mensagem: dados?.mensagem ?? 'Foto atualizada.',
     };
   }
-  void ultimoErro;
-  throw new ApiError('Sem conexão para enviar a foto. Tente de novo.', 0);
+  // Detalhe tecnico junto: "sem conexao" sozinho escondia a
+  // causa real (o fetch do Expo recusando o FormData).
+  const detalhe = ultimoErro instanceof Error ? ultimoErro.message : '';
+  throw new ApiError(
+    'Sem conexão para enviar a foto. Tente de novo.' +
+      (detalhe ? ` (${detalhe})` : ''),
+    0,
+  );
 }
 
 /** Download autenticado em texto (exportar meus dados). */

@@ -257,3 +257,19 @@ class IconeSimplesTests(SimpleTestCase):
         self.assertNotIn("AnelRotacionado", script)
         self.assertNotIn("Orbitas", script)
         self.assertIn("pontos, 0.052, AMARELO", script)
+
+
+class FotoFormDataExpoTests(SimpleTestCase):
+    def test_foto_usa_file_do_expo_file_system(self):
+        # SDK 58: fetch global do Expo recusa {uri,name,type}
+        # no FormData antes de tocar a rede ("Sem conexao"
+        # com servidor no ar e deploy verde). O envio usa o
+        # File (Blob com bytes()) do expo-file-system.
+        cliente = _ler("app/src/api/client.ts")
+        self.assertIn("from 'expo-file-system'", cliente)
+        self.assertIn(
+            "formulario.append('foto', new File(uri), 'foto.jpg')",
+            cliente)
+        self.assertNotIn("{ uri, name: 'foto.jpg'", cliente)
+        pacote = _ler("app/package.json")
+        self.assertIn('"expo-file-system"', pacote)
