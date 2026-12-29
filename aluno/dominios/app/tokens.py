@@ -2,7 +2,7 @@
 
 Sem migration nova: a familia do refresh mora na tabela que ja
 existe (plataforma_dispositivo_confiavel, migration 0016), com
-papel 'aluno_app'. So o hash HMAC do identificador da familia e
+papel 'aluno_app'/'instrutor_app'. So o hash HMAC do identificador da familia e
 guardado; o token em si nunca e persistido nem logado.
 
 - Acesso: assinado (SECRET_KEY), 15 minutos, claims minimos.
@@ -45,6 +45,7 @@ class ErroTransitorio(Exception):
 
 
 PAPEL_APP = "aluno_app"
+PAPEIS_APP = ("aluno_app", "instrutor_app")
 TABELA = "plataforma_dispositivo_confiavel"
 _SALT = "waygym-app-v1"
 _disponivel_cache = {}
@@ -113,7 +114,8 @@ def _chave_cache(familia_hash):
     return f"app-familia:{familia_hash}"
 
 
-def _criar_registro(familia_id, user_id, academia_id, rotulo):
+def _criar_registro(familia_id, user_id, academia_id, rotulo,
+                    papel_app=PAPEL_APP):
     familia_hash = _hash("app-familia:" + familia_id)
     expira_em = timezone.now() + timedelta(seconds=refresh_ttl())
     if _tabela_disponivel():
@@ -126,7 +128,7 @@ def _criar_registro(familia_id, user_id, academia_id, rotulo):
                     defaults={
                         "usuario_id": user_id,
                         "academia_id": academia_id or None,
-                        "papel": PAPEL_APP,
+                        "papel": papel_app,
                         "geracao": 1,
                         "dispositivo_hash": _hash(
                             "app-disp:" + familia_id),
@@ -141,6 +143,7 @@ def _criar_registro(familia_id, user_id, academia_id, rotulo):
                 "Familia do app nao gravou no banco; usando cache")
     cache.set(_chave_cache(familia_hash), {
         "user_id": user_id, "academia_id": academia_id,
+        "papel_app": papel_app,
         "geracao": 1, "revogado": False,
         "expira_em": expira_em.timestamp(),
     }, timeout=refresh_ttl())
@@ -156,8 +159,8 @@ def _ler_registro(familia_id):
         # (503 no chamador), nunca 401.
         linha = _com_retry(lambda: (
             DispositivoConfiavel.objects.using(_alias())
-            .filter(familia_hash=familia_hash, papel=PAPEL_APP)
-            .values("usuario_id", "academia_id", "geracao",
+            .filter(familia_hash=familia_hash, papel__in=PAPEIS_APP)
+            .values("usuario_id", "academia_id", "geracao", "papel",
                     "revogado_em", "expira_em")
             .first()))
         if linha is not None:
@@ -165,6 +168,7 @@ def _ler_registro(familia_id):
                 "user_id": linha["usuario_id"],
                 "academia_id": linha["academia_id"],
                 "geracao": linha["geracao"],
+                "papel_app": linha.get("papel") or PAPEL_APP,
                 "revogado": linha["revogado_em"] is not None,
                 "expira_em": linha["expira_em"].timestamp(),
             }
@@ -188,7 +192,7 @@ def revogar_familia(familia_id):
         try:
             _com_retry(lambda: DispositivoConfiavel.objects.using(
                 _alias()).filter(
-                    familia_hash=familia_hash, papel=PAPEL_APP,
+                    familia_hash=familia_hash, papel__in=PAPEIS_APP,
                     revogado_em__isnull=True,
                 ).update(revogado_em=timezone.now()))
         except ErroTransitorio:
@@ -230,9 +234,12 @@ def _ler_assinado(token, tipo, ttl):
 
 
 def _claims_base(sessao, familia_id):
+    papel = sessao.get("papel") or "aluno"
     return {
         "sub": sessao["user_id"],
-        "cod_aluno": sessao["cod_aluno"],
+        "papel": papel,
+        "cod_aluno": sessao.get("cod_aluno"),
+        "cod_instrutor": sessao.get("cod_instrutor"),
         "academia_id": sessao.get("academia_id"),
         "nome": sessao.get("nome_exibicao") or "",
         "academia_nome": sessao.get("academia_nome") or "",
@@ -260,8 +267,10 @@ def emitir_par(sessao, familia_id, geracao):
 def iniciar_sessao(sessao, rotulo=""):
     """Login: familia nova, geracao 1, par de tokens."""
     familia_id = secrets.token_urlsafe(32)
+    papel_app = ("instrutor_app" if sessao.get("papel") == "instrutor"
+                 else PAPEL_APP)
     _criar_registro(familia_id, sessao["user_id"],
-                    sessao.get("academia_id"), rotulo)
+                    sessao.get("academia_id"), rotulo, papel_app)
     return emitir_par(sessao, familia_id, 1)
 
 
@@ -307,7 +316,9 @@ def rotacionar_refresh(token):
         return None
     sessao = {
         "user_id": claims["sub"],
-        "cod_aluno": claims["cod_aluno"],
+        "papel": claims.get("papel") or "aluno",
+        "cod_aluno": claims.get("cod_aluno"),
+        "cod_instrutor": claims.get("cod_instrutor"),
         "academia_id": claims.get("academia_id"),
         "nome_exibicao": claims.get("nome") or "",
         "academia_nome": claims.get("academia_nome") or "",
@@ -324,7 +335,7 @@ def _avancar_geracao(familia_id, registro, nova_geracao):
         # transitorio (503), nao refresh invalido.
         afetados = _com_retry(lambda: (
             DispositivoConfiavel.objects.using(_alias())
-            .filter(familia_hash=familia_hash, papel=PAPEL_APP,
+            .filter(familia_hash=familia_hash, papel__in=PAPEIS_APP,
                     geracao=registro["geracao"],
                     revogado_em__isnull=True)
             .update(geracao=nova_geracao,

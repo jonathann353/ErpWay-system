@@ -1,11 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { api, ApiError, carregarTokens, CHAVE_BIOMETRIA, registrarExpiracaoSessao } from '../api/client';
-import type { AlunoResumo } from '../api/types';
+import { api, ApiError, carregarTokens, CHAVE_BIOMETRIA, papelDoApp, registrarExpiracaoSessao } from '../api/client';
+import type { UsuarioResumo } from '../api/types';
 
 interface AuthEstado {
-  aluno: AlunoResumo | null;
+  /** Usuario logado (aluno ou instrutor); aluno = alias. */
+  usuario: UsuarioResumo | null;
+  aluno: UsuarioResumo | null;
   restaurando: boolean;
   bloqueado: boolean;
   entrar: (username: string, password: string) => Promise<void>;
@@ -16,13 +18,13 @@ interface AuthEstado {
 const AuthContext = createContext<AuthEstado | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [aluno, setAluno] = useState<AlunoResumo | null>(null);
+  const [usuario, setUsuario] = useState<UsuarioResumo | null>(null);
   const [restaurando, setRestaurando] = useState(true);
   const [bloqueado, setBloqueado] = useState(false);
 
   useEffect(() => {
     registrarExpiracaoSessao(() => {
-      setAluno(null);
+      setUsuario(null);
       setBloqueado(false);
     });
     (async () => {
@@ -33,21 +35,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // antes de abrir. Falha temporaria (rede/servidor) nao
           // apaga a sessao: tenta de novo algumas vezes; so a
           // expiracao definitiva volta para o login.
-          let eu = null;
-          for (let tentativa = 0; tentativa < 3 && !eu; tentativa += 1) {
+          let restaurado: UsuarioResumo | null = null;
+          for (let tentativa = 0; tentativa < 3 && !restaurado; tentativa += 1) {
             try {
-              eu = await api.eu();
+              if (papelDoApp() === 'instrutor') {
+                const eu = await api.instrutorEu();
+                restaurado = { ...eu.instrutor, papel: 'instrutor' };
+              } else {
+                const eu = await api.eu();
+                restaurado = {
+                  papel: 'aluno',
+                  cod_aluno: eu.aluno.cod_aluno,
+                  cod_instrutor: null,
+                  nome: eu.aluno.nome,
+                  academia_nome: eu.aluno.academia_nome,
+                  foto_url: eu.aluno.foto_url ?? null,
+                };
+              }
             } catch (e) {
               if (!(e instanceof ApiError) || !e.temporaria || tentativa === 2) throw e;
               await new Promise((r) => setTimeout(r, 2000));
             }
           }
-          if (!eu) throw new Error('sem sessao');
-          setAluno({
-            cod_aluno: eu.aluno.cod_aluno,
-            nome: eu.aluno.nome,
-            academia_nome: eu.aluno.academia_nome,
-          });
+          if (!restaurado) throw new Error('sem sessao');
+          setUsuario(restaurado);
           const biometriaAtiva = (await SecureStore.getItemAsync(CHAVE_BIOMETRIA)) === '1';
           if (biometriaAtiva) {
             const [temHardware, temCadastro] = await Promise.all([
@@ -58,7 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch {
-        setAluno(null);
+        setUsuario(null);
       } finally {
         setRestaurando(false);
       }
@@ -68,12 +79,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const entrar = useCallback(async (username: string, password: string) => {
     const resposta = await api.login(username.trim(), password);
     setBloqueado(false);
-    setAluno(resposta.aluno);
+    setUsuario(resposta.usuario);
   }, []);
 
   const sair = useCallback(async () => {
     await api.logout();
-    setAluno(null);
+    setUsuario(null);
     setBloqueado(false);
   }, []);
 
@@ -88,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ aluno, restaurando, bloqueado, entrar, sair, desbloquear }}>
+    <AuthContext.Provider value={{ usuario, aluno: usuario, restaurando, bloqueado, entrar, sair, desbloquear }}>
       {children}
     </AuthContext.Provider>
   );

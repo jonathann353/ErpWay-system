@@ -1,7 +1,7 @@
 # API do aplicativo WayGym (`/api/app/v1/`)
 
-Base do app nativo (React Native + Expo, pasta `app/`), aluno
-primeiro. Mesmas regras do sistema web: nenhum endpoint recebe
+Base do app nativo (React Native + Expo, pasta `app/`), aluno e
+instrutor no mesmo app (abas por papel). Mesmas regras do sistema web: nenhum endpoint recebe
 `cod_aluno` de fora, o escopo de tenant nasce do token e os
 dados vêm dos mesmos serviços das telas.
 
@@ -9,9 +9,13 @@ dados vêm dos mesmos serviços das telas.
 
 - `POST /api/app/v1/login/` `{username, password, dispositivo}`
   — mesma conta do web, mesmo rate limit e mensagem única.
-  Instrutor/admin recebem 403 (app é do aluno nesta fase).
+  Aluno e instrutor entram; admin recebe 403 (área própria).
 - Resposta: `access_token` (15 min), `refresh_token` (30 dias),
-  `expira_em_segundos`, `aluno {cod_aluno, nome, academia_nome}`.
+  `expira_em_segundos`, `papel` (`aluno`|`instrutor`),
+  `usuario {papel, nome, academia_nome, cod_aluno, cod_instrutor,
+  foto_url}` e `aluno`/`instrutor` (um deles `null`). O token
+  carrega o papel: token de aluno em rota de instrutor (e o
+  contrário) recebe 403.
 - `POST /api/app/v1/refresh/` `{refresh_token}` — rotaciona:
   cada uso emite par novo e invalida o refresh anterior.
   Reuso de refresh antigo revoga a família inteira (sinal de
@@ -21,13 +25,13 @@ dados vêm dos mesmos serviços das telas.
   para de funcionar na hora.
 - Sem migration nova: a família do refresh mora em
   `plataforma_dispositivo_confiavel` (0016) com papel
-  `aluno_app`, só hash HMAC do identificador. Banco pré-0016
+  `aluno_app`/`instrutor_app`, só hash HMAC do identificador. Banco pré-0016
   usa o cache compartilhado com o mesmo contrato.
 - No aparelho: tokens só no cofre do sistema
   (`expo-secure-store`), senha nunca é guardada, biometria
   opcional para reabrir o app.
-- Aluno inativado ou academia suspensa depois do login: a API
-  recusa e revoga a família.
+- Aluno/instrutor inativado ou academia suspensa depois do
+  login: a API recusa e revoga a família.
 
 ## Endpoints do aluno (Bearer)
 
@@ -49,6 +53,26 @@ dados vêm dos mesmos serviços das telas.
 | `POST pagamentos/boleto/` | emite boleto híbrido do próprio aluno: corpo só com endereço `{cep, rua, numero, bairro, cidade, uf}`; valor/plano/gateway são do servidor (`emitir_boleto_hibrido`) |
 | `POST pagamentos/cartao/cancelar/` | cancela o cartão recorrente salvo do próprio aluno: `{assinatura_id}` conferido contra aluno+academia+método (id alheio = 404) |
 | `POST pagamentos/plano-anual/` | interesse no plano anual (card "2 meses grátis"): avisa só o admin, sem duplicar em 24h; a troca é feita com a academia |
+
+## Endpoints do instrutor (Bearer, papel instrutor)
+
+Mesmo padrão de segurança do aluno. Regra de produto: só alunos
+vinculados a ele; nenhum payload traz documento/CPF, plano,
+mensalidade ou pagamento; sem impersonação (montar treino e
+avaliação acontecem na área do instrutor, pelos mesmos serviços
+do web).
+
+| Rota | O que devolve/faz |
+| --- | --- |
+| `GET instrutor/inicio/` | abertura numa chamada: instrutor, KPIs, treinos da semana (gráfico), pendências de treino, KPIs de aulas/conferência, alunos dele (contato/objetivo/foto/validade do treino/avaliação base), agenda experimental e notificações |
+| `GET instrutor/eu/` · `GET/POST instrutor/eu/foto/` | perfil e foto do próprio instrutor |
+| `GET instrutor/alunos/<id>/` | ficha do aluno dele (404 se não for dele): contato, treinos com GIFs, avaliações e avaliação base; sem financeiro |
+| `POST instrutor/alunos/<id>/contato/` | altera só e-mail/telefone do aluno dele (trava do web) |
+| `POST instrutor/alunos/<id>/treinos/` | monta treino + exercícios (catálogo ou manual) com dia/início/validade/objetivo; avisa o aluno |
+| `POST instrutor/alunos/<id>/avaliacoes/` | nova avaliação: altura travada na primeira (servidor), meta/observações pré-preenchidas e editáveis, IMC recalculado |
+| `GET instrutor/catalogo/` | catálogo WayGym com `gif_url` |
+| `POST instrutor/agenda/<id>/presenca/` | `{resultado: compareceu\|faltou\|cancelada}` na aula experimental dele; avisa o admin |
+| `GET instrutor/notificacoes/` · `POST instrutor/notificacoes/lidas/` | avisos Nova/Lida do próprio instrutor |
 
 Erros: `{erro: "...", codigo: "..."}`. `401 sessao_expirada`
 pede refresh (uma tentativa) ou novo login; `429 rate_limit`

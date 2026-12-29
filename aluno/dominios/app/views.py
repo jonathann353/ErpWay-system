@@ -1,4 +1,4 @@
-"""API /api/app/v1/ do aplicativo WayGym (aluno).
+"""API /api/app/v1/ do aplicativo WayGym (aluno e instrutor).
 
 Mesmas regras do web, sem sessao de navegador: login reaproveita
 contas.servicos.autenticar (rate limit, mensagem unica, dono
@@ -136,8 +136,36 @@ def _contexto(claims, request):
     return contexto
 
 
-def _com_aluno(view):
-    """Autentica, abre escopo do tenant e revalida o aluno."""
+def _contexto_instrutor(claims, request):
+    academia = _academia(claims.get("academia_id"))
+    nome = claims.get("nome") or "Instrutor"
+    contexto = ContextoOperacao(
+        academia=academia,
+        ator=("instrutor", claims["cod_instrutor"], nome),
+        usuario_id=claims["sub"],
+        username="",
+        tenant_vinculado=bool(claims.get("academia_id")),
+        base_url=request.build_absolute_uri("/").rstrip("/"),
+    )
+    contexto.notificar = lambda *a, **k: servicos_notificacoes.gravar(
+        contexto, base.supabase, *a, **k)
+    # Modulos da academia para servicos que exigem flag
+    # (agenda experimental); sem academia vinculada, legado.
+    if academia is not None:
+        contexto.modulos = {
+            modulo: academia.modulo_ativo(modulo)
+            for modulo in ("aulas_experimentais", "notificacoes")
+        }
+    return contexto
+
+
+def _com_papel(view, papel):
+    """Autentica, confere o papel do token e revalida o registro.
+
+    Token de aluno nao abre rota de instrutor e vice-versa:
+    papel vem do token assinado, nunca do corpo do pedido.
+    Registro inativado ou academia suspensa revoga/fecha.
+    """
     def embrulho(request, *args, **kwargs):
         try:
             claims = _autenticar(request)
@@ -151,11 +179,20 @@ def _com_aluno(view):
             return _erro(
                 "Sessão expirada. Entre novamente.",
                 status=401, codigo="sessao_expirada")
+        # Token antigo (antes do app do instrutor) nao tinha
+        # papel: era sempre aluno.
+        if (claims.get("papel") or "aluno") != papel:
+            return _erro(
+                "Este acesso não é desta área do aplicativo.",
+                status=403, codigo="papel_sem_app")
+        codigo = claims.get(
+            "cod_aluno" if papel == "aluno" else "cod_instrutor")
+        if not codigo:
+            return _erro(
+                "Sessão expirada. Entre novamente.",
+                status=401, codigo="sessao_expirada")
         with tenant.escopo(claims.get("academia_id")):
-            # Aluno inativado ou academia suspensa depois do login
-            # nao continua operando pelo app.
-            linha = base._linha(
-                "aluno", "cod_aluno", claims["cod_aluno"])
+            linha = base._linha(papel, f"cod_{papel}", codigo)
             if linha and status_bool(linha.get("status")) is False:
                 tokens.revogar_familia(claims.get("familia"))
                 return _erro(
@@ -181,6 +218,14 @@ def _com_aluno(view):
                     "Não foi possível concluir agora. "
                     "Tente de novo em alguns minutos.", status=500)
     return csrf_exempt(embrulho)
+
+
+def _com_aluno(view):
+    return _com_papel(view, "aluno")
+
+
+def _com_instrutor(view):
+    return _com_papel(view, "instrutor")
 
 
 def _serializar(valor):
@@ -421,6 +466,20 @@ def _plano_json(contexto_tela):
     }
 
 
+def _usuario_json(sessao):
+    """Identidade do login/refresh, por papel (sem impersonacao)."""
+    papel = sessao.get("papel") or "aluno"
+    usuario = {
+        "papel": papel,
+        "cod_aluno": sessao.get("cod_aluno"),
+        "cod_instrutor": sessao.get("cod_instrutor"),
+        "nome": sessao.get("nome_exibicao") or "",
+        "academia_nome": sessao.get("academia_nome") or "",
+    }
+    return {"papel": papel, "usuario": usuario,
+            "aluno": usuario, "instrutor": usuario}
+
+
 # ---------------------------------------------------------------- login
 
 @csrf_exempt
@@ -448,9 +507,9 @@ def login(request):
         return _erro(erro.mensagem, status=status,
                      codigo="login_recusado")
     sessao = resultado.dados.get("sessao") or {}
-    if sessao.get("papel") != "aluno":
+    if sessao.get("papel") not in ("aluno", "instrutor"):
         return _erro(
-            "Este aplicativo é do aluno. "
+            "Este aplicativo é do aluno e do instrutor. "
             "Use o sistema web para o seu acesso.",
             status=403, codigo="papel_sem_app")
     try:
@@ -458,14 +517,7 @@ def login(request):
             sessao, rotulo=str(dados.get("dispositivo") or "")[:80])
     except tokens.ErroTransitorio:
         return _erro_transitorio()
-    return _resposta({
-        **par,
-        "aluno": {
-            "cod_aluno": sessao["cod_aluno"],
-            "nome": sessao.get("nome_exibicao") or "",
-            "academia_nome": sessao.get("academia_nome") or "",
-        },
-    })
+    return _resposta({**par, **_usuario_json(sessao)})
 
 
 @csrf_exempt
@@ -491,14 +543,7 @@ def refresh(request):
             "Sessão expirada. Entre novamente.",
             status=401, codigo="sessao_expirada")
     sessao, par = rotacao
-    return _resposta({
-        **par,
-        "aluno": {
-            "cod_aluno": sessao["cod_aluno"],
-            "nome": sessao.get("nome_exibicao") or "",
-            "academia_nome": sessao.get("academia_nome") or "",
-        },
-    })
+    return _resposta({**par, **_usuario_json(sessao)})
 
 
 @csrf_exempt

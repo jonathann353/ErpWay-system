@@ -1,5 +1,6 @@
 from django.urls import path
 from .dominios.app import views as app_views
+from .dominios.app import views_instrutor as app_instrutor_views
 from .dominios.academia import importacao_views, relatorios
 from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import animacao as animacao_views
@@ -55,6 +56,38 @@ urlpatterns = [
     path('api/app/v1/pagamentos/plano-anual/',
          app_views.solicitar_plano_anual,
          name='app_solicitar_plano_anual'),
+    # App do instrutor: mesmo token, papel instrutor no claim;
+    # so alunos dele, sem documento/financeiro, sem impersonacao.
+    path('api/app/v1/instrutor/eu/', app_instrutor_views.eu,
+         name='app_instrutor_eu'),
+    path('api/app/v1/instrutor/eu/foto/',
+         app_instrutor_views.eu_foto, name='app_instrutor_eu_foto'),
+    path('api/app/v1/instrutor/inicio/',
+         app_instrutor_views.inicio, name='app_instrutor_inicio'),
+    path('api/app/v1/instrutor/alunos/<int:cod_aluno>/',
+         app_instrutor_views.aluno_detalhe,
+         name='app_instrutor_aluno'),
+    path('api/app/v1/instrutor/alunos/<int:cod_aluno>/contato/',
+         app_instrutor_views.aluno_contato,
+         name='app_instrutor_aluno_contato'),
+    path('api/app/v1/instrutor/alunos/<int:cod_aluno>/treinos/',
+         app_instrutor_views.criar_treino,
+         name='app_instrutor_criar_treino'),
+    path('api/app/v1/instrutor/alunos/<int:cod_aluno>/avaliacoes/',
+         app_instrutor_views.salvar_avaliacao,
+         name='app_instrutor_salvar_avaliacao'),
+    path('api/app/v1/instrutor/catalogo/',
+         app_instrutor_views.catalogo,
+         name='app_instrutor_catalogo'),
+    path('api/app/v1/instrutor/agenda/<int:aula_id>/presenca/',
+         app_instrutor_views.agenda_presenca,
+         name='app_instrutor_agenda_presenca'),
+    path('api/app/v1/instrutor/notificacoes/',
+         app_instrutor_views.notificacoes,
+         name='app_instrutor_notificacoes'),
+    path('api/app/v1/instrutor/notificacoes/lidas/',
+         app_instrutor_views.notificacoes_lidas,
+         name='app_instrutor_notificacoes_lidas'),
     # Fase 6: textos legais publicos e saude do sistema.
     path('privacidade/', lgpd_views.privacidade,
          name='privacidade'),

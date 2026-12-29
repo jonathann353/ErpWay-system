@@ -14,6 +14,11 @@ import type {
   PixResposta,
   Tokens,
   Treino,
+  PapelApp,
+  UsuarioResumo,
+  InstrutorInicio,
+  AlunoDetalheInstrutor,
+  ExercicioMontado,
 } from './types';
 
 // Endereço da API, nesta ordem:
@@ -55,6 +60,7 @@ export const API_URL =
 
 const CHAVE_ACCESS = 'waygym.access_token';
 const CHAVE_REFRESH = 'waygym.refresh_token';
+const CHAVE_PAPEL = 'waygym.papel';
 export const CHAVE_BIOMETRIA = 'waygym.biometria';
 
 export class ApiError extends Error {
@@ -74,6 +80,12 @@ export class ApiError extends Error {
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
+let papelAtual: PapelApp = 'aluno';
+export function papelDoApp(): PapelApp { return papelAtual; }
+async function guardarPapel(papel?: string | null): Promise<void> {
+  papelAtual = papel === 'instrutor' ? 'instrutor' : 'aluno';
+  await SecureStore.setItemAsync(CHAVE_PAPEL, papelAtual);
+}
 let aoExpirarSessao: (() => void) | null = null;
 type ResultadoRefresh = 'ok' | 'expirada' | 'temporaria';
 let refreshEmAndamento: Promise<ResultadoRefresh> | null = null;
@@ -85,6 +97,8 @@ export function registrarExpiracaoSessao(fn: () => void): void {
 export async function carregarTokens(): Promise<boolean> {
   accessToken = await SecureStore.getItemAsync(CHAVE_ACCESS);
   refreshToken = await SecureStore.getItemAsync(CHAVE_REFRESH);
+  papelAtual = (await SecureStore.getItemAsync(CHAVE_PAPEL)) === 'instrutor'
+    ? 'instrutor' : 'aluno';
   return Boolean(accessToken && refreshToken);
 }
 
@@ -104,6 +118,8 @@ export async function limparTokens(): Promise<void> {
   refreshToken = null;
   await SecureStore.deleteItemAsync(CHAVE_ACCESS);
   await SecureStore.deleteItemAsync(CHAVE_REFRESH);
+  await SecureStore.deleteItemAsync(CHAVE_PAPEL);
+  papelAtual = 'aluno';
 }
 
 async function requisicao<T>(
@@ -205,12 +221,13 @@ async function tentarRenovar(
   podeRelerDisco: boolean,
 ): Promise<ResultadoRefresh> {
   try {
-    const tokens = await requisicao<Tokens>(
+    const tokens = await requisicao<Tokens & { papel?: PapelApp }>(
       '/api/app/v1/refresh/',
       { method: 'POST', body: { refresh_token: tokenUsado }, autenticado: false },
       true,
     );
     await salvarTokens(tokens);
+    if (tokens.papel) await guardarPapel(tokens.papel);
     return 'ok';
   } catch (e) {
     if (e instanceof ApiError && e.temporaria) return 'temporaria';
@@ -343,6 +360,7 @@ export const api = {
     );
     limparCacheLeituras();
     await salvarTokens(resposta);
+    await guardarPapel(resposta.papel);
     return resposta;
   },
 
@@ -415,7 +433,9 @@ export const api = {
       async () =>
         (
           await requisicao<{ exercicios: CatalogoExercicio[] }>(
-            '/api/app/v1/catalogo/',
+            papelAtual === 'instrutor'
+              ? '/api/app/v1/instrutor/catalogo/'
+              : '/api/app/v1/catalogo/',
           )
         ).exercicios ?? [],
       forcar,
@@ -433,14 +453,19 @@ export const api = {
     leituraComCache<NotificacoesResposta>(
       'notificacoes',
       () =>
-        requisicao<NotificacoesResposta>('/api/app/v1/notificacoes/'),
+        requisicao<NotificacoesResposta>(
+          papelAtual === 'instrutor'
+            ? '/api/app/v1/instrutor/notificacoes/'
+            : '/api/app/v1/notificacoes/'),
       forcar,
       10_000,
     ),
 
   marcarLidas: async (ids?: number[]) => {
     const resposta = await requisicao<{ nao_lidas?: number }>(
-      '/api/app/v1/notificacoes/lidas/',
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/notificacoes/lidas/'
+        : '/api/app/v1/notificacoes/lidas/',
       {
         method: 'POST',
         body: ids && ids.length > 0 ? { ids } : {},
@@ -555,5 +580,81 @@ export const api = {
       method: 'POST',
       body: {},
     });
+  },
+
+  // ---- App do instrutor (so alunos dele, sem financeiro) ----
+  instrutorEu: () =>
+    requisicao<{ papel: PapelApp; instrutor: UsuarioResumo }>(
+      '/api/app/v1/instrutor/eu/'),
+
+  instrutorInicio: (forcar = false) =>
+    leituraComCache<InstrutorInicio>(
+      'instrutor-inicio',
+      async () => {
+        const dados = await requisicao<InstrutorInicio>(
+          '/api/app/v1/instrutor/inicio/');
+        guardarCache('notificacoes', dados.notificacoes);
+        return dados;
+      },
+      forcar,
+    ),
+
+  alunoDoInstrutor: (codAluno: number, forcar = false) =>
+    leituraComCache<AlunoDetalheInstrutor>(
+      `instrutor-aluno-${codAluno}`,
+      () => requisicao<AlunoDetalheInstrutor>(
+        `/api/app/v1/instrutor/alunos/${codAluno}/`),
+      forcar,
+    ),
+
+  montarTreino: async (
+    codAluno: number,
+    dados: {
+      tipo_treino: string; dia_semana: string;
+      data_inicio: string; data_final: string;
+      objetivo?: string; observacoes?: string;
+      exercicios: ExercicioMontado[];
+    },
+  ) => {
+    const resposta = await requisicao<{
+      ok: boolean; cod_treino: number; mensagem: string;
+    }>(`/api/app/v1/instrutor/alunos/${codAluno}/treinos/`, {
+      method: 'POST', body: dados,
+    });
+    invalidarCache('instrutor-inicio', `instrutor-aluno-${codAluno}`);
+    return resposta;
+  },
+
+  salvarAvaliacao: async (
+    codAluno: number,
+    dados: {
+      data_avaliacao: string; peso: number;
+      altura: number | null; meta: number | null;
+      observacoes: string; validade_ate: string;
+    },
+  ) => {
+    const resposta = await requisicao<{ ok: boolean; mensagem: string }>(
+      `/api/app/v1/instrutor/alunos/${codAluno}/avaliacoes/`,
+      { method: 'POST', body: dados });
+    invalidarCache('instrutor-inicio', `instrutor-aluno-${codAluno}`);
+    return resposta;
+  },
+
+  contatoAluno: async (codAluno: number, email: string, telefone: string) => {
+    const resposta = await requisicao<{ ok: boolean; mensagem: string }>(
+      `/api/app/v1/instrutor/alunos/${codAluno}/contato/`,
+      { method: 'POST', body: { email, telefone } });
+    invalidarCache('instrutor-inicio', `instrutor-aluno-${codAluno}`);
+    return resposta;
+  },
+
+  presencaAula: async (aulaId: number, resultado: string) => {
+    const resposta = await requisicao<{
+      ok: boolean; status: string; mensagem: string;
+    }>(`/api/app/v1/instrutor/agenda/${aulaId}/presenca/`, {
+      method: 'POST', body: { resultado },
+    });
+    invalidarCache('instrutor-inicio', 'notificacoes');
+    return resposta;
   },
 };

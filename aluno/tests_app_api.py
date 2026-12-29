@@ -3,7 +3,8 @@
 Aluno entra com a mesma conta do web, recebe acesso curto +
 refresh rotativo revogavel e so enxerga os proprios dados.
 Reuso de refresh antigo revoga a familia; logout derruba
-tambem o acesso ainda valido; instrutor/admin nao entram.
+tambem o acesso ainda valido; admin nao entra e cada papel
+so abre as rotas dele.
 """
 
 import io
@@ -150,12 +151,14 @@ class AppLoginTests(AppApiBase):
         self.assertEqual(resposta.status_code, 401)
         self.assertNotIn("access_token", resposta.json())
 
-    def test_instrutor_nao_entra_no_app_do_aluno(self):
+    def test_instrutor_entra_no_app_com_papel_proprio(self):
+        # App do instrutor: entra, mas o token e de instrutor
+        # (nao abre as rotas do aluno; ver tests_app_instrutor).
         with patch.object(base, "supabase", self.fake()):
             resposta = self.post_json("app_login", {
                 "username": "igor-app", "password": "senha-forte-1"})
-        self.assertEqual(resposta.status_code, 403)
-        self.assertNotIn("access_token", resposta.json())
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(resposta.json()["papel"], "instrutor")
 
     def test_sem_token_e_token_lixo_recusados(self):
         self.assertEqual(

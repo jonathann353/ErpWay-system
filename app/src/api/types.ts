@@ -26,7 +26,10 @@ export interface Tokens {
 }
 
 export interface LoginResposta extends Tokens {
-  aluno: AlunoResumo;
+  papel: PapelApp;
+  usuario: UsuarioResumo;
+  aluno: UsuarioResumo;
+  instrutor: UsuarioResumo;
 }
 
 export interface Plano {
@@ -248,4 +251,86 @@ export interface InicioResposta {
   avaliacoes: AvaliacoesResposta;
   pagamentos: PagamentosResposta;
   notificacoes: NotificacoesResposta;
+}
+
+/** Identidade do app por papel: aluno ou instrutor. */
+export type PapelApp = 'aluno' | 'instrutor';
+export interface UsuarioResumo {
+  papel: PapelApp;
+  cod_aluno: number | null;
+  cod_instrutor: number | null;
+  nome: string;
+  academia_nome: string;
+  foto_url?: string | null;
+}
+
+export interface AvaliacaoBase {
+  altura: number | null;
+  meta: number | null;
+  observacoes: string;
+}
+
+/** Aluno na visao do instrutor: sem documento, sem financeiro. */
+export interface AlunoDoInstrutor {
+  cod_aluno: number;
+  nome: string;
+  status: string;
+  email: string | null;
+  telefone: string | null;
+  objetivo: string | null;
+  foto_url: string | null;
+  treino_validade: string;
+  avaliacao_base: AvaliacaoBase | null;
+}
+
+export interface AulaExperimental {
+  id: number;
+  nome: string;
+  email: string;
+  telefone: string;
+  tipo_label: string;
+  data_br: string;
+  hora_curta: string;
+  objetivo: string;
+  observacoes: string;
+  status_key: string;
+  status_label: string;
+  plano_nome: string;
+}
+
+export interface InstrutorInicio {
+  instrutor: UsuarioResumo & { cod_instrutor: number };
+  kpis: {
+    alunos_total: number;
+    alunos_ativos: number;
+    alunos_inativos: number;
+    treinos_total: number;
+    avaliacoes_total: number;
+    avaliacoes_mes: number;
+    notificacoes_nao_lidas: number;
+  };
+  treinos_semana: { labels: string[]; valores: number[]; fonte: string };
+  kpi_validade: Record<string, unknown>;
+  pendencias_treino: Record<string, unknown>;
+  kpi_aulas: Record<string, number | null>;
+  kpi_conferencia: Record<string, unknown>;
+  alunos: AlunoDoInstrutor[];
+  agenda: AulaExperimental[];
+  agenda_disponivel: boolean;
+  notificacoes: NotificacoesResposta;
+  erro?: string;
+}
+
+export interface AlunoDetalheInstrutor {
+  aluno: AlunoDoInstrutor;
+  treinos: Treino[];
+  avaliacoes: AvaliacoesResposta;
+}
+
+export interface ExercicioMontado {
+  nome_exercicio: string;
+  serie: number;
+  repeticoes: number;
+  intervalo: string;
+  carga: number | null;
 }

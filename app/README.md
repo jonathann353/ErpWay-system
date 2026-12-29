@@ -1,6 +1,7 @@
-# WayGym — app do aluno (React Native + Expo)
+# WayGym — app do aluno e do instrutor (React Native + Expo)
 
-App do aluno do WayGym, com experiência nativa (não é a página web
+App do aluno e do instrutor do WayGym (mesmo app, abas por papel
+no login), com experiência nativa (não é a página web
 encolhida): barra inferior flutuante com indicador animado e deslize
 para trocar de aba, início com anel de progresso e KPIs, treino
 imersivo exercício a exercício (GIF grande, deslize, timer de descanso
@@ -44,7 +45,12 @@ grafite/preto + amarelo WayGym.
    Celular e máquina precisam estar na **mesma rede Wi-Fi**.
 6. **Escaneie o QR Code** que aparece no terminal com a câmera do celular
    (Android: pelo próprio Expo Go). O app abre no aparelho.
-7. Entre com o usuário/senha de um aluno cadastrado no ERP. No terminal
+7. Entre com o usuário/senha de um aluno ou de um instrutor
+   cadastrado no ERP: o app abre nas abas do papel (aluno:
+   Início/Treino/Pagar/Configuração; instrutor:
+   Início/Alunos/Agenda/Configuração, sino de avisos no
+   cabeçalho, montar treino com catálogo GIF, avaliação com
+   altura fixa da primeira e agenda experimental com presença). No terminal
    do `runserver` deve aparecer a linha `POST /api/app/v1/login/`.
 
 ### Se o login não chegar ao servidor

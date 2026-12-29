@@ -28,24 +28,47 @@ import ConquistasScreen from './src/screens/ConquistasScreen';
 import MeusDadosScreen from './src/screens/MeusDadosScreen';
 import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
+import {
+  InstrutorAgendaScreen,
+  InstrutorAlunoScreen,
+  InstrutorAlunosScreen,
+  InstrutorConfiguracaoScreen,
+  InstrutorInicioScreen,
+} from './src/screens/InstrutorScreens';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 
 // Menu inferior: Inicio, Treino, Pagar, Configuracao (a antiga
 // "Mais"). Avisos so no sino do cabecalho, conquistas no trofeu
 // ao lado do sino, perfil pela foto e evolucao em tela propria.
-type Aba = 'inicio' | 'treino' | 'pagar' | 'configuracao';
+type Aba =
+  | 'inicio'
+  | 'treino'
+  | 'pagar'
+  | 'alunos'
+  | 'agenda'
+  | 'configuracao';
 type TelaExtra =
   | 'catalogo'
   | 'evolucao'
   | 'avisos'
   | 'conquistas'
   | 'meusdados'
+  | 'aluno-instrutor'
   | null;
 
-const ABAS: { id: Aba; rotulo: string; icone: string }[] = [
+// Aluno: Inicio, Treino, Pagar, Configuracao. Instrutor:
+// Inicio, Alunos, Agenda, Configuracao (previa aprovada).
+// Avisos nos dois papeis so no sino do cabecalho.
+const ABAS_ALUNO: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
   { id: 'pagar', rotulo: 'Pagar', icone: '◆' },
+  { id: 'configuracao', rotulo: 'Configuração', icone: '⚙' },
+];
+const ABAS_INSTRUTOR: { id: Aba; rotulo: string; icone: string }[] = [
+  { id: 'inicio', rotulo: 'Início', icone: '⌂' },
+  { id: 'alunos', rotulo: 'Alunos', icone: '👥' },
+  { id: 'agenda', rotulo: 'Agenda', icone: '📅' },
   { id: 'configuracao', rotulo: 'Configuração', icone: '⚙' },
 ];
 
@@ -108,12 +131,15 @@ function Abertura() {
 }
 
 function Conteudo() {
-  const { aluno, restaurando, bloqueado } = useAuth();
+  const { aluno, usuario, restaurando, bloqueado } = useAuth();
+  const ehInstrutor = usuario?.papel === 'instrutor';
+  const ABAS = ehInstrutor ? ABAS_INSTRUTOR : ABAS_ALUNO;
   const [aba, setAba] = useState<Aba>('inicio');
   const [extra, setExtra] = useState<TelaExtra>(null);
   const [naoLidas, setNaoLidas] = useState(0);
   const [avisoNovo, setAvisoNovo] = useState<string | null>(null);
   const [perfilAberto, setPerfilAberto] = useState(false);
+  const [codAlunoInstrutor, setCodAlunoInstrutor] = useState<number | null>(null);
   const [resumo, setResumo] = useState<{
     planoNome: string | null;
     planoValor: string | null;
@@ -127,6 +153,8 @@ function Conteudo() {
   abaRef.current = aba;
   const extraRef = useRef<TelaExtra>(null);
   extraRef.current = extra;
+  const abasRef = useRef(ABAS);
+  abasRef.current = ABAS;
 
   const transicao = useRef(new Animated.Value(1)).current;
   const indicador = useRef(new Animated.Value(0)).current;
@@ -164,7 +192,7 @@ function Conteudo() {
       tension: 90,
       useNativeDriver: true,
     }).start();
-  }, [aba, indicador]);
+  }, [aba, indicador, ABAS]);
 
   useEffect(() => {
     Animated.spring(faixa, {
@@ -187,9 +215,10 @@ function Conteudo() {
         Math.abs(g.dx) > Math.abs(g.dy) * 2.2,
       onPanResponderRelease: (_e, g) => {
         if (Math.abs(g.dx) < 72) return;
-        const atual = ABAS.findIndex((a) => a.id === abaRef.current);
+        const abas = abasRef.current;
+        const atual = abas.findIndex((a) => a.id === abaRef.current);
         const destino = g.dx < 0 ? atual + 1 : atual - 1;
-        const abaDestino = ABAS[destino];
+        const abaDestino = abas[destino];
         if (abaDestino) trocarRef.current(abaDestino.id);
       },
     }),
@@ -238,7 +267,7 @@ function Conteudo() {
   // Resumo para o card de perfil (foto no cabecalho): mesma
   // leitura em cache da abertura, sem chamada extra pesada.
   useEffect(() => {
-    if (!aluno || bloqueado) return;
+    if (!aluno || bloqueado || ehInstrutor) return;
     let ativo = true;
     api
       .inicio()
@@ -256,7 +285,7 @@ function Conteudo() {
     return () => {
       ativo = false;
     };
-  }, [aluno, bloqueado]);
+  }, [aluno, bloqueado, ehInstrutor]);
 
   // Pre-carrega o catalogo em segundo plano: abrir o catalogo
   // depois e instantaneo (cache de 10 min no cliente).
@@ -273,6 +302,11 @@ function Conteudo() {
     const relogio = setTimeout(() => setAvisoNovo(null), 8000);
     return () => clearTimeout(relogio);
   }, [avisoNovo]);
+
+  useEffect(() => {
+    if (usuario && !ABAS.some((a) => a.id === aba)) setAba('inicio');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usuario?.papel]);
 
   if (restaurando) return <Abertura />;
   if (!aluno) return <LoginScreen />;
@@ -304,6 +338,7 @@ function Conteudo() {
             </Text>
           </View>
         </Pressable>
+        {!ehInstrutor ? (
         <Pressable
           style={[
             styles.sino,
@@ -316,6 +351,7 @@ function Conteudo() {
         >
           <Text style={styles.sinoIcone}>🏆</Text>
         </Pressable>
+        ) : null}
         <Pressable
           style={[
             styles.sino,
@@ -419,6 +455,36 @@ function Conteudo() {
               <MeusDadosScreen />
             )}
           </View>
+        ) : extra === 'aluno-instrutor' && codAlunoInstrutor !== null ? (
+          <InstrutorAlunoScreen
+            codAluno={codAlunoInstrutor}
+            aoVoltar={() => setExtra(null)}
+          />
+        ) : ehInstrutor && aba === 'inicio' ? (
+          <InstrutorInicioScreen
+            aoAbrirAluno={(cod) => {
+              setCodAlunoInstrutor(cod);
+              setExtra('aluno-instrutor');
+            }}
+            aoAbrirAlunos={() => trocarAba('alunos')}
+            aoAbrirAgenda={() => trocarAba('agenda')}
+          />
+        ) : ehInstrutor && aba === 'alunos' ? (
+          <InstrutorAlunosScreen
+            aoAbrirAluno={(cod) => {
+              setCodAlunoInstrutor(cod);
+              setExtra('aluno-instrutor');
+            }}
+          />
+        ) : ehInstrutor && aba === 'agenda' ? (
+          <InstrutorAgendaScreen />
+        ) : ehInstrutor ? (
+          <InstrutorConfiguracaoScreen
+            aoAbrirAlunos={() => trocarAba('alunos')}
+            aoAbrirAgenda={() => trocarAba('agenda')}
+            aoAbrirCatalogo={() => setExtra('catalogo')}
+            aoAbrirAvisos={() => setExtra('avisos')}
+          />
         ) : aba === 'inicio' ? (
           <HomeScreen
             aoAbrirTreino={() => trocarAba('treino')}
@@ -469,26 +535,28 @@ function Conteudo() {
                 {aluno.academia_nome || 'WayGym'}
               </Text>
               <View style={styles.perfilSelos}>
-                {resumo?.status ? (
+                {ehInstrutor ? <Selo texto="Instrutor" tom="amarelo" /> : null}
+                {!ehInstrutor && resumo?.status ? (
                   <Selo texto={resumo.status} tom="neutro" />
                 ) : null}
-                {resumo?.planoNome ? (
+                {!ehInstrutor && resumo?.planoNome ? (
                   <Selo
                     texto={`Plano ${resumo.planoNome}${resumo.planoValor ? ` · R$ ${resumo.planoValor.replace(/^R\$\s*/, '')}` : ''}`}
                     tom="amarelo"
                   />
                 ) : null}
               </View>
-              {resumo?.instrutor ? (
+              {!ehInstrutor && resumo?.instrutor ? (
                 <Text style={styles.perfilAcademia}>
                   Instrutor: {resumo.instrutor}
                 </Text>
               ) : null}
               <Botao
-                texto="Meus dados"
+                texto={ehInstrutor ? 'Configuração' : 'Meus dados'}
                 aoTocar={() => {
                   setPerfilAberto(false);
-                  setExtra('meusdados');
+                  if (ehInstrutor) trocarAba('configuracao');
+                  else setExtra('meusdados');
                 }}
               />
             </Card>
