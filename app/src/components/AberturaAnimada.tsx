@@ -146,63 +146,6 @@ function Particula({
   );
 }
 
-function Anel({
-  indice,
-  reduzido,
-}: {
-  indice: number;
-  reduzido: boolean;
-}) {
-  const giro = useRef(new Animated.Value(0)).current;
-  // Tres ovais centrados, cada um girando para um lado:
-  // horario, anti-horario e horario, em ritmos diferentes.
-  const largura = 240 + indice * 85;
-  const altura = Math.round(largura * 0.46);
-  const sentido = indice === 1 ? -1 : 1;
-  const inclinacaoInicial = [-24, 18, -12][indice] ?? 0;
-  useEffect(() => {
-    if (reduzido) return;
-    const loopGiro = Animated.loop(
-      Animated.timing(giro, {
-        toValue: 1,
-        duration: 14000 + indice * 4000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
-    );
-    loopGiro.start();
-    return () => loopGiro.stop();
-  }, [giro, indice, reduzido]);
-  return (
-    <Animated.View
-      style={[
-        styles.anel,
-        {
-          width: largura,
-          height: altura,
-          marginLeft: -largura / 2,
-          marginTop: -altura / 2,
-          borderRadius: altura / 2,
-          borderColor: `rgba(255,208,0,${0.2 - indice * 0.045})`,
-          transform: [
-            {
-              rotate: reduzido
-                ? `${inclinacaoInicial}deg`
-                : giro.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [
-                      `${inclinacaoInicial}deg`,
-                      `${inclinacaoInicial + sentido * 360}deg`,
-                    ],
-                  }),
-            },
-          ],
-        },
-      ]}
-    />
-  );
-}
-
 function Particulas({ reduzido }: { reduzido: boolean }) {
   const { height } = useWindowDimensions();
   // Web: 150 pontos, z entre 0.3 e 2.3, tamanho ate 2 e
@@ -222,9 +165,6 @@ function Particulas({ reduzido }: { reduzido: boolean }) {
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {pontos.map((ponto, i) => (
         <Particula key={i} ponto={ponto} altura={height} reduzido={reduzido} />
-      ))}
-      {[0, 1, 2].map((anel) => (
-        <Anel key={anel} indice={anel} reduzido={reduzido} />
       ))}
     </View>
   );
@@ -675,15 +615,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.9,
     shadowRadius: 6,
     elevation: 2,
-  },
-  anel: {
-    position: 'absolute',
-    left: '50%',
-    top: '50%',
-    borderWidth: 1,
-    shadowColor: AMARELO,
-    shadowOpacity: 0.5,
-    shadowRadius: 8,
   },
   centro: {
     width: '100%',

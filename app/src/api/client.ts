@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import {
-  manipulateAsync,
+  ImageManipulator,
   SaveFormat,
 } from 'expo-image-manipulator';
 import type {
@@ -325,26 +325,39 @@ export function urlFoto(fotoUrl?: string | null): string | null {
   return fotoUrl.startsWith('http') ? fotoUrl : `${API_URL}${fotoUrl}`;
 }
 
-// Foto de celular moderno tem 8000px e varios MB: sem
-// redimensionar, o envio estoura o tempo e vira "Sem conexao".
-// Reduz para lado <= 1024px JPEG antes de enviar.
+// Foto de celular moderno tem 8000px e varios MB, as vezes
+// em HEIC: enviar o original estoura o tempo ou o servidor
+// recusa o formato, e vira "Sem conexao". Sempre normaliza
+// para JPEG de ate 512px (o servidor guarda 512px) com a API
+// atual do manipulador, limitando a decodificacao na abertura
+// para nao estourar a memoria com a foto em tamanho cheio.
 async function reduzirFoto(
   uri: string,
   largura?: number,
   altura?: number,
 ): Promise<string> {
-  const maior = Math.max(largura ?? 0, altura ?? 0);
-  if (maior > 0 && maior <= 1024) return uri;
+  const contexto = ImageManipulator.manipulate(uri, {
+    maxWidth: 1024,
+    maxHeight: 1024,
+  });
   try {
-    const reduzida = await manipulateAsync(
-      uri,
-      [{ resize: (largura ?? 0) >= (altura ?? 0)
-        ? { width: 1024 } : { height: 1024 } }],
-      { compress: 0.7, format: SaveFormat.JPEG },
+    contexto.resize(
+      (largura ?? 0) >= (altura ?? 0)
+        ? { width: 512 }
+        : { height: 512 },
     );
-    return reduzida.uri;
-  } catch {
-    return uri; // servidor tambem reduz; nao trava o envio
+    const imagem = await contexto.renderAsync();
+    try {
+      const salva = await imagem.saveAsync({
+        compress: 0.8,
+        format: SaveFormat.JPEG,
+      });
+      return salva.uri;
+    } finally {
+      imagem.release();
+    }
+  } finally {
+    contexto.release();
   }
 }
 
@@ -353,38 +366,65 @@ async function requisicaoFoto(
   largura?: number,
   altura?: number,
 ): Promise<{ foto_url: string; mensagem: string }> {
-  const uri = await reduzirFoto(uriOriginal, largura, altura);
-  const formulario = new FormData();
-  const nome = uri.split('/').pop() || 'foto.jpg';
-  const extensao = nome.split('.').pop()?.toLowerCase() ?? 'jpg';
-  const tipo =
-    extensao === 'png' ? 'image/png' : extensao === 'webp' ? 'image/webp' : 'image/jpeg';
-  formulario.append('foto', { uri, name: nome, type: tipo } as unknown as Blob);
-  const controle = new AbortController();
-  const relogio = setTimeout(() => controle.abort(), 90000);
-  let resposta: Response;
+  let uri: string;
   try {
-    resposta = await fetch(
-      `${API_URL}${papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/eu/foto/'
-        : '/api/app/v1/eu/foto/'}`, {
-      method: 'POST',
-      headers: { ...cabecalhoAutorizacao() },
-      body: formulario,
-      signal: controle.signal,
-    });
+    uri = await reduzirFoto(uriOriginal, largura, altura);
   } catch {
-    throw new ApiError('Sem conexão para enviar a foto. Tente de novo.', 0);
-  } finally {
-    clearTimeout(relogio);
+    throw new ApiError(
+      'Não foi possível preparar essa foto no aparelho. ' +
+        'Escolha outra foto e tente de novo.',
+      0,
+    );
   }
-  const dados = (await resposta.json().catch(() => null)) as
-    | { foto_url?: string; mensagem?: string; erro?: string }
-    | null;
-  if (!resposta.ok) {
-    throw new ApiError(dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`, resposta.status);
+  const caminho = papelAtual === 'instrutor'
+    ? '/api/app/v1/instrutor/eu/foto/'
+    : '/api/app/v1/eu/foto/';
+  // Servidor gratuito pode estar acordando: falha de rede
+  // tenta de novo com formulario novo, em vez de desistir
+  // na primeira e mostrar "Sem conexao".
+  let ultimoErro: unknown = null;
+  for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+    if (tentativa > 0) {
+      await new Promise((resolver) =>
+        setTimeout(resolver, tentativa * 2500));
+    }
+    const formulario = new FormData();
+    formulario.append(
+      'foto',
+      { uri, name: 'foto.jpg', type: 'image/jpeg' } as unknown as Blob,
+    );
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), 90000);
+    let resposta: Response;
+    try {
+      resposta = await fetch(`${API_URL}${caminho}`, {
+        method: 'POST',
+        headers: { ...cabecalhoAutorizacao() },
+        body: formulario,
+        signal: controle.signal,
+      });
+    } catch (erro) {
+      ultimoErro = erro;
+      continue;
+    } finally {
+      clearTimeout(relogio);
+    }
+    const dados = (await resposta.json().catch(() => null)) as
+      | { foto_url?: string; mensagem?: string; erro?: string }
+      | null;
+    if (!resposta.ok) {
+      throw new ApiError(
+        dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`,
+        resposta.status,
+      );
+    }
+    return {
+      foto_url: dados?.foto_url ?? '',
+      mensagem: dados?.mensagem ?? 'Foto atualizada.',
+    };
   }
-  return { foto_url: dados?.foto_url ?? '', mensagem: dados?.mensagem ?? 'Foto atualizada.' };
+  void ultimoErro;
+  throw new ApiError('Sem conexão para enviar a foto. Tente de novo.', 0);
 }
 
 /** Download autenticado em texto (exportar meus dados). */

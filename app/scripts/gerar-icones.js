@@ -67,94 +67,33 @@ function desenharW(pixel, x, y, pontos, espessura, cor) {
   return alfa > 0 ? misturar(pixel, cor, alfa) : pixel;
 }
 
-function desenharAnel(pixel, x, y, raioX, raioY, espessura, alfaMaximo) {
-  const normalizado = Math.hypot((x - 0.5) / raioX, (y - 0.5) / raioY);
-  const distancia = Math.abs(normalizado - 1) * Math.min(raioX, raioY);
-  const alfa = cobertura(distancia, espessura) * alfaMaximo;
-  return alfa > 0 ? misturar(pixel, AMARELO, alfa) : pixel;
-}
-
-
-function desenharAnelRotacionado(pixel, x, y, raioX, raioY, angulo, espessura, alfaMaximo) {
-  const dx = x - 0.5;
-  const dy = y - 0.5;
-  const cos = Math.cos(angulo);
-  const sen = Math.sin(angulo);
-  const rx = dx * cos + dy * sen;
-  const ry = -dx * sen + dy * cos;
-  const normalizado = Math.hypot(rx / raioX, ry / raioY);
-  const distancia = Math.abs(normalizado - 1) * Math.min(raioX, raioY);
-  const alfa = cobertura(distancia, espessura) * alfaMaximo;
-  return alfa > 0 ? misturar(pixel, AMARELO, alfa) : pixel;
-}
-
-function distanciaPlaca(x, y, metade, raio) {
-  const qx = Math.abs(x - 0.5) - (metade - raio);
-  const qy = Math.abs(y - 0.5) - (metade - raio);
-  const fora = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-  const dentro = Math.min(Math.max(qx, qy), 0);
-  return fora + dentro - raio;
-}
-
-function desenharPlaca(pixel, x, y, metade, raio) {
-  const distancia = distanciaPlaca(x, y, metade, raio);
-  const preenchimento = cobertura(distancia, 0);
-  if (preenchimento > 0) {
-    const luz = Math.max(0, 1 - Math.hypot(x - 0.38, y - 0.3) / 0.72);
-    let placa = misturar([13, 13, 16, 255], [38, 38, 46, 255], luz * 0.72);
-    placa = misturar(placa, AMARELO, luz * luz * 0.08);
-    pixel = misturar(pixel, placa, preenchimento);
-  }
-  const borda = cobertura(Math.abs(distancia), 0.006);
-  if (borda > 0) pixel = misturar(pixel, AMARELO, borda * 0.92);
-  const brilhoInterno = cobertura(Math.abs(distancia + 0.018), 0.0025);
-  if (brilhoInterno > 0) pixel = misturar(pixel, AMARELO_CLARO, brilhoInterno * 0.28);
-  return pixel;
-}
 
 function pixelIcone(x, y) {
-  const diagonal = (x + y) / 2;
-  let pixel = misturar(GRAFITE_ESCURO, GRAFITE_CLARO, diagonal);
-  const brilho = Math.max(0, 1 - Math.hypot(x - 0.5, y - 0.4) / 0.66);
-  pixel = misturar(pixel, AMARELO, brilho * brilho * 0.16);
-  // Orbitas ovais cruzadas, como os aneis da abertura.
-  pixel = desenharAnelRotacionado(pixel, x, y, 0.46, 0.21, -0.42, 0.004, 0.5);
-  pixel = desenharAnelRotacionado(pixel, x, y, 0.46, 0.21, 0.42, 0.0035, 0.34);
-  pixel = desenharAnelRotacionado(pixel, x, y, 0.4, 0.32, 0.08, 0.003, 0.2);
-  // Placa grafite arredondada com borda amarela: o W ganha
-  // presenca e leitura mesmo no tamanho pequeno do menu.
-  pixel = desenharPlaca(pixel, x, y, 0.335, 0.105);
+  // Icone simples, pedido dele: so o W amarelo sobre grafite.
+  // Sem orbitas, sem placa, sem sombra e sem brilho.
+  let pixel = [11, 11, 13, 255];
   const pontos = [
-    [0.245, 0.315],
-    [0.37, 0.705],
-    [0.5, 0.43],
-    [0.63, 0.705],
-    [0.755, 0.315],
+    [0.22, 0.29],
+    [0.365, 0.72],
+    [0.5, 0.42],
+    [0.635, 0.72],
+    [0.78, 0.29],
   ];
-  const sombraPontos = pontos.map(([px, py]) => [px, py + 0.02]);
-  pixel = desenharW(pixel, x, y, sombraPontos, 0.05, [0, 0, 0, 255]);
-  const corW = misturar(AMARELO, AMARELO_CLARO, 1 - y);
-  pixel = desenharW(pixel, x, y, pontos, 0.048, corW);
+  pixel = desenharW(pixel, x, y, pontos, 0.052, AMARELO);
   return pixel;
 }
 
 function pixelAdaptativo(x, y) {
-  // Foreground do icone adaptativo: transparente e com o W
-  // dentro da zona segura (o Android recorta as bordas).
+  // Foreground adaptativo: so o W amarelo, transparente,
+  // dentro da zona segura do recorte do Android.
   let pixel = TRANSPARENTE.slice();
-  pixel = desenharAnelRotacionado(pixel, x, y, 0.36, 0.17, -0.42, 0.004, 0.55);
-  pixel = desenharAnelRotacionado(pixel, x, y, 0.36, 0.17, 0.42, 0.0035, 0.38);
-  pixel = desenharPlaca(pixel, x, y, 0.285, 0.09);
   const pontos = [
-    [0.305, 0.36],
-    [0.405, 0.66],
-    [0.5, 0.455],
-    [0.595, 0.66],
-    [0.695, 0.36],
+    [0.29, 0.35],
+    [0.4, 0.67],
+    [0.5, 0.45],
+    [0.6, 0.67],
+    [0.71, 0.35],
   ];
-  const corW = misturar(AMARELO, AMARELO_CLARO, 1 - y);
-  // Em fundo transparente, misturar precisa partir do amarelo
-  // com alfa proporcional a cobertura.
   let menor = Infinity;
   for (let i = 0; i < pontos.length - 1; i += 1) {
     menor = Math.min(
@@ -166,9 +105,9 @@ function pixelAdaptativo(x, y) {
       ),
     );
   }
-  const alfa = cobertura(menor, 0.042);
+  const alfa = cobertura(menor, 0.045);
   if (alfa > 0) {
-    pixel = [corW[0], corW[1], corW[2], Math.round(255 * alfa)];
+    pixel = [AMARELO[0], AMARELO[1], AMARELO[2], Math.round(255 * alfa)];
   }
   return pixel;
 }

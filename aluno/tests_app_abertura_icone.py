@@ -162,23 +162,16 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # Abertura nao usa o nome da academia (web e fixo).
         self.assertIn("abertura ? 'Way Systems'", componente)
 
-    def test_particulas_e_aneis_como_web(self):
+    def test_particulas_sem_ovais(self):
         componente = _ler("app/src/components/AberturaAnimada.tsx")
         # 150 particulas subindo, nao 42 pulsando no lugar.
         self.assertIn("length: 150", componente)
         self.assertNotIn("length: 42", componente)
-        # Tres ovais, cada um girando para um lado.
-        self.assertIn("240 + indice * 85", componente)
-        self.assertIn("largura * 0.46", componente)
-        self.assertIn("width: largura", componente)
-        self.assertIn("height: altura", componente)
-        self.assertIn("borderRadius: altura / 2", componente)
-        self.assertIn("indice === 1 ? -1 : 1", componente)
-        self.assertIn("sentido * 360", componente)
-        self.assertIn("14000 + indice * 4000", componente)
-        self.assertNotIn("190 + indice * 75", componente)
+        # Pedido dele: tirar os ovais da animacao.
+        self.assertNotIn("function Anel", componente)
+        self.assertNotIn("styles.anel", componente)
+        self.assertNotIn("240 + indice * 85", componente)
         self.assertIn("Inter_900Black", componente)
-        self.assertIn("top: '50%'", componente)
         self.assertNotIn("top: '42%'", componente)
 
     def test_tamanhos_cores_e_vinheta_como_web(self):
@@ -204,23 +197,31 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # Chave nova: propaganda aparece mesmo p/ quem fechou
         # o banner antigo (escondido por 14 dias).
         js = _ler("static/js/banner-app.js")
-        self.assertIn("banner-app-propaganda-fechado-ate", js)
-        # App redimensiona a foto antes de enviar (<=1024px).
+        self.assertIn("banner-app-propaganda-v2-fechado-ate", js)
+        # App normaliza a foto p/ JPEG 512px antes de enviar,
+        # com a API atual e nova tentativa em falha de rede.
         cliente = _ler("app/src/api/client.ts")
         self.assertIn("expo-image-manipulator", cliente)
-        self.assertIn("manipulateAsync", cliente)
-        self.assertIn("1024", cliente)
+        self.assertIn("ImageManipulator.manipulate", cliente)
+        self.assertNotIn("manipulateAsync", cliente)
+        self.assertIn("maxWidth: 1024", cliente)
+        self.assertIn("tentativa < 3", cliente)
         imagens = _ler("aluno/dominios/core/imagens.py")
         self.assertIn("15 * 1024 * 1024", imagens)
         self.assertIn("12000", imagens)
-        self.assertIn("createImageBitmap", _ler("templates/lgpd/meus_dados.html"))
+        meus_dados = _ler("templates/lgpd/meus_dados.html")
+        self.assertIn("createImageBitmap", meus_dados)
+        # Foto HEIC do celular entra e e reduzida no navegador.
+        self.assertIn("image/heic", meus_dados)
 
 
-class IconeMelhoradoTests(SimpleTestCase):
-    def test_icone_placa_orbitas_e_w_forte(self):
+class IconeSimplesTests(SimpleTestCase):
+    def test_icone_so_w_sem_orbitas_placa_sombra(self):
         script = _ler("app/scripts/gerar-icones.js")
-        self.assertIn("function desenharPlaca", script)
-        self.assertIn("function desenharAnelRotacionado", script)
-        self.assertIn("desenharPlaca(pixel, x, y, 0.335", script)
-        self.assertIn("desenharPlaca(pixel, x, y, 0.285", script)
-        self.assertIn("pontos, 0.048, corW", script)
+        self.assertIn("function pixelIcone", script)
+        self.assertIn("function pixelAdaptativo", script)
+        # Pedido dele: icone estranho fora; so W amarelo.
+        self.assertNotIn("desenharPlaca", script)
+        self.assertNotIn("AnelRotacionado", script)
+        self.assertNotIn("Orbitas", script)
+        self.assertIn("pontos, 0.052, AMARELO", script)
