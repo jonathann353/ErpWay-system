@@ -100,11 +100,10 @@ function Kpi({
 
 
 function IndicadorTendencia({ delta }: { delta: number | undefined }) {
-  if (delta === undefined) return null;
-  if (delta === 0) return <Text style={styles.tendenciaNeutra}>● 0</Text>;
+  if (!delta) return null;
   return (
     <Text style={delta > 0 ? styles.tendenciaSobe : styles.tendenciaDesce}>
-      {delta > 0 ? `▲ +${delta}` : `▼ ${delta}`}
+      {delta > 0 ? '▲' : '▼'}
     </Text>
   );
 }
@@ -127,14 +126,16 @@ function KpiAgrupado({
     <Card style={styles.kpi}>
       <Text style={styles.kpiRotulo}>{rotulo}</Text>
       <Text style={styles.kpiValor}>{total}</Text>
-      {subitens.map((sub) => (
-        <View key={sub.rotulo} style={styles.kpiSubLinha}>
-          <IndicadorTendencia delta={sub.delta} />
-          <Text style={styles.kpiSub}>
-            {sub.rotulo}: {sub.valor}
-          </Text>
-        </View>
-      ))}
+      <View style={styles.kpiSubGrade}>
+        {subitens.map((sub) => (
+          <View key={sub.rotulo} style={styles.kpiSubColuna}>
+            <Text style={styles.kpiSub}>
+              {sub.rotulo}: {sub.valor}
+            </Text>
+            <IndicadorTendencia delta={sub.delta} />
+          </View>
+        ))}
+      </View>
       <Text style={styles.kpiNota}>▲▼ vs. 7 dias atrás</Text>
     </Card>
   );
@@ -452,7 +453,7 @@ export function InstrutorInicioScreen({
               total={dados.kpi_conferencia.disponivel
                 ? String(dados.kpi_conferencia.total) : '—'}
               subitens={dados.kpi_conferencia.disponivel ? [
-                { rotulo: 'aguardando seu OK',
+                { rotulo: 'aguardando OK',
                   valor: dados.kpi_conferencia.aguardando_ok,
                   delta: dados.kpi_conferencia.tendencia_7d?.aguardando_ok },
                 { rotulo: 'divergências',
@@ -1700,12 +1701,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   pontinhoAtivo: { backgroundColor: colors.accent, width: 22 },
-  kpiSubLinha: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  kpiSubGrade: {
+    flexDirection: 'row', flexWrap: 'wrap',
+    columnGap: spacing.sm, rowGap: 2,
+  },
+  kpiSubColuna: {
+    width: '46%', flexGrow: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+  },
   kpiSub: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   kpiNota: { color: colors.mutedFraco, fontSize: 10, fontWeight: '700' },
   tendenciaSobe: { color: colors.danger, fontSize: 12, fontWeight: '900' },
   tendenciaDesce: { color: colors.success, fontSize: 12, fontWeight: '900' },
-  tendenciaNeutra: { color: colors.mutedFraco, fontSize: 12, fontWeight: '900' },
   pizzaLinha: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   pizzaCaixa: { width: 144, height: 144 },
   pizzaPonto: { position: 'absolute', width: 14, height: 14, borderRadius: 7 },
@@ -1722,8 +1729,10 @@ const styles = StyleSheet.create({
   pizzaLegendaCor: { width: 12, height: 12, borderRadius: 6 },
   pizzaLegendaTexto: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1 },
   pizzaLegendaValor: { color: colors.text, fontSize: 15, fontWeight: '900' },
-  kpi: { width: '48%', flexGrow: 1, gap: 2 },
-  kpiRotulo: { color: colors.muted, fontSize: 13, fontWeight: '800' },
+  kpi: { width: '48%', flexGrow: 1, height: 188, gap: 2 },
+  kpiRotulo: {
+    color: colors.muted, fontSize: 13, fontWeight: '800', minHeight: 34,
+  },
   kpiValor: { color: colors.text, fontSize: 30, fontWeight: '900' },
   kpiDetalhe: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   lista: { gap: spacing.sm },
