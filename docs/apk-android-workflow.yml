@@ -59,6 +59,10 @@ jobs:
         working-directory: app
         run: npm run typecheck
 
+      - name: Gerar icone do app
+        working-directory: app
+        run: npm run gerar-icones
+
       - name: Gerar projeto Android
         working-directory: app
         run: npx expo prebuild --platform android --no-install

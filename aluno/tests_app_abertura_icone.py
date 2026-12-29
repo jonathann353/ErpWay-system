@@ -1,0 +1,94 @@
+"""Abertura animada do app por papel e icone no menu.
+
+Entrada na versao 1 (particulas/aneis, 10s pulavel), aluno na
+versao 2 (barra/placas), instrutor na versao 3 (grade W +
+grafico) e admin na variacao da 1, como no web. Icone W
+grafite/amarelo gerado por script (o PNG nao vai no repo) e
+apontado no app.json, para o menu do celular nao mostrar o
+robo padrao do Android.
+"""
+
+import json
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase
+
+RAIZ = Path(settings.BASE_DIR)
+
+
+def _ler(caminho):
+    return (RAIZ / caminho).read_text()
+
+
+class AberturaAppTests(SimpleTestCase):
+    def test_variantes_por_papel_como_no_web(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        self.assertIn("abertura: 'particulas'", componente)
+        self.assertIn("admin: 'particulas'", componente)
+        self.assertIn("instrutor: 'grade'", componente)
+        self.assertIn("aluno: 'barra'", componente)
+        # Grade 7x5 formando W e placas do haltere.
+        self.assertIn("length: 35", componente)
+        self.assertIn("'20'", componente)
+        self.assertIn("Particulas", componente)
+
+    def test_duracoes_e_pular(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        self.assertIn("DURACAO_ABERTURA_MS = 10000", componente)
+        self.assertIn("instrutor: 3000", componente)
+        self.assertIn("aluno: 2600", componente)
+        app = _ler("app/App.tsx")
+        self.assertIn("AberturaAnimada", app)
+        self.assertIn("pularAbertura", app)
+        self.assertIn("'Entrar agora'", app)
+        self.assertIn("'Pular'", app)
+
+    def test_progresso_real_sem_tela_preta(self):
+        app = _ler("app/App.tsx")
+        # Barra so fecha com sessao/dados prontos; tela do papel
+        # montada atras da sobreposicao.
+        self.assertIn("dadosProntos", app)
+        self.assertIn("sobreposicaoAbertura", app)
+        self.assertIn("Math.min(92", app)
+        self.assertIn("Validando a sessão", app)
+        # Biometria nao fica coberta pela abertura.
+        self.assertIn("bloqueado && faseAbertura === 'inicial'", app)
+
+    def test_cards_so_com_dado_real(self):
+        componente = _ler("app/src/components/AberturaAnimada.tsx")
+        self.assertIn("cards && cards.length > 0", componente)
+
+
+class IconeAppTests(SimpleTestCase):
+    def test_app_json_aponta_icones(self):
+        expo = json.loads(_ler("app/app.json"))["expo"]
+        self.assertEqual(expo["icon"], "./assets/icon.png")
+        adaptativo = expo["android"]["adaptiveIcon"]
+        self.assertEqual(
+            adaptativo["foregroundImage"], "./assets/adaptive-icon.png")
+        self.assertEqual(adaptativo["backgroundColor"], "#0B0B0D")
+        self.assertGreaterEqual(expo["android"]["versionCode"], 2)
+
+    def test_script_gera_w_grafite_amarelo(self):
+        script = _ler("app/scripts/gerar-icones.js")
+        self.assertIn("icon.png", script)
+        self.assertIn("adaptive-icon.png", script)
+        self.assertIn("splash-icon.png", script)
+        self.assertIn("1024", script)
+        # Amarelo da marca sobre grafite, sem dependencia nova.
+        self.assertIn("[255, 208, 0, 255]", script)
+        self.assertIn("require('zlib')", script)
+
+    def test_geracao_no_install_e_no_workflow(self):
+        scripts = json.loads(_ler("app/package.json"))["scripts"]
+        self.assertEqual(
+            scripts["gerar-icones"], "node scripts/gerar-icones.js")
+        self.assertEqual(
+            scripts["postinstall"], "node scripts/gerar-icones.js")
+        workflow = _ler("docs/apk-android-workflow.yml")
+        self.assertIn("npm run gerar-icones", workflow)
+        # Icone gerado antes do prebuild que monta o APK.
+        self.assertLess(
+            workflow.index("npm run gerar-icones"),
+            workflow.index("expo prebuild"))

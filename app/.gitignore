@@ -6,3 +6,6 @@ dist/
 .env.local
 android/
 ios/
+
+# Icones gerados por scripts/gerar-icones.js (postinstall/workflow)
+assets/*.png

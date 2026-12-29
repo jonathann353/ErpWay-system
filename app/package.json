@@ -26,7 +26,9 @@
     "start": "expo start",
     "typecheck": "tsc --noEmit",
     "build:apk": "eas build --platform android --profile preview",
-    "build:loja": "eas build --platform android --profile production"
+    "build:loja": "eas build --platform android --profile production",
+    "gerar-icones": "node scripts/gerar-icones.js",
+    "postinstall": "node scripts/gerar-icones.js"
   },
-  "version": "1.0.0"
+  "version": "1.0.1"
 }

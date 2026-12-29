@@ -17,6 +17,10 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
+import AberturaAnimada, {
+  DURACAO_ABERTURA_MS,
+  DURACAO_POS_LOGIN_MS,
+} from './src/components/AberturaAnimada';
 import { Avatar, Botao, Card, Selo, vibrar } from './src/components/ui';
 import AvisosScreen from './src/screens/AvisosScreen';
 import CatalogoScreen from './src/screens/CatalogoScreen';
@@ -118,21 +122,6 @@ function TelaBloqueio() {
   );
 }
 
-function Abertura() {
-  return (
-    <View style={styles.abertura}>
-      <View style={styles.brilho} />
-      {/* Aneis amarelos concentricos da previa atras do logo W. */}
-      <View style={[styles.anelSplash, styles.anelSplashUm]} />
-      <View style={[styles.anelSplash, styles.anelSplashDois]} />
-      <View style={[styles.anelSplash, styles.anelSplashTres]} />
-      <LogoW tamanho={96} />
-      <Text style={styles.aberturaNome}>WayGym</Text>
-      <Text style={styles.aberturaTexto}>Abrindo seu treino…</Text>
-    </View>
-  );
-}
-
 function Conteudo() {
   const { aluno, usuario, restaurando, bloqueado } = useAuth();
   const ehInstrutor = usuario?.papel === 'instrutor';
@@ -151,6 +140,17 @@ function Conteudo() {
     fotoUrl: string | null;
   } | null>(null);
   const [larguraBarra, setLarguraBarra] = useState(0);
+  // Abertura animada: versao 1 na entrada (10s, pulavel) e,
+  // depois do login/restauracao, a variante do papel (aluno
+  // barra/placas, instrutor grade W) enquanto os dados da
+  // tela inicial carregam atras dela. Pular e imediato.
+  const [faseAbertura, setFaseAbertura] =
+    useState<'inicial' | 'papel' | null>('inicial');
+  const [inicioFase, setInicioFase] = useState(() => Date.now());
+  const [agoraAbertura, setAgoraAbertura] = useState(() => Date.now());
+  const [dadosProntos, setDadosProntos] = useState(false);
+  const aberturaPuladaRef = useRef(false);
+  const papelMostradoRef = useRef<string | null>(null);
   const naoLidasRef = useRef<number | null>(null);
   const abaRef = useRef<Aba>('inicio');
   abaRef.current = aba;
@@ -279,7 +279,9 @@ function Conteudo() {
           planoNome: null, planoValor: null, status: '',
           instrutor: '', fotoUrl: dados.instrutor.foto_url ?? null,
         });
-      }).catch(() => null);
+      }).catch(() => null).finally(() => {
+        if (ativoInstrutor) setDadosProntos(true);
+      });
       return () => { ativoInstrutor = false; };
     }
     let ativo = true;
@@ -295,7 +297,10 @@ function Conteudo() {
           fotoUrl: dados.eu.aluno.foto_url ?? null,
         });
       })
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => {
+        if (ativo) setDadosProntos(true);
+      });
     return () => {
       ativo = false;
     };
@@ -322,8 +327,139 @@ function Conteudo() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usuario?.papel]);
 
-  if (restaurando) return <Abertura />;
-  if (!aluno) return <LoginScreen />;
+  const chaveUsuario = usuario
+    ? `${usuario.papel}:${usuario.cod_aluno ?? usuario.cod_instrutor ?? usuario.nome}`
+    : null;
+  const duracaoFase =
+    faseAbertura === 'inicial'
+      ? DURACAO_ABERTURA_MS
+      : DURACAO_POS_LOGIN_MS[ehInstrutor ? 'instrutor' : 'aluno'] ?? 2600;
+  const decorridoFase = Math.max(0, agoraAbertura - inicioFase);
+  const prontoFase =
+    faseAbertura === 'inicial'
+      ? !restaurando
+      : dadosProntos || decorridoFase > 12000;
+  const progressoAbertura = prontoFase
+    ? Math.min(100, (decorridoFase / duracaoFase) * 100)
+    : Math.min(92, (decorridoFase / duracaoFase) * 100);
+  const etapaAbertura =
+    faseAbertura === 'inicial'
+      ? restaurando
+        ? 'Validando a sessão e buscando seus dados…'
+        : 'Carregando…'
+      : dadosProntos
+        ? 'Quase lá…'
+        : 'Montando o seu painel…';
+
+  function avancarAbertura() {
+    if (faseAbertura === 'inicial') {
+      aberturaPuladaRef.current = false;
+      if (usuario && !bloqueado && chaveUsuario) {
+        papelMostradoRef.current = chaveUsuario;
+        setInicioFase(Date.now());
+        setAgoraAbertura(Date.now());
+        setFaseAbertura('papel');
+      } else {
+        setFaseAbertura(null);
+      }
+    } else if (faseAbertura === 'papel') {
+      setFaseAbertura(null);
+    }
+  }
+  const avancarRef = useRef(avancarAbertura);
+  avancarRef.current = avancarAbertura;
+
+  function pularAbertura() {
+    if (faseAbertura === 'inicial' && restaurando) {
+      // Pular nao espera os 10s: assim que a sessao resolver,
+      // avanca direto (login ou animacao do papel).
+      aberturaPuladaRef.current = true;
+      return;
+    }
+    avancarAbertura();
+  }
+
+  useEffect(() => {
+    if (!faseAbertura) return;
+    const relogio = setInterval(() => setAgoraAbertura(Date.now()), 100);
+    return () => clearInterval(relogio);
+  }, [faseAbertura]);
+
+  useEffect(() => {
+    if (!faseAbertura) return;
+    if (bloqueado && faseAbertura === 'inicial') {
+      // Biometria primeiro: a abertura nao cobre a trava.
+      setFaseAbertura(null);
+      return;
+    }
+    if (aberturaPuladaRef.current && !restaurando) {
+      avancarRef.current();
+      return;
+    }
+    if (decorridoFase >= duracaoFase && prontoFase) {
+      avancarRef.current();
+    }
+  }, [faseAbertura, decorridoFase, duracaoFase, prontoFase, restaurando, bloqueado]);
+
+  useEffect(() => {
+    if (!usuario) {
+      papelMostradoRef.current = null;
+      setDadosProntos(false);
+      return;
+    }
+    // Login novo (ou desbloqueio) depois da abertura inicial:
+    // mostra a animacao do papel uma vez por sessao.
+    if (
+      faseAbertura === null &&
+      !bloqueado &&
+      chaveUsuario &&
+      papelMostradoRef.current !== chaveUsuario
+    ) {
+      papelMostradoRef.current = chaveUsuario;
+      setInicioFase(Date.now());
+      setAgoraAbertura(Date.now());
+      setFaseAbertura('papel');
+    }
+  }, [usuario, bloqueado, faseAbertura, chaveUsuario]);
+
+  const sobreposicaoAbertura = faseAbertura ? (
+    <View style={styles.sobreposicaoAbertura}>
+      <AberturaAnimada
+        papel={
+          faseAbertura === 'inicial'
+            ? 'abertura'
+            : ehInstrutor
+              ? 'instrutor'
+              : 'aluno'
+        }
+        nome={usuario?.nome ?? null}
+        academia={usuario?.academia_nome ?? null}
+        etapa={etapaAbertura}
+        progresso={progressoAbertura}
+        aoPular={pularAbertura}
+        rotuloPular={faseAbertura === 'papel' ? 'Entrar agora' : 'Pular'}
+      />
+    </View>
+  ) : null;
+
+  if (restaurando) {
+    return sobreposicaoAbertura ?? (
+      <AberturaAnimada
+        papel="abertura"
+        etapa="Validando a sessão e buscando seus dados…"
+        progresso={92}
+        aoPular={() => null}
+      />
+    );
+  }
+  if (!aluno) {
+    return (
+      <View style={styles.fundo}>
+        <LoginScreen />
+        {sobreposicaoAbertura}
+      </View>
+    );
+  }
   if (bloqueado) return <TelaBloqueio />;
 
   const larguraAba = larguraBarra > 0 ? larguraBarra / ABAS.length : 0;
@@ -334,6 +470,7 @@ function Conteudo() {
 
   return (
     <View style={styles.fundo}>
+      {sobreposicaoAbertura}
       {/* Cabecalho fixo: foto, nome, mensagem e sino de avisos
           sempre visiveis; aviso nao ocupa o menu inferior. */}
       <View style={styles.cabecalho}>
@@ -661,50 +798,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     opacity: 0.1,
   },
-  abertura: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.md,
-  },
-  anelSplash: {
+  sobreposicaoAbertura: {
     position: 'absolute',
-    borderWidth: 2,
-    borderColor: colors.accent,
-    alignSelf: 'center',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 60,
+    elevation: 60,
   },
-  anelSplashUm: {
-    width: 190,
-    height: 190,
-    borderRadius: 95,
-    top: '30%',
-    opacity: 0.55,
-  },
-  anelSplashDois: {
-    width: 270,
-    height: 270,
-    borderRadius: 135,
-    top: '30%',
-    marginTop: -40,
-    opacity: 0.3,
-  },
-  anelSplashTres: {
-    width: 360,
-    height: 360,
-    borderRadius: 180,
-    top: '30%',
-    marginTop: -85,
-    opacity: 0.16,
-  },
-  aberturaNome: {
-    color: colors.text,
-    fontSize: 40,
-    fontWeight: '900',
-    letterSpacing: -1,
-    marginTop: spacing.md,
-  },
-  aberturaTexto: { color: colors.muted, fontSize: 15 },
   faixaAviso: {
     position: 'absolute',
     top: 92 + (Platform.OS === 'android' ? (BarraStatus.currentHeight ?? 0) : 0),

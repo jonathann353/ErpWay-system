@@ -40,3 +40,23 @@ etapas e a tela pronta substitui a animacao sem tela preta.
 Pular navega direto; falha de pre-carregamento avisa e abre o
 painel pela navegacao normal; sessao/dispositivo recusados
 voltam para quem decide, o servidor.
+
+## App WayGym (Android/iPhone)
+
+- Abertura do app: versao 1 (particulas e aneis, logo W,
+  barra com progresso real da restauracao da sessao) por ate
+  10 segundos, pulavel a qualquer momento; login e tela do
+  papel ja montados atras dela, sem tela preta. Erro de login
+  nao repete a abertura.
+- Pos-login no app: aluno ve a versao 2 (barra e placas
+  encaixando) e instrutor a versao 3 (grade formando W e
+  grafico), enquanto os dados da tela inicial carregam atras
+  da animacao; a barra so fecha em 100% com os dados prontos
+  (ou no limite de seguranca) e "Entrar agora" pula na hora.
+  Admin segue a variacao da versao 1 quando o app do admin
+  existir; cards so com dado real, nunca numero inventado.
+- Icone do app: W amarelo sobre grafite com aneis, gerado por
+  `app/scripts/gerar-icones.js` (postinstall e workflow do
+  APK, antes do prebuild) para `app/assets/icon.png` e
+  `adaptive-icon.png`, apontados no `app/app.json`. E o icone
+  que aparece no menu do celular, no lugar do robo padrao.

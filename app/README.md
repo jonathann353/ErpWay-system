@@ -129,6 +129,16 @@ iPhone instalável fora da loja não existe do mesmo jeito
 (TestFlight exige conta Apple Developer paga). Push com o app
 fechado também é fase separada (FCM/APNs + envio pelo servidor).
 
+## Abertura e ícone
+
+Ao abrir, o app mostra a animação de entrada (partículas e
+anéis, até 10s, pulável) e, depois do login, a animação do
+papel: aluno com barra/placas, instrutor com grade W e
+gráfico, enquanto a tela inicial carrega atrás dela. O ícone
+do menu do celular é o W amarelo sobre grafite, gerado por
+`npm run gerar-icones` (roda sozinho no `npm install` e no
+build do APK).
+
 ## Segurança
 
 - Tokens (access/refresh) ficam **só** no `expo-secure-store`
@@ -166,6 +176,8 @@ src/api/types.ts         tipos do contrato /api/app/v1/
 src/api/client.ts        fetch + tokens + refresh automático
 src/auth/AuthContext.tsx sessão, restauração e trava biométrica
 src/components/ui.tsx    Card, Botao, loading/erro/vazio, gráfico em Views
+src/components/AberturaAnimada.tsx abertura por papel (v1/v2/v3)
+scripts/gerar-icones.js  gera o ícone W grafite/amarelo (postinstall)
 src/screens/             Login, Início, Treino, Catálogo, Evolução,
                          Pagamento, Avisos, Conquistas, Meus dados,
                          Configuração (MaisScreen.tsx)
