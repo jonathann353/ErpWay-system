@@ -1390,6 +1390,7 @@ export function InstrutorAgendaScreen() {
 
 
 export function InstrutorMeusDadosScreen() {
+  const { atualizarFoto } = useAuth();
   const buscar = useCallback(
     (forcar: boolean) => api.instrutorEu(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } =
@@ -1432,6 +1433,7 @@ export function InstrutorMeusDadosScreen() {
     setEnviandoFoto(true);
     try {
       const resposta = await api.enviarFoto(uri, ativo?.width, ativo?.height);
+      atualizarFoto(resposta.foto_url || null);
       vibrar();
       await recarregar(true);
       aviso('Foto atualizada', resposta.mensagem);
@@ -1454,6 +1456,7 @@ export function InstrutorMeusDadosScreen() {
           setEnviandoFoto(true);
           try {
             await api.removerFoto();
+            atualizarFoto(null);
             await recarregar(true);
           } catch (e) {
             aviso('Não foi possível remover',

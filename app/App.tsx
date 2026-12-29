@@ -481,7 +481,7 @@ function Conteudo() {
           onPress={() => setPerfilAberto(true)}
           accessibilityLabel="Abrir meu perfil"
         >
-          <Avatar nome={aluno.nome} tamanho={48} fotoUrl={resumo?.fotoUrl} />
+          <Avatar nome={aluno.nome} tamanho={48} fotoUrl={aluno.foto_url ?? resumo?.fotoUrl} />
           <View style={styles.cabecalhoTexto}>
             <Text style={styles.cabecalhoSaudacao} numberOfLines={1}>
               {saudacao}, {primeiroNome}
@@ -693,7 +693,7 @@ function Conteudo() {
               >
                 <Text style={styles.perfilFecharTexto}>✕</Text>
               </Pressable>
-              <Avatar nome={aluno.nome} tamanho={76} fotoUrl={resumo?.fotoUrl} />
+              <Avatar nome={aluno.nome} tamanho={76} fotoUrl={aluno.foto_url ?? resumo?.fotoUrl} />
               <Text style={styles.perfilNome}>{aluno.nome}</Text>
               <Text style={styles.perfilAcademia}>
                 {aluno.academia_nome || 'WayGym'}

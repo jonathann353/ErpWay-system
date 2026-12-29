@@ -178,6 +178,12 @@ def meus_dados(request):
         pedido.prazo_vencido = lgpd.solicitacao_vencida(pedido)
     if request.method == "POST":
         acao = request.POST.get("acao")
+        # O navegador reduz a foto e reenvia o formulario;
+        # esse reenvio ja perdeu o botao (acao=foto_enviar)
+        # e a foto "nao salvava" sem erro nenhum. Arquivo de
+        # foto presente sem acao e envio de foto.
+        if not acao and request.FILES.get("foto"):
+            acao = "foto_enviar"
         try:
             if academia is None:
                 raise lgpd.ErroLgpd(

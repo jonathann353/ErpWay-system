@@ -13,6 +13,7 @@ interface AuthEstado {
   entrar: (username: string, password: string) => Promise<void>;
   sair: () => Promise<void>;
   desbloquear: () => Promise<boolean>;
+  atualizarFoto: (fotoUrl: string | null) => void;
 }
 
 const AuthContext = createContext<AuthEstado | null>(null);
@@ -82,6 +83,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUsuario(resposta.usuario);
   }, []);
 
+  // Foto trocada/removida reflete no cabecalho na hora, sem
+  // esperar fechar e abrir o app (parecia que nao salvou).
+  const atualizarFoto = useCallback((fotoUrl: string | null) => {
+    setUsuario((atual) =>
+      atual ? { ...atual, foto_url: fotoUrl } : atual);
+  }, []);
+
   const sair = useCallback(async () => {
     await api.logout();
     setUsuario(null);
@@ -99,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ usuario, aluno: usuario, restaurando, bloqueado, entrar, sair, desbloquear }}>
+    <AuthContext.Provider value={{ usuario, aluno: usuario, restaurando, bloqueado, entrar, sair, desbloquear, atualizarFoto }}>
       {children}
     </AuthContext.Provider>
   );

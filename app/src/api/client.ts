@@ -383,7 +383,8 @@ async function requisicaoFoto(
   // tenta de novo com formulario novo, em vez de desistir
   // na primeira e mostrar "Sem conexao".
   let ultimoErro: unknown = null;
-  for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+  let jaRenovou = false;
+  for (let tentativa = 0; tentativa < 4; tentativa += 1) {
     if (tentativa > 0) {
       await new Promise((resolver) =>
         setTimeout(resolver, tentativa * 2500));
@@ -412,6 +413,23 @@ async function requisicaoFoto(
     const dados = (await resposta.json().catch(() => null)) as
       | { foto_url?: string; mensagem?: string; erro?: string }
       | null;
+    // Access token de 15 min vencido: renova e reenvia, como
+    // o resto do app. Sem isso a foto falhava com sessao viva.
+    if (resposta.status === 401 && !jaRenovou) {
+      jaRenovou = true;
+      const renovacao = await renovarTokens();
+      if (renovacao === 'ok') continue;
+      if (renovacao === 'temporaria') {
+        throw new ApiError(
+          'Servidor temporariamente indisponível. Tente de novo em alguns instantes.',
+          503,
+          'temporario',
+        );
+      }
+      await limparTokens();
+      aoExpirarSessao?.();
+      throw new ApiError('Sua sessão expirou. Entre novamente.', 401);
+    }
     if (!resposta.ok) {
       throw new ApiError(
         dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`,

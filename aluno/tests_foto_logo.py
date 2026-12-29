@@ -237,6 +237,20 @@ class FotoPerfilTests(FotoLogoBase):
             "imagem_foto",
             args=["admin", self.admin_a.pk])).status_code, 404)
 
+    def test_foto_sem_acao_do_botao_ainda_salva(self):
+        # Regressao: o navegador reduz a foto e reenvia o
+        # formulario sem o botao clicado; o POST chegava sem
+        # acao=foto_enviar e nada gravava, sem erro nenhum.
+        client, _u = self.entrar_titular("aluno", "a")
+        aluno = self.dados["a"]["aluno"]
+        resposta = client.post(reverse("meus_dados"),
+                               {"foto": _upload()})
+        self.assertEqual(resposta.status_code, 302)
+        self.assertTrue(ImagemArmazenada.objects.filter(
+            academia=self.academia_a,
+            tipo=ImagemArmazenada.Tipo.FOTO_ALUNO,
+            cod_registro=aluno.cod_aluno).exists())
+
     def test_upload_invalido_nao_grava(self):
         client, _u = self.entrar_titular("aluno", "a")
         client.post(reverse("meus_dados"), {

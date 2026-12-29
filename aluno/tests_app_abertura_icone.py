@@ -216,7 +216,17 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         self.assertIn("ImageManipulator.manipulate", cliente)
         self.assertNotIn("manipulateAsync", cliente)
         self.assertIn("maxWidth: 1024", cliente)
-        self.assertIn("tentativa < 3", cliente)
+        self.assertIn("tentativa < 4", cliente)
+        # Foto com access vencido renova e reenvia (401).
+        self.assertIn("resposta.status === 401 && !jaRenovou", cliente)
+        self.assertIn("renovarTokens()", cliente)
+        # Cabecalho reflete a foto nova na hora.
+        auth = _ler("app/src/auth/AuthContext.tsx")
+        self.assertIn("atualizarFoto", auth)
+        self.assertIn("atualizarFoto(resposta.foto_url",
+                      _ler("app/src/screens/MeusDadosScreen.tsx"))
+        self.assertIn("atualizarFoto(resposta.foto_url",
+                      _ler("app/src/screens/InstrutorScreens.tsx"))
         imagens = _ler("aluno/dominios/core/imagens.py")
         self.assertIn("15 * 1024 * 1024", imagens)
         self.assertIn("12000", imagens)
@@ -224,6 +234,13 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         self.assertIn("createImageBitmap", meus_dados)
         # Foto HEIC do celular entra e e reduzida no navegador.
         self.assertIn("image/heic", meus_dados)
+        # Reenvio apos reduzir nao perde a acao (causa do
+        # "foto nao salva" na web): hidden + submitter.
+        self.assertIn(
+            '<input type="hidden" name="acao" value="foto_enviar">',
+            meus_dados)
+        self.assertIn("form.requestSubmit(botao)", meus_dados)
+        self.assertNotIn("form.requestSubmit()", meus_dados)
 
 
 class IconeSimplesTests(SimpleTestCase):

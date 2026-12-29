@@ -47,7 +47,7 @@ function Linha({
  * metrica do instrutor e nao aparece no cadastro dele.
  */
 export default function MeusDadosScreen() {
-  const { aluno } = useAuth();
+  const { aluno, atualizarFoto } = useAuth();
   const buscar = useCallback(async (forcar: boolean) => {
     const inicio = await api.inicio(forcar);
     return { eu: inicio.eu };
@@ -96,6 +96,7 @@ export default function MeusDadosScreen() {
     setEnviandoFoto(true);
     try {
       const resposta = await api.enviarFoto(uri, ativo?.width, ativo?.height);
+      atualizarFoto(resposta.foto_url || null);
       vibrar();
       await recarregar(true);
       setDialogo({
@@ -131,6 +132,7 @@ export default function MeusDadosScreen() {
           setEnviandoFoto(true);
           try {
             await api.removerFoto();
+            atualizarFoto(null);
             await recarregar(true);
           } catch (e) {
             setDialogo({

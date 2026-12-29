@@ -40,6 +40,7 @@
         <p>Foto do celular (JPEG, PNG, WebP ou HEIC) de até 15 MB, reduzida automaticamente. A foto é recortada em quadrado, sem dados de localização, e só aparece para a sua academia.</p>
         <form method="post" enctype="multipart/form-data" class="pv-foto-form" data-foto-form>
           {% csrf_token %}
+          <input type="hidden" name="acao" value="foto_enviar">
           <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required aria-label="Escolher foto de perfil">
           <button class="erp-btn" type="submit" name="acao" value="foto_enviar">Enviar foto</button>
         </form>
@@ -120,6 +121,7 @@
 <script nonce="{{ csp_nonce }}">
 document.querySelectorAll("[data-foto-form]").forEach(function(form){
   form.addEventListener("submit",function(ev){
+    var botao=ev.submitter||form.querySelector('button[name="acao"]');
     var input=form.querySelector('input[type="file"][name="foto"]');
     var arq=input&&input.files&&input.files[0];
     if(!arq||form.dataset.pronto)return;
@@ -131,7 +133,7 @@ document.querySelectorAll("[data-foto-form]").forEach(function(form){
       cv.getContext("2d").drawImage(bmp,(bmp.width-lado)/2,(bmp.height-lado)/2,lado,lado,0,0,dest,dest);
       cv.toBlob(function(blob){
         if(blob){var dt=new DataTransfer();dt.items.add(new File([blob],"foto.jpg",{type:"image/jpeg"}));input.files=dt.files;}
-        form.dataset.pronto="1";form.requestSubmit();
+        form.dataset.pronto="1";form.requestSubmit(botao);
       },"image/jpeg",0.85);
     }).catch(function(){
       var url=URL.createObjectURL(arq),img=new Image();
@@ -142,10 +144,10 @@ document.querySelectorAll("[data-foto-form]").forEach(function(form){
         URL.revokeObjectURL(url);
         cv.toBlob(function(blob){
           if(blob){var dt=new DataTransfer();dt.items.add(new File([blob],"foto.jpg",{type:"image/jpeg"}));input.files=dt.files;}
-          form.dataset.pronto="1";form.requestSubmit();
+          form.dataset.pronto="1";form.requestSubmit(botao);
         },"image/jpeg",0.85);
       };
-      img.onerror=function(){URL.revokeObjectURL(url);form.dataset.pronto="1";form.requestSubmit();};
+      img.onerror=function(){URL.revokeObjectURL(url);form.dataset.pronto="1";form.requestSubmit(botao);};
       img.src=url;
     });
   });
