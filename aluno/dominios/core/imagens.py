@@ -235,28 +235,40 @@ def salvar(academia_id, tipo, cod_registro, processada):
         raise ErroImagem(
             "Foto e logo sao da academia vinculada; sua sessao "
             "atual nao tem academia.")
-    registro, _criada = ImagemArmazenada.objects.using(
-        alias()).update_or_create(
-            academia_id=academia_id, tipo=tipo,
-            cod_registro=cod_registro,
-            defaults={
-                "dados": processada["dados"],
-                "mime": processada["mime"],
-                "largura": processada["largura"],
-                "altura": processada["altura"],
-                "tamanho_bytes": processada["tamanho_bytes"],
-                "hash_sha256": processada["hash_sha256"],
-            })
+    try:
+        registro, _criada = ImagemArmazenada.objects.using(
+                alias()).update_or_create(
+                academia_id=academia_id, tipo=tipo,
+                cod_registro=cod_registro,
+                defaults={
+                    "dados": processada["dados"],
+                    "mime": processada["mime"],
+                    "largura": processada["largura"],
+                    "altura": processada["altura"],
+                    "tamanho_bytes": processada["tamanho_bytes"],
+                    "hash_sha256": processada["hash_sha256"],
+                })
+    except DatabaseError:
+        logger.exception("Falha ao gravar imagem")
+        raise ErroImagem(
+            "Nao foi possivel salvar a foto agora. "
+            "Tente de novo em alguns instantes.")
     return registro
 
 
 def remover(academia_id, tipo, cod_registro):
     """Remove a imagem; True se havia uma. Pre-0013 recusa."""
     _exigir_disponivel()
-    apagadas, _detalhe = ImagemArmazenada.objects.using(
-        alias()).filter(
-            academia_id=academia_id, tipo=tipo,
-            cod_registro=cod_registro).delete()
+    try:
+        apagadas, _detalhe = ImagemArmazenada.objects.using(
+            alias()).filter(
+                academia_id=academia_id, tipo=tipo,
+                cod_registro=cod_registro).delete()
+    except DatabaseError:
+        logger.exception("Falha ao remover imagem")
+        raise ErroImagem(
+            "Nao foi possivel remover a foto agora. "
+            "Tente de novo em alguns instantes.")
     return bool(apagadas)
 
 

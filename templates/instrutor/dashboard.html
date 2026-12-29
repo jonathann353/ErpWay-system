@@ -280,6 +280,7 @@
       <div class="pv-pessoa-card-texto"><h3>{{ instrutor_nome }}</h3><p>Instrutor{% if academia_nome_sessao %} · {{ academia_nome_sessao }}{% endif %}</p>
       <div class="pv-pessoa-resumo"><span>{{ alunos|length }} aluno(s)</span><span>{{ treino_count }} treino(s)</span><span>{{ avaliacao_count }} avaliação(ões)</span></div></div>
     </div>
+        {% include "plataforma/foto_perfil_form.html" %}
     <dl class="pv-dados-grade">
       <div class="pv-dado"><dt>E-mail</dt><dd>{{ completar_valores.email|default:"Não informado" }}</dd></div>
       <div class="pv-dado"><dt>Telefone</dt><dd>{{ completar_valores.telefone|default:"Não informado" }}</dd></div>
@@ -1581,5 +1582,6 @@
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
+<script src="{% static 'js/foto-perfil.js' %}?v=20261229a" defer></script>
 </body>
 </html>

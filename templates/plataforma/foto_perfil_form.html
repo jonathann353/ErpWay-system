@@ -1,0 +1,14 @@
+{% if imagens_disponiveis %}
+<form method="post" action="{% url 'meus_dados' %}" enctype="multipart/form-data" class="pv-foto-form" data-foto-form>
+  {% csrf_token %}
+  <input type="hidden" name="acao" value="foto_enviar">
+  <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required aria-label="Escolher foto de perfil">
+  <button class="erp-btn" type="submit" name="acao" value="foto_enviar">Enviar foto</button>
+</form>
+{% if minha_foto_url or aluno.foto_url %}
+<form method="post" action="{% url 'meus_dados' %}" class="pv-foto-form">
+  {% csrf_token %}
+  <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="foto_remover">Remover foto</button>
+</form>
+{% endif %}
+{% endif %}

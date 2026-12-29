@@ -15,6 +15,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import DatabaseError
 from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
 from PIL import Image
@@ -250,6 +251,36 @@ class FotoPerfilTests(FotoLogoBase):
             academia=self.academia_a,
             tipo=ImagemArmazenada.Tipo.FOTO_ALUNO,
             cod_registro=aluno.cod_aluno).exists())
+
+    def test_modais_meus_dados_tem_envio_de_foto(self):
+        # Regressao: modal Meus dados (aluno/instrutor/admin)
+        # mostrava a foto sem campo de envio; so a pagina
+        # Meus dados salvava. Todos usam o mesmo formulario.
+        raiz = Path(settings.BASE_DIR)
+        for tela in ("templates/aluno/perfil.html",
+                     "templates/instrutor/dashboard.html",
+                     "templates/aluno/dashboard.html",
+                     "templates/lgpd/meus_dados.html"):
+            texto = (raiz / tela).read_text(encoding="utf-8")
+            self.assertIn("plataforma/foto_perfil_form.html", texto)
+            self.assertIn("js/foto-perfil.js", texto)
+        form = (raiz / "templates/plataforma/"
+                "foto_perfil_form.html").read_text(encoding="utf-8")
+        self.assertIn('enctype="multipart/form-data"', form)
+        self.assertIn('name="acao" value="foto_enviar"', form)
+        js = (raiz / "static/js/foto-perfil.js").read_text(
+            encoding="utf-8")
+        self.assertIn("Math.max(512, lado)", js)
+
+    def test_falha_de_banco_ao_salvar_vira_erro_honesto(self):
+        processada = imagens.processar_foto(_upload())
+        with patch.object(
+                imagens.ImagemArmazenada.objects, "using",
+                side_effect=DatabaseError("falha")):
+            with self.assertRaises(imagens.ErroImagem):
+                imagens.salvar(
+                    self.academia_a.pk,
+                    ImagemArmazenada.Tipo.FOTO_ALUNO, 1, processada)
 
     def test_upload_invalido_nao_grava(self):
         client, _u = self.entrar_titular("aluno", "a")

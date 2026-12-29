@@ -38,18 +38,7 @@
       <div>
         {% if imagens_disponiveis %}
         <p>Foto do celular (JPEG, PNG, WebP ou HEIC) de até 15 MB, reduzida automaticamente. A foto é recortada em quadrado, sem dados de localização, e só aparece para a sua academia.</p>
-        <form method="post" enctype="multipart/form-data" class="pv-foto-form" data-foto-form>
-          {% csrf_token %}
-          <input type="hidden" name="acao" value="foto_enviar">
-          <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required aria-label="Escolher foto de perfil">
-          <button class="erp-btn" type="submit" name="acao" value="foto_enviar">Enviar foto</button>
-        </form>
-        {% if minha_foto_url %}
-        <form method="post" class="pv-foto-form">
-          {% csrf_token %}
-          <button class="erp-btn erp-btn-ghost" type="submit" name="acao" value="foto_remover">Remover foto</button>
-        </form>
-        {% endif %}
+        {% include "plataforma/foto_perfil_form.html" %}
         {% else %}
         <p>Foto de perfil aguardando a migration 0013 ser aplicada no passo de migrations. Nada é gravado até lá.</p>
         {% endif %}
@@ -118,40 +107,6 @@
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
-<script nonce="{{ csp_nonce }}">
-document.querySelectorAll("[data-foto-form]").forEach(function(form){
-  form.addEventListener("submit",function(ev){
-    var botao=ev.submitter||form.querySelector('button[name="acao"]');
-    var input=form.querySelector('input[type="file"][name="foto"]');
-    var arq=input&&input.files&&input.files[0];
-    if(!arq||form.dataset.pronto)return;
-    ev.preventDefault();
-    var preparar=window.createImageBitmap?createImageBitmap(arq):Promise.reject(new Error("sem bitmap"));
-    preparar.then(function(bmp){
-      var lado=Math.min(bmp.width,bmp.height),dest=Math.min(1024,lado);
-      var cv=document.createElement("canvas");cv.width=dest;cv.height=dest;
-      cv.getContext("2d").drawImage(bmp,(bmp.width-lado)/2,(bmp.height-lado)/2,lado,lado,0,0,dest,dest);
-      cv.toBlob(function(blob){
-        if(blob){var dt=new DataTransfer();dt.items.add(new File([blob],"foto.jpg",{type:"image/jpeg"}));input.files=dt.files;}
-        form.dataset.pronto="1";form.requestSubmit(botao);
-      },"image/jpeg",0.85);
-    }).catch(function(){
-      var url=URL.createObjectURL(arq),img=new Image();
-      img.onload=function(){
-        var lado=Math.min(img.naturalWidth,img.naturalHeight),dest=Math.min(1024,lado);
-        var cv=document.createElement("canvas");cv.width=dest;cv.height=dest;
-        cv.getContext("2d").drawImage(img,(img.naturalWidth-lado)/2,(img.naturalHeight-lado)/2,lado,lado,0,0,dest,dest);
-        URL.revokeObjectURL(url);
-        cv.toBlob(function(blob){
-          if(blob){var dt=new DataTransfer();dt.items.add(new File([blob],"foto.jpg",{type:"image/jpeg"}));input.files=dt.files;}
-          form.dataset.pronto="1";form.requestSubmit(botao);
-        },"image/jpeg",0.85);
-      };
-      img.onerror=function(){URL.revokeObjectURL(url);form.dataset.pronto="1";form.requestSubmit(botao);};
-      img.src=url;
-    });
-  });
-});
-</script>
+<script src="{% static 'js/foto-perfil.js' %}?v=20261229a" defer></script>
 </body>
 </html>

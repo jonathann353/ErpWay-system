@@ -231,16 +231,20 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         self.assertIn("15 * 1024 * 1024", imagens)
         self.assertIn("12000", imagens)
         meus_dados = _ler("templates/lgpd/meus_dados.html")
-        self.assertIn("createImageBitmap", meus_dados)
+        self.assertIn("plataforma/foto_perfil_form.html", meus_dados)
+        self.assertIn("js/foto-perfil.js", meus_dados)
+        form_foto = _ler("templates/plataforma/foto_perfil_form.html")
         # Foto HEIC do celular entra e e reduzida no navegador.
-        self.assertIn("image/heic", meus_dados)
+        self.assertIn("image/heic", form_foto)
         # Reenvio apos reduzir nao perde a acao (causa do
         # "foto nao salva" na web): hidden + submitter.
         self.assertIn(
             '<input type="hidden" name="acao" value="foto_enviar">',
-            meus_dados)
-        self.assertIn("form.requestSubmit(botao)", meus_dados)
-        self.assertNotIn("form.requestSubmit()", meus_dados)
+            form_foto)
+        js_foto = _ler("static/js/foto-perfil.js")
+        self.assertIn("createImageBitmap", js_foto)
+        self.assertIn("form.requestSubmit(botao)", js_foto)
+        self.assertNotIn("form.requestSubmit()", js_foto)
 
 
 class IconeSimplesTests(SimpleTestCase):

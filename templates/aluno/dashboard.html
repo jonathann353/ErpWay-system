@@ -537,6 +537,7 @@ window.abrirConversaoAula=function(aula){
             {% if minha_foto_url %}<img class="pv-pessoa-foto" src="{{ minha_foto_url }}" alt="Foto de {{ user.username }}">{% else %}<span class="pv-pessoa-foto" aria-hidden="true">{{ user.username|first|upper }}</span>{% endif %}
             <div class="pv-pessoa-card-texto"><h2>{{ user.username }}</h2><p>Administrador{% if academia_nome_sessao %} · {{ academia_nome_sessao }}{% endif %}</p></div>
         </div>
+        {% include "plataforma/foto_perfil_form.html" %}
         <dl class="pv-dados-grade">
             <div class="pv-dado"><dt>Usuário</dt><dd>{{ user.username }}</dd></div>
             <div class="pv-dado"><dt>Papel</dt><dd>Administrador da academia</dd></div>
@@ -1123,5 +1124,6 @@ document.addEventListener('DOMContentLoaded', function () {
 {% include "aula_experimental_detalhe.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
+<script src="{% static 'js/foto-perfil.js' %}?v=20261229a" defer></script>
 </body>
 </html>

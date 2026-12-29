@@ -409,6 +409,7 @@
             <div class="pv-pessoa-resumo"><span>{{ aluno.status }}</span>{% if aluno.nome_instrutor %}<span>Instrutor {{ aluno.nome_instrutor }}</span>{% endif %}{% if plano_nome %}<span>Plano {{ plano_nome }}</span>{% endif %}</div></div>
         </div>
 
+        {% include "plataforma/foto_perfil_form.html" %}
         <form class="space-y-4" method="post" action="{% url 'editar_aluno' cod_aluno=cod_aluno %}">
             {% csrf_token %}
             <div>
@@ -817,5 +818,6 @@ document.addEventListener('DOMContentLoaded', function () {
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
+<script src="{% static 'js/foto-perfil.js' %}?v=20261229a" defer></script>
 </body>
 </html>
