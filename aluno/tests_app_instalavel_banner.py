@@ -51,6 +51,10 @@ class AppInstalavelTests(SimpleTestCase):
         self.assertIn("name: waygym-apk", workflow)
         self.assertNotIn("eas build", workflow)
         self.assertNotIn("expo.dev", workflow)
+        # O passo setup-android/SDK 37 derrubou o build #4 em
+        # 41s; o runner ja traz o SDK e o Gradle baixa o resto.
+        self.assertNotIn("android-actions/setup-android", workflow)
+        self.assertNotIn("platforms;android-37", workflow)
 
     def test_workflow_publica_release_link_estavel(self):
         workflow = (
