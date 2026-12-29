@@ -53,14 +53,52 @@ class PushTests(SimpleTestCase):
         self.assertEqual(corpo["data"]["channelId"], "avisos")
         self.assertEqual(corpo["data"]["title"], "Treino")
 
+    def _chave_real(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        chave = rsa.generate_private_key(
+            public_exponent=65537, key_size=2048)
+        return chave.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()).decode()
+
     def test_credencial_colada_com_codificacao_dupla(self):
+        pem = self._chave_real()
         bruto = json.dumps(json.dumps({
             "project_id": "p", "client_email": "e",
-            "private_key": "linha1\\nlinha2"}))
+            "private_key": pem}))
         with override_settings(FIREBASE_SERVICE_ACCOUNT_JSON=bruto):
             conta = push._conta_servico()
         self.assertEqual(conta["project_id"], "p")
-        self.assertEqual(conta["private_key"], "linha1\nlinha2")
+        self.assertEqual(conta["private_key"], pem)
+
+    def test_chave_colada_sem_quebras_nao_da_invalidkey(self):
+        # Colagem pelo celular/painel troca as quebras do PEM por
+        # espacos ou "\\n" literal: era o InvalidKeyError do log.
+        pem = self._chave_real()
+        for deformada in (pem.replace("\n", " "),
+                          pem.replace("\n", "\\n"),
+                          pem.replace("\n", "")):
+            bruto = json.dumps({
+                "project_id": "p", "client_email": "e",
+                "private_key": deformada})
+            with override_settings(
+                    FIREBASE_SERVICE_ACCOUNT_JSON=bruto):
+                conta = push._conta_servico()
+            self.assertIsNotNone(conta)
+            self.assertEqual(conta["private_key"], pem)
+
+    def test_chave_truncada_loga_motivo_sem_quebrar(self):
+        pem = self._chave_real()
+        bruto = json.dumps({
+            "project_id": "p", "client_email": "e",
+            "private_key": pem[:len(pem) // 2]})
+        with override_settings(FIREBASE_SERVICE_ACCOUNT_JSON=bruto):
+            with self.assertLogs("aluno.dominios.core.push",
+                                 level="ERROR") as registro:
+                self.assertIsNone(push._conta_servico())
+        self.assertIn("truncada", "\n".join(registro.output))
 
     @override_settings(FIREBASE_SERVICE_ACCOUNT_JSON="")
     def test_sem_credencial_deixa_log_visivel(self):

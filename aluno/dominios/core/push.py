@@ -9,6 +9,7 @@ nunca no repositorio nem no chat.
 
 import json
 import logging
+import re
 import time
 
 import jwt
@@ -67,6 +68,43 @@ def remover(token):
     return True
 
 
+def _normalizar_chave_privada(chave):
+    """Reconstrói o PEM da chave colada no painel do servidor.
+
+    Colar pelo celular/painel costuma trocar as quebras de linha
+    da chave por espaços ou por "\\n" literal, e o PyJWT recusa
+    com InvalidKeyError mesmo com a chave certa. Aqui o corpo
+    base64 é extraído e remontado em linhas de 64; chave
+    truncada na cópia não tem conserto e volta None.
+    """
+    texto = str(chave or "").strip().strip('"').strip("'")
+    texto = texto.replace("\\r\\n", "\n").replace("\\n", "\n")
+    texto = texto.replace("\\r", "\n").replace("\r", "\n")
+    tipo = "PRIVATE KEY"
+    corpo = texto
+    achado = re.search(
+        r"-----BEGIN ([A-Z ]*PRIVATE KEY)-----(.*?)"
+        r"-----END \1-----", texto, re.DOTALL)
+    if achado:
+        tipo, corpo = achado.group(1), achado.group(2)
+    elif "-----BEGIN" in texto or "-----END" in texto:
+        # Marcador cortado na cópia: aproveita o que houver entre
+        # os marcadores parciais, se o corpo estiver inteiro.
+        corpo = re.sub(r"-----.*?-----", "", texto, flags=re.DOTALL)
+    base64 = re.sub(r"[^A-Za-z0-9+/=]", "", corpo)
+    if len(base64) < 100:
+        return None
+    linhas = [base64[i:i + 64] for i in range(0, len(base64), 64)]
+    pem = ("-----BEGIN %s-----\n%s\n-----END %s-----\n"
+           % (tipo, "\n".join(linhas), tipo))
+    try:
+        from cryptography.hazmat.primitives import serialization
+        serialization.load_pem_private_key(pem.encode(), password=None)
+    except Exception:
+        return None
+    return pem
+
+
 def _conta_servico():
     bruto = getattr(settings, "FIREBASE_SERVICE_ACCOUNT_JSON", "")
     if not bruto:
@@ -82,16 +120,21 @@ def _conta_servico():
         logger.error("Push FIREBASE_SERVICE_ACCOUNT_JSON invalido: "
                      "nao e o JSON da chave de servico")
         return None
-    if isinstance(conta, dict) and isinstance(
-            conta.get("private_key"), str):
-        conta["private_key"] = conta["private_key"].replace(
-            "\\n", "\n")
     if not isinstance(conta, dict) or not conta.get("project_id") or not conta.get("client_email") \
             or not conta.get("private_key"):
         logger.error(
             "Push FIREBASE_SERVICE_ACCOUNT_JSON incompleto: "
             "faltam project_id/client_email/private_key")
         return None
+    chave = _normalizar_chave_privada(conta["private_key"])
+    if chave is None:
+        logger.error(
+            "Push private_key ilegivel (InvalidKeyError): a chave "
+            "colada no servidor esta truncada ou deformada; "
+            "recopiar o conteudo inteiro da chave de servico, da "
+            "primeira { a ultima }, sem cortar o meio")
+        return None
+    conta["private_key"] = chave
     return conta
 
 
