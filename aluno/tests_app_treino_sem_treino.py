@@ -60,24 +60,36 @@ class DiaSemTreinoAppTests(SimpleTestCase):
         ):
             self.assertIn(trecho, selecionar)
 
-    def test_validade_nao_espalha_treino_para_dia_futuro(self):
+    def test_validade_nao_espalha_treino_para_outros_dias(self):
         # Pedido de Jonathan (2026-12-28): treino valido de 27/12 a
-        # 27/01 aparecia programado em 29, 30, 31... Dia futuro so
-        # tem treino lancado exatamente para aquele dia; nos outros
-        # some tudo e fica o card indicativo. Hoje/passado seguem
-        # mostrando o treino vigente daquele dia.
+        # 27/01 aparecia programado em 29, 30, 31... e a mesma
+        # regra vale para os dias anteriores. Fora de hoje, so tem
+        # treino o dia em que ele foi lancado exatamente
+        # (data_inicio = dia); nos outros some tudo e fica o card
+        # indicativo. Hoje mantem o treino vigente.
         corpo = self.derivados.split("export function treinoParaDia", 1)[1]
         corpo = corpo.split("\n}\n", 1)[0]
-        self.assertIn("const futuro = diaFuturo(dia, referencia);", corpo)
+        self.assertIn(
+            "const hoje = alvo === meioDia(referencia).getTime();", corpo
+        )
+        self.assertIn("if (!hoje) {", corpo)
         self.assertIn("if (inicio.getTime() !== alvo) continue;", corpo)
-        # O ramo futuro nao consulta a validade para cobrir o dia.
-        ramo_futuro = corpo.split("if (futuro) {", 1)[1].split("} else {", 1)[0]
-        self.assertNotIn("data_final", ramo_futuro)
-        # Percentual da semana sai da mesma regra: dia futuro sem
-        # treino lancado para ele e null (mostra "-"), nunca 0%/100%.
+        # O ramo passado/futuro nao consulta a validade para cobrir
+        # o dia; so o ramo de hoje usa data_final (treino vigente).
+        ramo_outros = corpo.split("if (!hoje) {", 1)[1].split("} else {", 1)[0]
+        self.assertNotIn("data_final", ramo_outros)
+        ramo_hoje = corpo.split("} else {", 1)[1]
+        self.assertIn("data_final", ramo_hoje)
+        # Percentual da semana sai da mesma regra, com a mesma
+        # referencia: dia sem treino lancado para ele e null
+        # (mostra "-"), nunca 0%/100%.
         percentual = self.derivados.split(
             "export function percentualDoDia", 1
         )[1].split("\n}\n", 1)[0]
+        self.assertIn(
+            "const treino = treinoParaDia(treinos, dia, referencia);",
+            percentual,
+        )
         self.assertIn("if (!treino) return null;", percentual)
 
     def test_folha_e_player_nao_vazam_para_dia_sem_treino(self):

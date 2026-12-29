@@ -275,16 +275,17 @@ export function diaFuturo(dia: Date, referencia = new Date()): boolean {
  * Treino marcado para o dia.
  *
  * A validade (inicio ate data_final) NAO espalha o treino pelos
- * dias futuros: dia que ainda nao chegou so tem treino se um
- * treino foi lancado exatamente para aquele dia (data_inicio =
- * dia, programado). Sem isso, dia futuro nao tem treino marcado
- * - a tela mostra so o card indicativo (sem treino / treinos nao
- * lancados), sem contador, timer, filtros, exercicio ou grafico
- * do treino de hoje vazando para amanha.
+ * outros dias, nem futuros nem passados: fora de hoje, um dia so
+ * tem treino se um treino foi lancado exatamente para aquele dia
+ * (data_inicio = dia; no futuro, programado). Sem isso, o dia
+ * nao tem treino marcado - a tela mostra so o card indicativo
+ * (sem treino / treinos nao lancados / treinos expiraram), sem
+ * contador, timer, filtros, exercicio ou grafico do treino de
+ * hoje vazando para amanha ou para ontem.
  *
- * Hoje e dias passados mostram o treino vigente naquele dia: o
- * lancado mais recente cujo periodo cobre o dia. E assim que o
- * treino de hoje continua certo sem virar treino de todo dia.
+ * Hoje mantem o treino vigente: o lancado mais recente cujo
+ * periodo cobre o dia de hoje. E assim que o treino de hoje
+ * continua certo sem virar treino de todo dia.
  */
 export function treinoParaDia(
   treinos: Treino[],
@@ -292,14 +293,14 @@ export function treinoParaDia(
   referencia = new Date(),
 ): Treino | null {
   const alvo = meioDia(dia).getTime();
-  const futuro = diaFuturo(dia, referencia);
+  const hoje = alvo === meioDia(referencia).getTime();
   let escolhido: Treino | null = null;
   let inicioEscolhido = -Infinity;
   for (const treino of treinos) {
     const inicio = parseDataTreino(treino.data_inicio);
     if (!inicio) continue;
-    if (futuro) {
-      // Futuro: so o treino lancado para esse dia exato.
+    if (!hoje) {
+      // Passado ou futuro: so o treino lancado para esse dia exato.
       if (inicio.getTime() !== alvo) continue;
     } else {
       if (inicio.getTime() > alvo) continue;
@@ -318,7 +319,8 @@ export function treinoParaDia(
  * Treino como deve aparecer naquele dia. Dia futuro nunca nasce
  * concluido: o treino esta programado, entao os exercicios dele
  * aparecem pendentes naquele dia, mesmo que o plano ja tenha sido
- * concluido hoje. Hoje e dias passados mostram o progresso real.
+ * concluido hoje. Hoje e o dia lancado no passado mostram o
+ * progresso real.
  */
 export function treinoExibicaoDoDia(
   treino: Treino,
@@ -337,15 +339,16 @@ export function treinoExibicaoDoDia(
 }
 
 /**
- * Percentual do card daquele dia: null sem treino marcado, 0 em
- * dia futuro programado, progresso real hoje/no passado.
+ * Percentual do card daquele dia: null sem treino lancado para
+ * o dia (passado ou futuro), 0 em dia futuro programado,
+ * progresso real hoje/no dia lancado.
  */
 export function percentualDoDia(
   treinos: Treino[],
   dia: Date,
   referencia = new Date(),
 ): number | null {
-  const treino = treinoParaDia(treinos, dia);
+  const treino = treinoParaDia(treinos, dia, referencia);
   if (!treino) return null;
   if (diaFuturo(dia, referencia)) return 0;
   return percentualDoTreino(treino);

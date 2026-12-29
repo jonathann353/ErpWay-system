@@ -144,7 +144,7 @@ function estadoSemTreino(dia: Date): { titulo: string; texto: string } {
   return {
     titulo: 'Sem treino neste dia',
     texto:
-      'Nenhum treino cobre esta data. Toque em outro dia da semana ' +
+      'Nenhum treino foi lançado para esta data. Toque em outro dia ' +
       'ou abra o calendário para consultar outra data.',
   };
 }
@@ -556,7 +556,7 @@ export default function TreinoScreen({
   const treinoMarcadoDia = treinoParaDia(ordenados, diaSelecionado);
   // Dia futuro: treino programado, nunca concluido. Os cards
   // abaixo correspondem ao dia selecionado, com os exercicios
-  // pendentes e 0%; hoje/passado mostram o progresso real.
+  // pendentes e 0%; hoje e dia lancado mostram o progresso real.
   const diaSelecionadoFuturo = diaFuturo(diaSelecionado);
   const treinoDia = treinoMarcadoDia
     ? treinoExibicaoDoDia(treinoMarcadoDia, diaSelecionado)
