@@ -61,3 +61,16 @@ class PushTests(SimpleTestCase):
             conta = push._conta_servico()
         self.assertEqual(conta["project_id"], "p")
         self.assertEqual(conta["private_key"], "linha1\nlinha2")
+
+    @override_settings(FIREBASE_SERVICE_ACCOUNT_JSON="")
+    def test_sem_credencial_deixa_log_visivel(self):
+        # Sem log de entrada, "nenhuma linha Push" nao distingue
+        # credencial ausente de notificacao nao gerada.
+        with self.assertLogs("aluno.dominios.core.push",
+                             level="INFO") as registro:
+            push.enviar_linhas(1, [{
+                "destinatario_papel": "aluno",
+                "destinatario_codigo": 7, "titulo": "Oi"}])
+        texto = "\n".join(registro.output)
+        self.assertIn("Push: 1 notificacao", texto)
+        self.assertIn("FIREBASE_SERVICE_ACCOUNT_JSON", texto)

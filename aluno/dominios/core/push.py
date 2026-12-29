@@ -70,7 +70,8 @@ def remover(token):
 def _conta_servico():
     bruto = getattr(settings, "FIREBASE_SERVICE_ACCOUNT_JSON", "")
     if not bruto:
-        logger.warning("Push sem FIREBASE_SERVICE_ACCOUNT_JSON")
+        logger.error("Push sem FIREBASE_SERVICE_ACCOUNT_JSON: "
+                     "variavel ausente no servidor")
         return None
     try:
         texto = str(bruto).strip()
@@ -78,7 +79,8 @@ def _conta_servico():
         if isinstance(conta, str):  # colado com codificacao dupla
             conta = json.loads(conta)
     except (TypeError, ValueError):
-        logger.error("FIREBASE_SERVICE_ACCOUNT_JSON invalido")
+        logger.error("Push FIREBASE_SERVICE_ACCOUNT_JSON invalido: "
+                     "nao e o JSON da chave de servico")
         return None
     if isinstance(conta, dict) and isinstance(
             conta.get("private_key"), str):
@@ -86,6 +88,9 @@ def _conta_servico():
             "\\n", "\n")
     if not isinstance(conta, dict) or not conta.get("project_id") or not conta.get("client_email") \
             or not conta.get("private_key"):
+        logger.error(
+            "Push FIREBASE_SERVICE_ACCOUNT_JSON incompleto: "
+            "faltam project_id/client_email/private_key")
         return None
     return conta
 
@@ -119,6 +124,11 @@ def enviar_linhas(academia_id, linhas):
     Admin nao tem app nesta fase: pagamento continua so no sino
     web. Falha de push nunca derruba a operacao ja gravada.
     """
+    # Log de entrada sempre: sem ele, "nenhuma linha Push" nao
+    # distingue credencial ausente de notificacao nao gerada.
+    logger.info(
+        "Push: %s notificacao(oes) academia %s",
+        len(linhas or []), academia_id)
     conta = _conta_servico()
     if conta is None:
         return 0

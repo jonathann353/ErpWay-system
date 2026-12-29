@@ -256,6 +256,9 @@ def gravar(contexto, supabase, destinatarios, tipo, titulo,
     ausente) e registrada e ignorada: a escrita principal ja ocorreu.
     """
     if not contexto.modulo_ativo('notificacoes'):
+        logger.warning(
+            'Push/notificacao barrados: modulo notificacoes '
+            'desligado para a academia (tipo %s)', tipo)
         return 0
     papel_ator, codigo_ator, nome_ator = ator or contexto.ator
     vistos, linhas = set(), []
@@ -287,6 +290,9 @@ def gravar(contexto, supabase, destinatarios, tipo, titulo,
             'entidade': entidade, 'entidade_codigo': entidade_codigo,
         })
     if not linhas:
+        logger.info(
+            'Push/notificacao sem destinatario valido (tipo %s)',
+            tipo)
         return 0
     # Uma linha por destinatario: falha em um destinatario nao
     # pode derrubar os outros no mesmo lote. Era a assimetria

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import Constants from 'expo-constants';
 import { api, CHAVE_BIOMETRIA } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -313,7 +314,9 @@ export default function ConfiguracaoScreen({
               })
             }
           />
-          <Text style={styles.rodape}>WayGym · Gestão Way</Text>
+          <Text style={styles.rodape}>
+            WayGym · Gestão Way · v{Constants.expoConfig?.version ?? '1.0.13'}
+          </Text>
         </Entrada>
       </Tela>
       <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
