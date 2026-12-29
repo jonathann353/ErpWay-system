@@ -20,6 +20,7 @@ import {
 } from '../components/ui';
 import { colors, spacing } from '../theme';
 import { comReais } from './HomeScreen';
+import { estadoPush, registrarPush } from '../lib/push';
 
 function LinhaMenu({
   icone,
@@ -94,6 +95,8 @@ export default function ConfiguracaoScreen({
   const [biometriaDisponivel, setBiometriaDisponivel] = useState(false);
   const [saindo, setSaindo] = useState(false);
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  const [push, setPush] = useState(estadoPush());
+  const [verificandoPush, setVerificandoPush] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -268,6 +271,25 @@ export default function ConfiguracaoScreen({
                 thumbColor={colors.text}
               />
             </View>
+          </Card>
+        </Entrada>
+
+        <Entrada atraso={250}>
+          <Secao titulo="Notificações" />
+          <Card>
+            <Text style={styles.linhaTitulo}>Notificações neste aparelho</Text>
+            <Text style={ui.muted}>{push.detalhe}</Text>
+            <Botao
+              texto="Verificar notificações"
+              variante="secundario"
+              carregando={verificandoPush}
+              aoTocar={() => {
+                setVerificandoPush(true);
+                void registrarPush()
+                  .then(setPush)
+                  .finally(() => setVerificandoPush(false));
+              }}
+            />
           </Card>
         </Entrada>
 

@@ -22,6 +22,7 @@ import type {
   Treino,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { estadoPush, registrarPush } from '../lib/push';
 import {
   Avatar,
   BarraProgresso,
@@ -1540,6 +1541,8 @@ export function InstrutorConfiguracaoScreen({
 }) {
   const { usuario, sair } = useAuth();
   const { dados } = useInicio();
+  const [push, setPush] = useState(estadoPush());
+  const [verificandoPush, setVerificandoPush] = useState(false);
   const [biometria, setBiometria] = useState<boolean | null>(null);
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
 
@@ -1607,6 +1610,21 @@ export function InstrutorConfiguracaoScreen({
           </Card>
         </Pressionavel>
       ))}
+      <Card>
+        <Text style={styles.cardTitulo}>Notificações neste aparelho</Text>
+        <Text style={ui.muted}>{push.detalhe}</Text>
+        <Botao
+          texto="Verificar notificações"
+          variante="secundario"
+          carregando={verificandoPush}
+          aoTocar={() => {
+            setVerificandoPush(true);
+            void registrarPush()
+              .then(setPush)
+              .finally(() => setVerificandoPush(false));
+          }}
+        />
+      </Card>
       <Card>
         <Text style={styles.cardTitulo}>Segurança</Text>
         <Text style={ui.muted}>

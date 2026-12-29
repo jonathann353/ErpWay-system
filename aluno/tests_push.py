@@ -1,3 +1,4 @@
+import json
 from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, override_settings
@@ -45,3 +46,18 @@ class PushTests(SimpleTestCase):
         self.assertFalse(aparelho.ativo)
         corpo = post.call_args.kwargs["json"]["message"]
         self.assertEqual(corpo["data"]["abrir"], "avisos")
+        # Canal que o app cria e declara como padrao: sem ele o
+        # Android pode esconder o aviso com o app fechado.
+        self.assertEqual(
+            corpo["android"]["notification"]["channel_id"], "avisos")
+        self.assertEqual(corpo["data"]["channelId"], "avisos")
+        self.assertEqual(corpo["data"]["title"], "Treino")
+
+    def test_credencial_colada_com_codificacao_dupla(self):
+        bruto = json.dumps(json.dumps({
+            "project_id": "p", "client_email": "e",
+            "private_key": "linha1\\nlinha2"}))
+        with override_settings(FIREBASE_SERVICE_ACCOUNT_JSON=bruto):
+            conta = push._conta_servico()
+        self.assertEqual(conta["project_id"], "p")
+        self.assertEqual(conta["private_key"], "linha1\nlinha2")

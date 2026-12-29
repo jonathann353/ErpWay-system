@@ -6,7 +6,7 @@
         "backgroundColor": "#0B0B0D"
       },
       "package": "br.com.gestaoway.waygym",
-      "versionCode": 12,
+      "versionCode": 13,
       "googleServicesFile": "./google-services.json"
     },
     "backgroundColor": "#060607",
@@ -54,14 +54,15 @@
       [
         "expo-notifications",
         {
-          "color": "#FFD400"
+          "color": "#FFD400",
+          "defaultChannel": "avisos"
         }
       ]
     ],
     "scheme": "waygym",
     "slug": "waygym",
     "userInterfaceStyle": "dark",
-    "version": "1.0.11",
+    "version": "1.0.12",
     "extra": {
       "apiUrlPadrao": "https://erpway-staging.onrender.com"
     },

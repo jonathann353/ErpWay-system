@@ -18,6 +18,10 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
+# Canal criado pelo app (app/src/lib/push.ts) e declarado como
+# padrao no plugin: sem channel_id o Android pode descartar ou
+# esconder o aviso num canal generico de baixa importancia.
+CANAL = "avisos"
 _cache_token = {"valor": "", "expira": 0}
 
 
@@ -46,6 +50,8 @@ def registrar(academia_id, papel, codigo, plataforma, token):
     except (DatabaseError, ValueError):
         logger.exception("Falha ao registrar aparelho de push")
         return False
+    logger.info("Aparelho de push registrado: %s/%s academia %s",
+                papel, codigo, academia_id)
     return True
 
 
@@ -64,13 +70,21 @@ def remover(token):
 def _conta_servico():
     bruto = getattr(settings, "FIREBASE_SERVICE_ACCOUNT_JSON", "")
     if not bruto:
+        logger.warning("Push sem FIREBASE_SERVICE_ACCOUNT_JSON")
         return None
     try:
-        conta = json.loads(bruto)
+        texto = str(bruto).strip()
+        conta = json.loads(texto)
+        if isinstance(conta, str):  # colado com codificacao dupla
+            conta = json.loads(conta)
     except (TypeError, ValueError):
         logger.error("FIREBASE_SERVICE_ACCOUNT_JSON invalido")
         return None
-    if not conta.get("project_id") or not conta.get("client_email") \
+    if isinstance(conta, dict) and isinstance(
+            conta.get("private_key"), str):
+        conta["private_key"] = conta["private_key"].replace(
+            "\\n", "\n")
+    if not isinstance(conta, dict) or not conta.get("project_id") or not conta.get("client_email") \
             or not conta.get("private_key"):
         return None
     return conta
@@ -122,6 +136,10 @@ def enviar_linhas(academia_id, linhas):
         except DatabaseError:
             logger.exception("Push sem tabela de aparelhos")
             return enviados
+        if not aparelhos:
+            logger.warning(
+                "Push sem aparelho registrado: %s/%s academia %s",
+                papel, codigo, academia_id)
         for aparelho in aparelhos:
             try:
                 resposta = requests.post(
@@ -141,10 +159,17 @@ def enviar_linhas(academia_id, linhas):
                         "data": {
                             "tipo": str(linha.get("tipo") or ""),
                             "abrir": "avisos",
+                            "channelId": CANAL,
+                            "title": linha.get("titulo") or "WayGym",
+                            "message": linha.get("mensagem") or "",
                         },
-                        "android": {"priority": "high"},
+                        "android": {
+                            "priority": "high",
+                            "notification": {"channel_id": CANAL},
+                        },
                     }}, timeout=10)
                 if resposta.status_code == 200:
+                    logger.info("Push FCM aceito: %s/%s", papel, codigo)
                     enviados += 1
                     aparelho.ultimo_uso_em = timezone.now()
                     aparelho.save(update_fields=[
@@ -156,7 +181,8 @@ def enviar_linhas(academia_id, linhas):
                         "ativo", "atualizado_em"])
                 else:
                     logger.error(
-                        "FCM respondeu %s", resposta.status_code)
+                        "FCM respondeu %s: %s", resposta.status_code,
+                        (resposta.text or "")[:300])
             except Exception:
                 logger.exception("Falha ao enviar push")
     return enviados
