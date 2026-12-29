@@ -104,19 +104,24 @@ Expo/EAS nem do Expo Go. Roteiro:
 2. No GitHub do repositório, abra **Actions → APK Android**.
    O build roda sozinho quando `app/` muda na `main`; para gerar
    na hora, use **Run workflow**.
-3. Quando a execução ficar verde, abra-a e baixe o artefato
-   **waygym-apk** (vem em ZIP). Extraia e pegue o `waygym.apk`.
-4. Passe o `waygym.apk` para o celular Android e instale
+3. Quando a execução ficar verde, o APK é publicado sozinho na
+   release fixa do GitHub, no **link estável**
+   `https://github.com/jonathann353/ErpWay-system/releases/latest/download/waygym.apk`
+   (também fica o artefato **waygym-apk** na execução, em ZIP).
+   Cada build novo atualiza o mesmo link — nunca muda.
+4. Abra o link estável no celular Android, baixe e instale
    (o Android pede permissão para instalar de fora da loja —
    é o comportamento normal de APK direto). Entre com usuário
    do **staging** (o app instalável fala com o servidor online,
    não com o seu computador).
-5. Para o **banner "Baixe o app"** aparecer na página web,
-   hospede o APK num link direto e cole esse link na variável
-   `WAYGYM_APP_ANDROID_URL` do serviço no Render (e
-   `WAYGYM_APP_IOS_URL` quando houver iPhone), depois faça o
-   deploy. Sem a variável, nenhum banner aparece (nunca link
-   morto). Fechar o banner esconde por 14 dias naquele aparelho.
+5. O **banner "Baixe o app"** da página web já aponta para esse
+   link estável por padrão: depois do build verde (release
+   publicada), faça o deploy no Render e, ao atualizar a página
+   web no celular, o banner aparece e o clique baixa o APK
+   direto. A variável `WAYGYM_APP_ANDROID_URL` no Render só é
+   necessária para trocar o link (ex.: loja) ou esvaziar para
+   esconder o banner; `WAYGYM_APP_IOS_URL` entra quando houver
+   iPhone. Fechar o banner esconde por 14 dias naquele aparelho.
 
 Loja (Play Store) é fase separada: exige conta de desenvolvedor
 paga, arquivo `.aab` assinado com a chave da loja e revisão.

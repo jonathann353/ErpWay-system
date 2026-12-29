@@ -42,10 +42,16 @@ STRIPE_CONNECT_CLIENT_ID = os.environ.get(
     "STRIPE_CONNECT_CLIENT_ID", "")
 STRIPE_PLATFORM_SECRET_KEY = os.environ.get(
     "STRIPE_PLATFORM_SECRET_KEY", "")
-# Link publico de download do app (APK/loja). Vazio = banner
-# "Baixe o app" nao aparece na pagina web (nunca link morto).
+# Link publico de download do app (APK/loja). O padrao e o
+# link estavel da release do GitHub que o workflow APK Android
+# atualiza a cada build: clicar no banner "Baixe o app" baixa
+# o waygym.apk direto no celular. A variavel de ambiente pode
+# trocar o link (loja, outro host) ou esvaziar para esconder
+# o banner.
 WAYGYM_APP_ANDROID_URL = os.environ.get(
-    "WAYGYM_APP_ANDROID_URL", "").strip()
+    "WAYGYM_APP_ANDROID_URL",
+    "https://github.com/jonathann353/ErpWay-system"
+    "/releases/latest/download/waygym.apk").strip()
 WAYGYM_APP_IOS_URL = os.environ.get(
     "WAYGYM_APP_IOS_URL", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")

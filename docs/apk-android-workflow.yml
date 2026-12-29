@@ -1,8 +1,12 @@
 name: APK Android
 
 # Gera o APK instalavel do WayGym nos servidores do GitHub, sem
-# conta Expo/EAS. O APK sai apontando para o staging e fica para
-# baixar em Actions > esta execucao > Artifacts > waygym-apk.
+# conta Expo/EAS. O APK sai apontando para o staging e e
+# publicado na release fixa "app-android", no link estavel
+# https://github.com/jonathann353/ErpWay-system/releases/latest/download/waygym.apk
+# E esse link que o banner "Baixe o app" da pagina web usa:
+# clicar baixa o APK direto no celular. Tambem fica o artefato
+# waygym-apk em Actions > esta execucao > Artifacts.
 on:
   workflow_dispatch:
   push:
@@ -12,7 +16,7 @@ on:
       - ".github/workflows/apk-android.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: apk-android-${{ github.ref }}
@@ -86,7 +90,7 @@ jobs:
           {
             echo "## APK WayGym pronto"
             echo ""
-            echo "Baixe o artefato **waygym-apk** desta execucao, extraia o ZIP e instale o \`waygym.apk\` no celular Android."
+            echo "Baixe direto pelo link estavel: https://github.com/jonathann353/ErpWay-system/releases/latest/download/waygym.apk (ou o artefato **waygym-apk** desta execucao) e instale no celular Android."
             echo "O app aponta para o staging: https://erpway-staging.onrender.com"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -97,3 +101,16 @@ jobs:
           path: waygym.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publicar APK no link estavel da release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTAS="APK Android do WayGym apontando para o staging (https://erpway-staging.onrender.com). Baixe o waygym.apk e instale no celular Android; o Android pede permissao para instalar de fora da loja. Atualizado automaticamente a cada build do workflow APK Android."
+          if gh release view app-android >/dev/null 2>&1; then
+            gh release upload app-android waygym.apk --clobber
+            gh release edit app-android --title "WayGym Android (APK)" --notes "$NOTAS" --latest
+          else
+            gh release create app-android waygym.apk --title "WayGym Android (APK)" --notes "$NOTAS" --latest
+          fi
+          echo "Link estavel: https://github.com/${{ github.repository }}/releases/latest/download/waygym.apk" >> "$GITHUB_STEP_SUMMARY"

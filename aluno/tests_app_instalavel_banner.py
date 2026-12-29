@@ -52,6 +52,21 @@ class AppInstalavelTests(SimpleTestCase):
         self.assertNotIn("eas build", workflow)
         self.assertNotIn("expo.dev", workflow)
 
+    def test_workflow_publica_release_link_estavel(self):
+        workflow = (
+            RAIZ / "docs/apk-android-workflow.yml").read_text()
+        self.assertIn("contents: write", workflow)
+        self.assertIn("gh release create app-android", workflow)
+        self.assertIn(
+            "gh release upload app-android waygym.apk --clobber",
+            workflow)
+        self.assertIn("--latest", workflow)
+
+    def test_link_padrao_e_release_estavel(self):
+        texto = (RAIZ / "erpway/settings.py").read_text()
+        self.assertIn(
+            "releases/latest/download/waygym.apk", texto)
+
 
 class BannerAppTests(SimpleTestCase):
     def _contexto(self):
@@ -68,6 +83,17 @@ class BannerAppTests(SimpleTestCase):
         self.assertIn("Baixe o app WayGym", html)
         self.assertIn("https://exemplo.com/waygym.apk", html)
         self.assertIn("banner-app.js", html)
+
+    @override_settings(
+        WAYGYM_APP_ANDROID_URL=(
+            "https://github.com/jonathann353/ErpWay-system"
+            "/releases/latest/download/waygym.apk"),
+        WAYGYM_APP_IOS_URL="")
+    def test_banner_baixa_direto_do_link_estavel(self):
+        html = render_to_string(
+            "banner_app.html", self._contexto())
+        self.assertIn(
+            "releases/latest/download/waygym.apk", html)
 
     @override_settings(
         WAYGYM_APP_ANDROID_URL="", WAYGYM_APP_IOS_URL="")
