@@ -20,6 +20,10 @@ import type {
   InstrutorInicio,
   AlunoDetalheInstrutor,
   ExercicioMontado,
+  Cadastro,
+  ConferenciaResposta,
+  PendenciaAluno,
+  SolicitacaoExclusao,
 } from './types';
 
 // Endereço da API, nesta ordem:
@@ -328,7 +332,10 @@ async function requisicaoFoto(uri: string): Promise<{ foto_url: string; mensagem
   const relogio = setTimeout(() => controle.abort(), 30000);
   let resposta: Response;
   try {
-    resposta = await fetch(`${API_URL}/api/app/v1/eu/foto/`, {
+    resposta = await fetch(
+      `${API_URL}${papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/eu/foto/'
+        : '/api/app/v1/eu/foto/'}`, {
       method: 'POST',
       headers: { ...cabecalhoAutorizacao() },
       body: formulario,
@@ -346,6 +353,35 @@ async function requisicaoFoto(uri: string): Promise<{ foto_url: string; mensagem
     throw new ApiError(dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`, resposta.status);
   }
   return { foto_url: dados?.foto_url ?? '', mensagem: dados?.mensagem ?? 'Foto atualizada.' };
+}
+
+/** Download autenticado em texto (exportar meus dados). */
+async function requisicaoTexto(caminho: string): Promise<string> {
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), 30000);
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${API_URL}${caminho}`, {
+      headers: { ...cabecalhoAutorizacao() },
+      signal: controle.signal,
+    });
+  } catch {
+    throw new ApiError('Sem conexão para exportar. Tente de novo.', 0);
+  } finally {
+    clearTimeout(relogio);
+  }
+  const texto = await resposta.text();
+  if (!resposta.ok) {
+    let mensagem = `Erro ${resposta.status}. Tente de novo.`;
+    try {
+      const dados = JSON.parse(texto) as { erro?: string };
+      if (dados.erro) mensagem = dados.erro;
+    } catch {
+      // Mantem a mensagem generica.
+    }
+    throw new ApiError(mensagem, resposta.status);
+  }
+  return texto;
 }
 
 export const api = {
@@ -559,6 +595,76 @@ export const api = {
     invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
     return resposta;
   },
+
+  // Meu cadastro no formato do modal web: campos do papel e
+  // ciencia de privacidade/termos obrigatoria ao salvar.
+  salvarCadastro: async (dados: Record<string, string | boolean>) => {
+    const resposta = await requisicao<{
+      ok: boolean;
+      mensagem: string;
+      nivel: string;
+      cadastro: Cadastro;
+    }>(
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/eu/cadastro/'
+        : '/api/app/v1/eu/cadastro/',
+      { method: 'POST', body: dados },
+    );
+    invalidarCache(
+      'inicio', 'eu', 'instrutor-inicio', 'instrutor-eu',
+      'conferencia', 'notificacoes');
+    return resposta;
+  },
+
+  // Conferencia: pendencias + exportar/excluir (dois papeis).
+  conferencia: (forcar = false) =>
+    leituraComCache<ConferenciaResposta>(
+      'conferencia',
+      () => requisicao<ConferenciaResposta>(
+        papelAtual === 'instrutor'
+          ? '/api/app/v1/instrutor/conferencia/'
+          : '/api/app/v1/conferencia/'),
+      forcar,
+    ),
+
+  conferenciaAcao: async (dados: {
+    acao: 'ok' | 'sinalizar' | 'avisar';
+    cod_aluno: number;
+    divergencia?: string;
+  }) => {
+    const resposta = await requisicao<{
+      ok: boolean;
+      mensagem: string;
+      fila: PendenciaAluno[];
+      fila_disponivel: boolean;
+    }>('/api/app/v1/instrutor/conferencia/acao/', {
+      method: 'POST', body: dados,
+    });
+    invalidarCache('conferencia', 'instrutor-inicio', 'notificacoes');
+    return resposta;
+  },
+
+  solicitarExclusao: async (motivo: string) => {
+    const resposta = await requisicao<{
+      ok: boolean;
+      criada: boolean;
+      mensagem: string;
+      solicitacoes: SolicitacaoExclusao[];
+    }>(
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/conferencia/exclusao/'
+        : '/api/app/v1/conferencia/exclusao/',
+      { method: 'POST', body: { motivo } },
+    );
+    invalidarCache('conferencia', 'notificacoes');
+    return resposta;
+  },
+
+  exportarMeusDados: (formato: 'json' | 'csv') =>
+    requisicaoTexto(
+      `${papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/conferencia/exportar/'
+        : '/api/app/v1/conferencia/exportar/'}?formato=${formato}`),
 
   enviarFoto: async (uri: string) => {
     const resposta = await requisicaoFoto(uri);

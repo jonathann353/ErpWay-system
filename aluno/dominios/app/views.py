@@ -18,11 +18,12 @@ from django.db import DatabaseError
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from ..academia import onboarding, servicos_importacao
 from ..academia import servicos as academia_servicos
 from ..academia import servicos_telas
 from ..contas import servicos as contas_servicos
 from ..contas.autenticacao import ip_cliente
-from ..core import base, imagens, servicos_notificacoes, tenant
+from ..core import base, imagens, lgpd, servicos_notificacoes, tenant
 from ..core.base import formatar_brl, limpar_none, status_bool
 from ..core.servicos import ContextoOperacao, ErroDominio
 from ..pagamentos import gateway as gateway_mod
@@ -629,6 +630,276 @@ def _foto_url_app(claims, aluno):
     return legada if legada.startswith("https://") else ""
 
 
+def _ator_usuario(claims):
+    try:
+        from django.contrib.auth import get_user_model
+        return (get_user_model().objects.using(lgpd.alias())
+                .filter(pk=claims.get("sub")).first())
+    except Exception:
+        return None
+
+
+def _ciencia_json(claims, papel, codigo):
+    """Ciencia de privacidade/termos ja dada ou pendente.
+
+    Ja dada na versao atual: o app mostra o checkbox marcado
+    e desabilitado, como no modal web, e nao pede de novo.
+    """
+    ciencia = None
+    try:
+        ciencia = lgpd.ciencia_vigente(
+            usuario_id=claims.get("sub"),
+            academia_id=claims.get("academia_id"),
+            papel=papel, cod_registro=codigo)
+    except Exception:
+        ciencia = None
+    return {
+        "dada": ciencia is not None,
+        "data": (_serializar(getattr(ciencia, "criado_em", None))
+                 if ciencia else None),
+        "versao": (getattr(ciencia, "versao", None)
+                   if ciencia else None),
+        "versao_atual": lgpd.versao_textos(),
+    }
+
+
+def _conferencia_registro(claims, papel, codigo):
+    """Conferencia do proprio registro, somente leitura."""
+    academia_id = claims.get("academia_id")
+    if not academia_id or not onboarding.disponivel():
+        return None
+    try:
+        from ...models_plataforma import ConferenciaCadastro
+        return (ConferenciaCadastro.objects.using(onboarding.alias())
+                .filter(academia_id=academia_id, papel=papel,
+                        cod_registro=codigo).first())
+    except Exception:
+        return None
+
+
+_ROTULOS_CAMPO = {
+    "nome": "nome", "telefone": "telefone", "email": "e-mail",
+    "documento": "CPF", "data_nascimento": "data de nascimento",
+    "num_confef": "registro profissional (Confef)",
+    "funcao": "função",
+}
+
+
+def _cadastro_json(claims, papel, codigo):
+    """Meu cadastro no formato do modal web, campos do papel.
+
+    Aluno: nome, sobrenome, CPF (mascarado; campo vazio no app
+    mantem o atual), nascimento, sexo, telefone e e-mail.
+    Instrutor: nome, sobrenome, registro profissional, funcao,
+    telefone e e-mail. Ciencia ja dada volta marcada.
+    """
+    reg = None
+    try:
+        reg = onboarding.registro(papel, codigo)
+    except Exception:
+        reg = None
+    if reg is not None and claims.get("academia_id") and \
+            reg.academia_id != claims.get("academia_id"):
+        reg = None
+    linha = {}
+    if reg is None:
+        linha = base._linha(papel, f"cod_{papel}", codigo) or {}
+
+    def valor(campo):
+        bruto = getattr(reg, campo, None) if reg is not None \
+            else linha.get(campo)
+        return limpar_none(bruto)
+
+    email = valor("email")
+    if email.endswith("@pendente.erpway.local"):
+        email = ""
+    faltantes = []
+    if reg is not None:
+        faltantes = onboarding.campos_faltantes(papel, reg)
+    conferencia = _conferencia_registro(claims, papel, codigo)
+    pendentes_validacao = []
+    if conferencia is not None:
+        for campo, atributo in (
+                ("documento", "documento_pendente"),
+                ("telefone", "telefone_pendente"),
+                ("email", "email_pendente")):
+            if getattr(conferencia, atributo, ""):
+                pendentes_validacao.append(campo)
+    return {
+        "nome": valor("nome"),
+        "sobrenome": valor("sobrenome"),
+        "documento_mascarado": _documento_mascarado(
+            valor("documento")) if papel == "aluno" else "",
+        "data_nascimento": _serializar(
+            getattr(reg, "data_nascimento", None)
+            if reg is not None else linha.get("data_nascimento")),
+        "sexo": valor("sexo") if papel == "aluno" else "",
+        "num_confef": valor("num_confef")
+        if papel == "instrutor" else "",
+        "funcao": valor("funcao") if papel == "instrutor" else "",
+        "telefone": valor("telefone"),
+        "email": email,
+        "faltantes": faltantes,
+        "faltantes_rotulos": [
+            _ROTULOS_CAMPO.get(campo, campo) for campo in faltantes],
+        "estado": getattr(conferencia, "estado", "") or "",
+        "estado_label": (conferencia.get_estado_display()
+                         if conferencia else ""),
+        "campos_pendentes": list(
+            getattr(conferencia, "campos_pendentes", None) or []),
+        "pendentes_validacao": pendentes_validacao,
+        "divergencia": getattr(conferencia, "divergencia", "") or "",
+        "ciencia": _ciencia_json(claims, papel, codigo),
+    }
+
+
+def _solicitacoes_json(claims, papel, codigo):
+    academia_id = claims.get("academia_id")
+    if not academia_id or not lgpd.tabelas_disponiveis():
+        return []
+    try:
+        from ...models_plataforma import SolicitacaoTitular
+        pedidos = list(SolicitacaoTitular.objects.using(
+            lgpd.alias()).filter(
+                academia_id=academia_id, papel=papel,
+                cod_registro=codigo)[:10])
+    except Exception:
+        return []
+    return [{
+        "id": pedido.pk,
+        "status": pedido.status,
+        "status_label": pedido.get_status_display(),
+        "criado_em": _serializar(pedido.criado_em),
+        "prazo_resposta": _serializar(
+            lgpd.prazo_solicitacao(pedido)),
+        "prazo_vencido": lgpd.solicitacao_vencida(pedido),
+        "decisao_motivo": pedido.decisao_motivo or "",
+    } for pedido in pedidos]
+
+
+def _conferencia_json(claims, papel, codigo):
+    """Cards da tela Conferencia (exportar/excluir/pendencias)."""
+    return {
+        "papel": papel,
+        "cadastro": _cadastro_json(claims, papel, codigo),
+        "solicitacoes": _solicitacoes_json(claims, papel, codigo),
+        "prazo_solicitacao_dias": lgpd.prazo_solicitacao_dias(),
+        "lgpd_disponivel": lgpd.tabelas_disponiveis(),
+        "versao_textos": lgpd.versao_textos(),
+    }
+
+
+def _salvar_cadastro(request, claims, papel, codigo, contexto):
+    """Salvar cadastro = mesmo servico do modal web.
+
+    Ciencia obrigatoria ao salvar (ja dada nao pede de novo);
+    CPF/telefone/e-mail novos so valem depois da validacao da
+    administracao, como diz o modal. Pular nao e consentimento.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    academia = _academia(claims.get("academia_id"))
+    if academia is None:
+        return _erro(
+            "Meu cadastro é da academia vinculada; sua sessão "
+            "atual não tem academia.", status=403)
+    # O servico espera o formato do formulario web: texto e o
+    # checkbox da ciencia como "on".
+    formulario = {}
+    for campo in ("acao", "nome", "sobrenome", "documento",
+                  "data_nascimento", "sexo", "num_confef",
+                  "funcao", "telefone", "email"):
+        valor = dados.get(campo)
+        formulario[campo] = "" if valor is None else str(valor)
+    ciencia = dados.get("ciencia_privacidade")
+    formulario["ciencia_privacidade"] = (
+        "on" if ciencia is True or str(ciencia or "").strip().lower()
+        in ("on", "1", "true", "sim", "yes") else "")
+    resultado = servicos_importacao.completar_cadastro(
+        contexto, academia, papel, codigo, formulario,
+        _ator_usuario(claims))
+    return _resposta({
+        "ok": True,
+        "mensagem": resultado.mensagem or "Cadastro salvo.",
+        "nivel": resultado.dados.get("nivel") or "success",
+        "cadastro": _cadastro_json(claims, papel, codigo),
+    })
+
+
+def _solicitar_exclusao(request, claims, papel, codigo, contexto):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    academia = _academia(claims.get("academia_id"))
+    if academia is None:
+        return _erro(
+            "Esta área é da academia vinculada; sua sessão "
+            "atual não tem academia.", status=403)
+    try:
+        _solicitacao, criada = lgpd.solicitar_exclusao(
+            academia, papel, codigo, _ator_usuario(claims),
+            str(dados.get("motivo") or ""))
+    except lgpd.ErroLgpd as erro:
+        return _erro(str(erro), status=400)
+    if criada and contexto.notificar is not None:
+        contexto.notificar(
+            [('admin', None)], 'lgpd_exclusao_solicitada',
+            'Solicitação de exclusão de dados',
+            f'Um {papel} solicitou a exclusão dos próprios '
+            'dados pelo app. Decida em Privacidade / Meus dados '
+            'dentro do prazo operacional; nada foi apagado ainda.',
+            papel, codigo)
+    return _resposta({
+        "ok": True,
+        "criada": criada,
+        "mensagem": (
+            "Solicitação registrada. A administração da academia "
+            "decide e você acompanha o estado aqui; nada foi "
+            "apagado ainda." if criada else
+            "Já existe uma solicitação pendente sua; ela segue "
+            "aguardando a administração."),
+        "solicitacoes": _solicitacoes_json(claims, papel, codigo),
+    })
+
+
+def _exportar_dados(request, claims, papel, codigo):
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    formato = (request.GET.get("formato") or "json").lower()
+    if formato not in ("json", "csv"):
+        return _erro("Formato inválido. Use json ou csv.")
+    academia_id = claims.get("academia_id")
+    if not academia_id:
+        return _erro(
+            "Esta área é da academia vinculada; sua sessão "
+            "atual não tem academia.", status=403)
+    try:
+        dados = lgpd.exportar_titular(papel, codigo, academia_id)
+    except lgpd.ErroLgpd as erro:
+        return _erro(str(erro), status=400)
+    if formato == "csv":
+        conteudo = lgpd.para_csv(dados)
+        tipo = "text/csv; charset=utf-8"
+    else:
+        conteudo = lgpd.para_json(dados)
+        tipo = "application/json; charset=utf-8"
+    resposta = HttpResponse(conteudo, content_type=tipo)
+    resposta["Content-Disposition"] = (
+        f'attachment; filename="meus-dados-waygym.{formato}"')
+    resposta["Cache-Control"] = "no-store"
+    return resposta
+
+
 def _eu_json(claims, erros, tela, notificacoes):
     # Payload do /eu/ a partir de um dados_perfil ja carregado:
     # o /inicio/ reusa sem reler o perfil inteiro por tela.
@@ -683,6 +954,9 @@ def _eu_json(claims, erros, tela, notificacoes):
             "pix_pendente": _pix_pendente(tela, claims),
         },
         "avisos_carregamento": erros,
+        # Meu cadastro no formato do modal web + ciencia.
+        "cadastro": _cadastro_json(
+            claims, "aluno", claims["cod_aluno"]),
     }
 
 
@@ -904,6 +1178,41 @@ def eu_foto_remover(request, claims):
                      else "Você não tinha foto de perfil."),
         "foto_url": "",
     })
+
+
+@_com_aluno
+def eu_cadastro(request, claims):
+    """Salvar Meu cadastro (formato do modal web, com ciencia)."""
+    return _salvar_cadastro(
+        request, claims, "aluno", claims["cod_aluno"],
+        _contexto(claims, request))
+
+
+@_com_aluno
+def conferencia(request, claims):
+    """Conferencia do aluno: pendencias do cadastro dele.
+
+    Os cards de exportar/excluir moram na mesma tela; a
+    pendencia leva para Meus dados corrigir o dado errado.
+    """
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    return _resposta(_conferencia_json(
+        claims, "aluno", claims["cod_aluno"]))
+
+
+@_com_aluno
+def conferencia_exclusao(request, claims):
+    return _solicitar_exclusao(
+        request, claims, "aluno", claims["cod_aluno"],
+        _contexto(claims, request))
+
+
+@_com_aluno
+def conferencia_exportar(request, claims):
+    return _exportar_dados(
+        request, claims, "aluno", claims["cod_aluno"])
 
 
 @_com_aluno

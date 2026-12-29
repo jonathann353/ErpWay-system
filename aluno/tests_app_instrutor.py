@@ -244,7 +244,7 @@ class AppInstrutorCompletarTests(AppInstrutorBase):
                 "GradeKpis", "pontinhos", "KpiAgrupado",
                 "Ver todos os", "Evolução do aluno",
                 "Progresso até a meta", "InstrutorMeusDadosScreen",
-                "Trocar foto", "Salvar alterações",
+                "Trocar foto", "CadastroForm", "Meu cadastro",
                 "Todos os treinos", "Buscar exercício deste treino"):
             self.assertIn(trecho, tela)
         # Ficha mostra so os 3 ultimos treinos; Ver todos abre

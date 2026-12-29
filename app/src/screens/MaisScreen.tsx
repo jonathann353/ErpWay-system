@@ -69,6 +69,7 @@ export default function ConfiguracaoScreen({
   aoAbrirMeusDados,
   aoAbrirAvisos,
   aoAbrirConquistas,
+  aoAbrirConferencia,
 }: {
   aoAbrirTreino: () => void;
   aoAbrirCatalogo: () => void;
@@ -77,6 +78,7 @@ export default function ConfiguracaoScreen({
   aoAbrirMeusDados: () => void;
   aoAbrirAvisos: () => void;
   aoAbrirConquistas: () => void;
+  aoAbrirConferencia: () => void;
 }) {
   const { aluno, sair } = useAuth();
   const buscar = useCallback(async (forcar: boolean) => {
@@ -184,6 +186,13 @@ export default function ConfiguracaoScreen({
               }
               selo={dados?.pagamentos?.pix_pendente ? 'Pix pendente' : undefined}
               aoTocar={aoAbrirPagamento}
+            />
+            <View style={styles.divisor} />
+            <LinhaMenu
+              icone="✓"
+              titulo="Conferência"
+              detalhe="Pendências, exportar meus dados e exclusão"
+              aoTocar={aoAbrirConferencia}
             />
             <View style={styles.divisor} />
             <LinhaMenu

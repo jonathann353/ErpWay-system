@@ -14,6 +14,7 @@ import logging
 
 from django.http import HttpResponse
 
+from ..academia import onboarding, servicos_importacao
 from ..academia import servicos as academia_servicos
 from ..academia import servicos_telas
 from ..core import base, imagens, servicos_notificacoes
@@ -22,9 +23,11 @@ from ..core.base import limpar_none, nome_completo, status_bool, status_texto
 from ..core.servicos import ErroDominio
 from ..treinos import servicos as treinos_servicos
 from .views import (
-    _avaliacao_json, _avaliacoes_json, _com_instrutor,
-    _contexto_instrutor, _corpo, _erro, _metodo,
-    _notificacoes_json, _resposta, _serializar, _treino_json,
+    _avaliacao_json, _avaliacoes_json, _cadastro_json,
+    _com_instrutor, _conferencia_json, _contexto_instrutor,
+    _corpo, _erro, _exportar_dados, _metodo,
+    _notificacoes_json, _resposta, _salvar_cadastro,
+    _serializar, _solicitar_exclusao, _treino_json,
 )
 
 logger = logging.getLogger(__name__)
@@ -195,6 +198,9 @@ def eu(request, claims):
     return _resposta({
         "papel": "instrutor",
         "instrutor": _eu_instrutor_json(claims),
+        # Meu cadastro no formato do modal web + ciencia.
+        "cadastro": _cadastro_json(
+            claims, "instrutor", claims["cod_instrutor"]),
     })
 
 
@@ -509,3 +515,110 @@ def eu_foto_remover(request, claims):
                      else "Você não tinha foto de perfil."),
         "foto_url": "",
     })
+
+
+@_com_instrutor
+def eu_cadastro(request, claims):
+    """Salvar Meu cadastro (formato do modal web, com ciencia)."""
+    return _salvar_cadastro(
+        request, claims, "instrutor", claims["cod_instrutor"],
+        _contexto_instrutor(claims, request))
+
+
+def _fila_conferencia_json(claims):
+    """Pendencias dos alunos dele, como a tela web /conferencia/.
+
+    So nome, estado e campos pendentes: sem documento e sem
+    financeiro, e aluno de outro instrutor nao entra.
+    """
+    academia = None
+    academia_id = claims.get("academia_id")
+    if academia_id:
+        from ...models_plataforma import Academia
+        from ..contas import convites
+        try:
+            academia = (Academia.objects.using(convites.alias())
+                        .filter(pk=academia_id).first())
+        except Exception:
+            academia = None
+    if academia is None:
+        return [], False
+    fila = []
+    for item in onboarding.fila(
+            academia, cod_instrutor=claims["cod_instrutor"]):
+        conferencia = item["conferencia"]
+        fila.append({
+            "cod_aluno": conferencia.cod_registro,
+            "nome": item["nome"],
+            "estado": conferencia.estado,
+            "estado_label": conferencia.get_estado_display(),
+            "campos_pendentes": list(
+                conferencia.campos_pendentes or []),
+            "divergencia": conferencia.divergencia or "",
+        })
+    return fila, onboarding.disponivel()
+
+
+@_com_instrutor
+def conferencia(request, claims):
+    """Conferencia: pendencias dos alunos + cards do titular."""
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    fila, disponivel = _fila_conferencia_json(claims)
+    dados = _conferencia_json(
+        claims, "instrutor", claims["cod_instrutor"])
+    dados["fila"] = fila
+    dados["fila_disponivel"] = disponivel
+    return _resposta(dados)
+
+
+@_com_instrutor
+def conferencia_acao(request, claims):
+    """Dar OK, sinalizar divergencia ou avisar o aluno dele."""
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    academia_id = claims.get("academia_id")
+    academia = None
+    if academia_id:
+        from ...models_plataforma import Academia
+        from ..contas import convites
+        academia = (Academia.objects.using(convites.alias())
+                    .filter(pk=academia_id).first())
+    if academia is None:
+        return _erro(
+            "Fila de conferência é da academia vinculada.",
+            status=403)
+    from .views import _ator_usuario
+    resultado = servicos_importacao.acao_conferencia(
+        _contexto_instrutor(claims, request), academia,
+        claims["cod_instrutor"],
+        {"acao": str(dados.get("acao") or ""),
+         "cod_aluno": dados.get("cod_aluno"),
+         "divergencia": str(dados.get("divergencia") or "")},
+        _ator_usuario(claims))
+    fila, disponivel = _fila_conferencia_json(claims)
+    return _resposta({
+        "ok": True,
+        "mensagem": resultado.mensagem or "Conferência atualizada.",
+        "fila": fila,
+        "fila_disponivel": disponivel,
+    })
+
+
+@_com_instrutor
+def conferencia_exclusao(request, claims):
+    return _solicitar_exclusao(
+        request, claims, "instrutor", claims["cod_instrutor"],
+        _contexto_instrutor(claims, request))
+
+
+@_com_instrutor
+def conferencia_exportar(request, claims):
+    return _exportar_dados(
+        request, claims, "instrutor", claims["cod_instrutor"])

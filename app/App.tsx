@@ -26,6 +26,7 @@ import LoginScreen, { LogoW } from './src/screens/LoginScreen';
 import ConfiguracaoScreen from './src/screens/MaisScreen';
 import ConquistasScreen from './src/screens/ConquistasScreen';
 import MeusDadosScreen from './src/screens/MeusDadosScreen';
+import ConferenciaScreen from './src/screens/ConferenciaScreen';
 import PagamentoScreen from './src/screens/PagamentoScreen';
 import TreinoScreen from './src/screens/TreinoScreen';
 import {
@@ -54,6 +55,7 @@ type TelaExtra =
   | 'avisos'
   | 'conquistas'
   | 'meusdados'
+  | 'conferencia'
   | 'aluno-instrutor'
   | null;
 
@@ -450,6 +452,7 @@ function Conteudo() {
           />
         ) : extra === 'evolucao' ||
           extra === 'conquistas' ||
+          extra === 'conferencia' ||
           extra === 'meusdados' ? (
           <View style={styles.area}>
             <Pressable
@@ -463,6 +466,11 @@ function Conteudo() {
               <EvolucaoScreen />
             ) : extra === 'conquistas' ? (
               <ConquistasScreen />
+            ) : extra === 'conferencia' ? (
+              <ConferenciaScreen
+                papel={ehInstrutor ? 'instrutor' : 'aluno'}
+                aoAbrirMeusDados={() => setExtra('meusdados')}
+              />
             ) : ehInstrutor ? (
               <InstrutorMeusDadosScreen />
             ) : (
@@ -499,6 +507,7 @@ function Conteudo() {
             aoAbrirAgenda={() => trocarAba('agenda')}
             aoAbrirCatalogo={() => setExtra('catalogo')}
             aoAbrirAvisos={() => setExtra('avisos')}
+            aoAbrirConferencia={() => setExtra('conferencia')}
           />
         ) : aba === 'inicio' ? (
           <HomeScreen
@@ -519,6 +528,7 @@ function Conteudo() {
             aoAbrirMeusDados={() => setExtra('meusdados')}
             aoAbrirAvisos={() => setExtra('avisos')}
             aoAbrirConquistas={() => setExtra('conquistas')}
+            aoAbrirConferencia={() => setExtra('conferencia')}
           />
         )}
       </Animated.View>

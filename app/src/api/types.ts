@@ -78,8 +78,72 @@ export interface PagamentoResumo {
   pix_pendente: PixPendente | null;
 }
 
+/** Ciencia de privacidade/termos (checkbox do Meu cadastro). */
+export interface Ciencia {
+  dada: boolean;
+  data: string | null;
+  versao: string | null;
+  versao_atual: string;
+}
+
+/**
+ * Meu cadastro no formato do modal web, campos de cada papel.
+ * CPF vem mascarado: campo vazio mantem o atual.
+ */
+export interface Cadastro {
+  nome: string;
+  sobrenome: string;
+  documento_mascarado: string;
+  data_nascimento: string | null;
+  sexo: string;
+  num_confef: string;
+  funcao: string;
+  telefone: string;
+  email: string;
+  faltantes: string[];
+  faltantes_rotulos: string[];
+  estado: string;
+  estado_label: string;
+  campos_pendentes: string[];
+  pendentes_validacao: string[];
+  divergencia: string;
+  ciencia: Ciencia;
+}
+
+export interface SolicitacaoExclusao {
+  id: number;
+  status: string;
+  status_label: string;
+  criado_em: string | null;
+  prazo_resposta: string | null;
+  prazo_vencido: boolean;
+  decisao_motivo: string;
+}
+
+export interface PendenciaAluno {
+  cod_aluno: number;
+  nome: string;
+  estado: string;
+  estado_label: string;
+  campos_pendentes: string[];
+  divergencia: string;
+}
+
+/** Tela Conferencia: exportar, excluir e pendencias. */
+export interface ConferenciaResposta {
+  papel: PapelApp;
+  cadastro: Cadastro;
+  solicitacoes: SolicitacaoExclusao[];
+  prazo_solicitacao_dias: number;
+  lgpd_disponivel: boolean;
+  versao_textos: string;
+  fila?: PendenciaAluno[];
+  fila_disponivel?: boolean;
+}
+
 export interface EuResposta {
   aluno: Aluno;
+  cadastro?: Cadastro;
   plano: Plano;
   kpis: Kpis;
   treino_hoje: TreinoHoje | null;
@@ -300,6 +364,7 @@ export interface AulaExperimental {
 
 export interface InstrutorEu {
   papel: PapelApp;
+  cadastro?: Cadastro;
   instrutor: UsuarioResumo & {
     cod_instrutor: number;
     email: string | null;

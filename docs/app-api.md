@@ -40,6 +40,8 @@ dados vêm dos mesmos serviços das telas.
 | `GET inicio/` | abertura numa chamada: eu + treinos + avaliações + pagamentos + notificações (um `dados_perfil` só; o app guarda em cache curto por tela) |
 | `GET eu/` | aluno (com meu cadastro: e-mail, telefone, documento mascarado, nascimento, aluno desde com data de cadastro, foto_url; objetivo é métrica do instrutor e não vai ao app), plano, KPIs, treino de hoje, última avaliação, pagamento |
 | `POST eu/contato/` | aluno altera o próprio e-mail/telefone (mesma trava do web; documento/plano/status não mudam pelo app) |
+| `POST eu/cadastro/` | Meu cadastro no formato do modal web (nome, sobrenome, CPF, nascimento, sexo, telefone, e-mail) pelo mesmo serviço `completar_cadastro`: ciência de privacidade/termos obrigatória ao salvar (já dada volta marcada/desabilitada), CPF/telefone/e-mail novos só valem após validação da administração, CPF vai mascarado e vazio mantém o atual; `eu/` embute `cadastro` com faltantes/pendentes/ciência |
+| `GET conferencia/` · `POST conferencia/exclusao/` · `GET conferencia/exportar/?formato=json\|csv` | Conferência do aluno: pendências do próprio cadastro (ajuste em Meus dados), exportar os próprios dados e solicitar exclusão (decisão do admin, nada apaga na hora), pelos serviços LGPD do web |
 | `GET eu/foto/` · `POST eu/foto/` · `POST eu/foto/remover/` | foto de perfil do próprio aluno: ver bytes (Bearer), trocar (multipart `foto`, mesma validação/recorte do web) e remover |
 | `GET treinos/` | treinos com exercícios e GIF do catálogo |
 | `POST exercicios/<id>/concluir/` | conclusão definitiva (não desmarca) |
@@ -66,6 +68,8 @@ do web).
 | --- | --- |
 | `GET instrutor/inicio/` | abertura numa chamada: instrutor, KPIs, alunos por status (gráfico), KPIs agrupados de treinos/avaliações vencendo e vencidos e cadastros aguardando conferência (total em destaque, subitens com `tendencia_7d` de aumento/diminuição vs. 7 dias atrás), treinos da semana (gráfico), pendências de treino, KPIs de aulas, alunos dele (contato/objetivo/foto/validade do treino/avaliação base), agenda experimental e notificações |
 | `GET instrutor/eu/` · `POST instrutor/eu/contato/` · `GET/POST instrutor/eu/foto/` · `POST instrutor/eu/foto/remover/` | Meus dados/meu cadastro do instrutor: e-mail/telefone editáveis (só contato muda) e foto de perfil, sem documento |
+| `POST instrutor/eu/cadastro/` | Meu cadastro do instrutor no formato do modal web (nome, sobrenome, Confef, função, telefone, e-mail) pelo mesmo serviço do web, com ciência obrigatória; `instrutor/eu/` embute `cadastro` |
+| `GET instrutor/conferencia/` · `POST instrutor/conferencia/acao/` · `POST instrutor/conferencia/exclusao/` · `GET instrutor/conferencia/exportar/` | Conferência do instrutor: fila só dos alunos dele (dar OK, sinalizar divergência, avisar aluno, sem documento/financeiro) e exportar/solicitar exclusão dos próprios dados |
 | `GET instrutor/alunos/<id>/` | ficha do aluno dele (404 se não for dele): contato, treinos com GIFs, avaliações e avaliação base; sem financeiro |
 | `POST instrutor/alunos/<id>/contato/` | altera só e-mail/telefone do aluno dele (trava do web) |
 | `POST instrutor/alunos/<id>/treinos/` | monta treino + exercícios (catálogo ou manual) com dia/início/validade/objetivo; avisa o aluno |

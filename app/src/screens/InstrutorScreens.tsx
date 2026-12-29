@@ -46,6 +46,7 @@ import {
   type DialogoDados,
 } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
+import CadastroForm from './CadastroForm';
 
 // App do instrutor (previa aprovada): inicio com KPIs e grafico,
 // alunos dele, agenda experimental e configuracao. Sem documento
@@ -1393,19 +1394,8 @@ export function InstrutorMeusDadosScreen() {
     (forcar: boolean) => api.instrutorEu(forcar), []);
   const { dados, carregando, atualizando, erro, recarregar } =
     useDados(buscar);
-  const [email, setEmail] = useState('');
-  const [telefone, setTelefone] = useState('');
-  const [erros, setErros] = useState<{ email?: string; telefone?: string }>({});
-  const [salvando, setSalvando] = useState(false);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
-
-  const emailServidor = dados?.instrutor.email ?? '';
-  const telefoneServidor = dados?.instrutor.telefone ?? '';
-  useEffect(() => {
-    setEmail(emailServidor);
-    setTelefone(telefoneServidor);
-  }, [emailServidor, telefoneServidor]);
 
   if (carregando) return <Carregando texto="Carregando seus dados…" />;
   if (erro || !dados) {
@@ -1417,40 +1407,10 @@ export function InstrutorMeusDadosScreen() {
     );
   }
   const instrutor = dados.instrutor;
-  const alterado =
-    email.trim().toLowerCase() !== emailServidor.trim().toLowerCase()
-    || telefone.trim() !== telefoneServidor.trim();
-
   function aviso(titulo: string, mensagem: string, icone = '✓') {
     setDialogo({
       titulo, mensagem, icone, somenteOk: true, textoConfirmar: 'OK',
     });
-  }
-
-  async function salvar() {
-    const novos: typeof erros = {};
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      novos.email = 'Informe um e-mail válido.';
-    }
-    const digitos = telefone.replace(/\D/g, '');
-    if (digitos.length < 10 || digitos.length > 15) {
-      novos.telefone = 'Informe um telefone válido com DDD.';
-    }
-    setErros(novos);
-    if (Object.keys(novos).length > 0) return;
-    setSalvando(true);
-    try {
-      const resposta = await api.atualizarContato(
-        email.trim(), telefone.trim());
-      vibrar();
-      await recarregar(true);
-      aviso('Dados atualizados', resposta.mensagem);
-    } catch (e) {
-      aviso('Não foi possível salvar',
-        e instanceof Error ? e.message : 'Tente de novo.', '!');
-    } finally {
-      setSalvando(false);
-    }
   }
 
   async function trocarFoto() {
@@ -1538,36 +1498,22 @@ export function InstrutorMeusDadosScreen() {
         </Card>
       </Entrada>
 
-      <Secao titulo="Cadastro" />
-      <Card>
-        <Text style={styles.cardTitulo}>{instrutor.nome}</Text>
-        <Campo rotulo="E-mail" valor={email}
-          aoMudar={(v) => {
-            setEmail(v);
-            setErros((a) => ({ ...a, email: undefined }));
-          }}
-          teclado="email-address" erro={erros.email}
-          placeholder="seu@email.com" />
-        <Campo rotulo="Telefone" valor={telefone}
-          aoMudar={(v) => {
-            setTelefone(v);
-            setErros((a) => ({ ...a, telefone: undefined }));
-          }}
-          teclado="phone-pad" erro={erros.telefone}
-          placeholder="(51) 99999-9999" />
-        {instrutor.funcao ? (
-          <Text style={ui.muted}>Função: {instrutor.funcao}</Text>
-        ) : null}
-        {instrutor.data_admissao ? (
+      <Secao titulo="Meu cadastro" />
+      {dados.cadastro ? (
+        <CadastroForm
+          papel="instrutor"
+          cadastro={dados.cadastro}
+          academiaNome={instrutor.academia_nome}
+          aoSalvar={() => void recarregar(true)}
+        />
+      ) : null}
+      {instrutor.data_admissao ? (
+        <Card>
           <Text style={ui.muted}>
             Na academia desde {formatarData(instrutor.data_admissao)}
           </Text>
-        ) : null}
-        {alterado ? (
-          <Botao texto="Salvar alterações" aoTocar={() => void salvar()}
-            carregando={salvando} />
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
       <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
     </Tela>
   );
@@ -1579,12 +1525,14 @@ export function InstrutorConfiguracaoScreen({
   aoAbrirAgenda,
   aoAbrirCatalogo,
   aoAbrirAvisos,
+  aoAbrirConferencia,
 }: {
   aoAbrirMeusDados: () => void;
   aoAbrirAlunos: () => void;
   aoAbrirAgenda: () => void;
   aoAbrirCatalogo: () => void;
   aoAbrirAvisos: () => void;
+  aoAbrirConferencia: () => void;
 }) {
   const { usuario, sair } = useAuth();
   const { dados } = useInicio();
@@ -1624,6 +1572,7 @@ export function InstrutorConfiguracaoScreen({
     { icone: '👥', titulo: 'Meus alunos', detalhe: 'Treinos, avaliações e contato', aoTocar: aoAbrirAlunos },
     { icone: '📅', titulo: 'Agenda experimental', detalhe: 'Presença, falta e cancelamento', aoTocar: aoAbrirAgenda },
     { icone: '▦', titulo: 'Catálogo de exercícios', detalhe: 'GIFs do catálogo WayGym', aoTocar: aoAbrirCatalogo },
+    { icone: '✓', titulo: 'Conferência', detalhe: 'Pendências dos alunos, exportar e exclusão', aoTocar: aoAbrirConferencia },
     { icone: '🔔', titulo: 'Avisos', detalhe: 'Notificações da academia', aoTocar: aoAbrirAvisos },
   ];
 
