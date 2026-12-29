@@ -1,0 +1,83 @@
+name: APK Android
+
+# Gera o APK instalavel do WayGym nos servidores do GitHub, sem
+# conta Expo/EAS. O APK sai apontando para o staging e fica para
+# baixar em Actions > esta execucao > Artifacts > waygym-apk.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/apk-android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Compilar APK Android (staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      EXPO_PUBLIC_API_URL: https://erpway-staging.onrender.com
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Node 22 com cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar dependencias do app
+        working-directory: app
+        run: npm ci
+
+      - name: Conferir tipos
+        working-directory: app
+        run: npm run typecheck
+
+      - name: Gerar projeto Android
+        working-directory: app
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compilar APK de release
+        working-directory: app/android
+        run: >-
+          ./gradlew assembleRelease --no-daemon
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Preparar arquivo para baixar
+        run: |
+          APK=$(find app/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          test -n "$APK"
+          cp "$APK" waygym.apk
+          ls -lh waygym.apk
+          {
+            echo "## APK WayGym pronto"
+            echo ""
+            echo "Baixe o artefato **waygym-apk** desta execucao, extraia o ZIP e instale o \`waygym.apk\` no celular Android."
+            echo "O app aponta para o staging: https://erpway-staging.onrender.com"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar APK para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: waygym-apk
+          path: waygym.apk
+          if-no-files-found: error
+          retention-days: 30
