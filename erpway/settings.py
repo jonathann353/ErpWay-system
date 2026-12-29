@@ -130,7 +130,7 @@ SESSION_ENGINE = "erpway.session_backend"
 
 # Pacote 8: tetos de corpo/upload. Importacao aceita 2 MB e
 # foto/logo 5 MB; acima disso o Django recusa antes da view.
-DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 16 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
 DATA_UPLOAD_MAX_NUMBER_FILES = 4

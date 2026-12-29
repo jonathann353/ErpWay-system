@@ -1,11 +1,17 @@
 {% load static %}
 {% if app_android_url or app_ios_url %}
-<div class="banner-app" data-banner-app hidden role="complementary" aria-label="Baixar o aplicativo WayGym">
-  <span class="banner-app-marca" aria-hidden="true">W</span>
-  <span class="banner-app-texto"><strong>Baixe o app WayGym</strong><small>Treino, evolução e pagamentos no seu celular.</small></span>
-  {% if app_android_url %}<a class="banner-app-botao" href="{{ app_android_url }}" rel="noopener">Baixar</a>{% endif %}
-  {% if app_ios_url %}<a class="banner-app-botao" href="{{ app_ios_url }}" rel="noopener">iPhone</a>{% endif %}
-  <button type="button" class="banner-app-fechar" data-banner-app-fechar aria-label="Fechar aviso do aplicativo">&times;</button>
+<div class="banner-app-fundo" data-banner-app hidden role="dialog" aria-modal="true" aria-label="Baixar o aplicativo WayGym">
+  <div class="banner-app">
+    <button type="button" class="banner-app-fechar" data-banner-app-fechar aria-label="Fechar aviso do aplicativo">&times;</button>
+    <span class="banner-app-marca" aria-hidden="true">W</span>
+    <span class="banner-app-selo">NOVO</span>
+    <strong class="banner-app-titulo">Baixe o app WayGym</strong>
+    <small class="banner-app-texto">Treino, evolução e pagamentos no seu celular, sem abrir o navegador.</small>
+    <span class="banner-app-vantagens"><span>Seu treino na mão</span><span>Pix em segundos</span><span>Avisos da academia</span></span>
+    {% if app_android_url %}<a class="banner-app-botao" href="{{ app_android_url }}" rel="noopener">Baixar agora</a>{% endif %}
+    {% if app_ios_url %}<a class="banner-app-botao" href="{{ app_ios_url }}" rel="noopener">Baixar para iPhone</a>{% endif %}
+    <button type="button" class="banner-app-depois" data-banner-app-fechar>Agora não</button>
+  </div>
 </div>
-<script src="{% static 'js/banner-app.js' %}?v=20261229a" defer></script>
+<script src="{% static 'js/banner-app.js' %}?v=20261229b" defer></script>
 {% endif %}

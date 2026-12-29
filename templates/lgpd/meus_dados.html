@@ -6,7 +6,7 @@
 <title>Meus dados | {{ academia_nome_sessao|default:"ERP Way Systems" }}</title>
 <link rel="icon" href="{% static 'img/logo-min.png' %}">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261226c">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261229b">
 </head>
 <body class="way-preview">
 <div class="pv-wrap pv-layout">
@@ -37,8 +37,8 @@
       {% if minha_foto_url %}<img src="{{ minha_foto_url }}" alt="Minha foto de perfil" class="pv-foto-perfil-img">{% else %}<span class="pv-foto-perfil-img pv-foto-perfil-inicial" aria-hidden="true">{{ user.username|first|upper }}</span>{% endif %}
       <div>
         {% if imagens_disponiveis %}
-        <p>JPEG, PNG ou WebP de até 5 MB. A foto é recortada em quadrado, sem dados de localização, e só aparece para a sua academia.</p>
-        <form method="post" enctype="multipart/form-data" class="pv-foto-form">
+        <p>JPEG, PNG ou WebP de até 15 MB (foto de celular é reduzida automaticamente). A foto é recortada em quadrado, sem dados de localização, e só aparece para a sua academia.</p>
+        <form method="post" enctype="multipart/form-data" class="pv-foto-form" data-foto-form>
           {% csrf_token %}
           <input type="file" name="foto" accept="image/jpeg,image/png,image/webp" required aria-label="Escolher foto de perfil">
           <button class="erp-btn" type="submit" name="acao" value="foto_enviar">Enviar foto</button>
@@ -117,5 +117,24 @@
 {% include "plataforma/completar_cadastro_modal.html" %}
 {% include "notificacoes_sino.html" with painel=1 %}
 {% include "feedback.html" %}
+<script nonce="{{ csp_nonce }}">
+document.querySelectorAll("[data-foto-form]").forEach(function(form){
+  form.addEventListener("submit",function(ev){
+    var input=form.querySelector('input[type="file"][name="foto"]');
+    var arq=input&&input.files&&input.files[0];
+    if(!arq||form.dataset.pronto)return;
+    ev.preventDefault();
+    createImageBitmap(arq).then(function(bmp){
+      var lado=Math.min(bmp.width,bmp.height),dest=Math.min(1024,lado);
+      var cv=document.createElement("canvas");cv.width=dest;cv.height=dest;
+      cv.getContext("2d").drawImage(bmp,(bmp.width-lado)/2,(bmp.height-lado)/2,lado,lado,0,0,dest,dest);
+      cv.toBlob(function(blob){
+        if(blob){var dt=new DataTransfer();dt.items.add(new File([blob],"foto.jpg",{type:"image/jpeg"}));input.files=dt.files;}
+        form.dataset.pronto="1";form.requestSubmit();
+      },"image/jpeg",0.85);
+    }).catch(function(){form.dataset.pronto="1";form.requestSubmit();});
+  });
+});
+</script>
 </body>
 </html>

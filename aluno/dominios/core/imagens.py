@@ -38,10 +38,10 @@ MENSAGEM_AGUARDA_0013 = (
     "Foto e logo aguardam a migration 0013 ser aplicada no "
     "passo de migrations. Nada foi gravado; tente de novo "
     "depois de aplicar.")
-TAMANHO_MAXIMO = 5 * 1024 * 1024
+TAMANHO_MAXIMO = 15 * 1024 * 1024
 DIMENSAO_MINIMA = 64
-DIMENSAO_MAXIMA = 8000
-PIXELS_MAXIMOS = 25_000_000
+DIMENSAO_MAXIMA = 12000
+PIXELS_MAXIMOS = 80_000_000
 FOTO_LADO = 512
 LOGO_LADO = 1024
 
@@ -118,7 +118,7 @@ def _ler_upload(arquivo):
     tamanho = getattr(arquivo, "size", None)
     if tamanho is not None and tamanho > TAMANHO_MAXIMO:
         raise ErroImagem(
-            "Imagem maior que 5 MB. Envie uma foto ou logo menor.")
+            "Imagem maior que 15 MB. Envie uma foto ou logo menor.")
     try:
         arquivo.seek(0)
     except Exception:
@@ -128,7 +128,7 @@ def _ler_upload(arquivo):
         raise ErroImagem("O arquivo enviado esta vazio.")
     if len(bruto) > TAMANHO_MAXIMO:
         raise ErroImagem(
-            "Imagem maior que 5 MB. Envie uma foto ou logo menor.")
+            "Imagem maior que 15 MB. Envie uma foto ou logo menor.")
     return bruto
 
 
@@ -160,6 +160,7 @@ def _abrir_validado(bruto):
             # Animado (WebP): vale o primeiro quadro.
             if getattr(imagem, "is_animated", False):
                 imagem.seek(0)
+            imagem.draft("RGB", (2048, 2048))
             imagem.load()
             # Orientacao do EXIF aplicada e metadados descartados:
             # a copia re-codificada nao carrega EXIF/GPS.

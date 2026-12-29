@@ -1424,7 +1424,7 @@ export function InstrutorMeusDadosScreen() {
     }
     const escolha = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'], allowsEditing: true,
-      aspect: [1, 1], quality: 0.85,
+      aspect: [1, 1], quality: 0.7,
     });
     const uri = escolha.assets?.[0]?.uri;
     if (escolha.canceled || !uri) return;

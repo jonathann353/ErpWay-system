@@ -329,7 +329,7 @@ async function requisicaoFoto(uri: string): Promise<{ foto_url: string; mensagem
     extensao === 'png' ? 'image/png' : extensao === 'webp' ? 'image/webp' : 'image/jpeg';
   formulario.append('foto', { uri, name: nome, type: tipo } as unknown as Blob);
   const controle = new AbortController();
-  const relogio = setTimeout(() => controle.abort(), 30000);
+  const relogio = setTimeout(() => controle.abort(), 90000);
   let resposta: Response;
   try {
     resposta = await fetch(

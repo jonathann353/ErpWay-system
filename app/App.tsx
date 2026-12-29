@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts, Inter_400Regular, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
 import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import BrilhoRadial from './src/components/BrilhoRadial';
@@ -788,9 +789,12 @@ SplashScreen.setOptions({ fade: true, duration: 300 });
 void SplashScreen.preventAutoHideAsync().catch(() => null);
 
 export default function App() {
+  const [fontePronta] = useFonts({ Inter_400Regular, Inter_700Bold, Inter_900Black });
   useEffect(() => {
+    if (!fontePronta) return;
     void SplashScreen.hideAsync().catch(() => null);
-  }, []);
+  }, [fontePronta]);
+  if (!fontePronta) return <SafeAreaView style={styles.fundo} />;
   return (
     <AuthProvider>
       <SafeAreaView style={styles.fundo}>

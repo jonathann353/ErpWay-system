@@ -163,13 +163,23 @@ function Anel({
   const altura = 120 + indice * 70;
   useEffect(() => {
     if (reduzido) return;
+    // Oval de galaxia: inclinacao diagonal fixa oscilando
+    // poucos graus, nunca gira ate ficar vertical.
     const loopGiro = Animated.loop(
-      Animated.timing(giro, {
-        toValue: 1,
-        duration: 13000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      }),
+      Animated.sequence([
+        Animated.timing(giro, {
+          toValue: 1,
+          duration: 6500,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(giro, {
+          toValue: 0,
+          duration: 6500,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
     );
     const loopPulso = Animated.loop(
       Animated.sequence([
@@ -208,10 +218,13 @@ function Anel({
           transform: [
             {
               rotate: reduzido
-                ? `${sentido * (18 + indice * 9)}deg`
+                ? `${sentido * (24 + indice * 7)}deg`
                 : giro.interpolate({
                     inputRange: [0, 1],
-                    outputRange: ['0deg', `${sentido * 360}deg`],
+                    outputRange: [
+                      `${sentido * (19 + indice * 7)}deg`,
+                      `${sentido * (29 + indice * 7)}deg`,
+                    ],
                   }),
             },
             {
@@ -610,13 +623,13 @@ export default function AberturaAnimada({
           )}
         </Animated.View>
         <Animated.View style={sobe(2)}>
-          <Text style={styles.subtitulo}>{subtitulo}</Text>
+          <Text style={styles.subtitulo} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{subtitulo}</Text>
         </Animated.View>
         <Animated.View style={sobe(1, 48, 0.92)}>
           <Titulo texto={titulo} tamanho={tamanhoTitulo} />
         </Animated.View>
         <Animated.View style={sobe(3)}>
-          <Text style={styles.descricao}>{descricao}</Text>
+          <Text style={styles.descricao} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{descricao}</Text>
         </Animated.View>
         {cards && cards.length > 0 ? (
           <View style={styles.cards}>
@@ -719,6 +732,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   subtitulo: {
+    fontFamily: 'Inter_700Bold',
     marginTop: 22,
     color: AMARELO,
     letterSpacing: 4.6,
@@ -728,6 +742,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   titulo: {
+    fontFamily: 'Inter_900Black',
     marginTop: 9,
     fontWeight: '900',
     letterSpacing: 1.4,
@@ -738,12 +753,16 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 0 },
   },
   descricao: {
+    fontFamily: 'Inter_400Regular',
     marginTop: 13,
     color: '#A7A7AD',
-    letterSpacing: 2.6,
+    letterSpacing: 2.2,
     textTransform: 'uppercase',
     fontSize: 11,
     textAlign: 'center',
+    alignSelf: 'stretch',
+    paddingHorizontal: 8,
+    includeFontPadding: false,
   },
   linha: {
     width: 220,

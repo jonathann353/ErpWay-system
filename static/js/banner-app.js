@@ -11,12 +11,16 @@
     if (ate && Date.now() < ate) return;
   } catch (e) { /* sem storage: mostra mesmo assim */ }
   banner.hidden = false;
-  var fechar = banner.querySelector("[data-banner-app-fechar]");
-  if (fechar) fechar.addEventListener("click", function () {
+  function fecharBanner() {
     banner.hidden = true;
     try {
       localStorage.setItem(
         chave, String(Date.now() + 14 * 24 * 60 * 60 * 1000));
     } catch (e) { /* ignora */ }
+  }
+  banner.querySelectorAll("[data-banner-app-fechar]").forEach(
+    function (botao) { botao.addEventListener("click", fecharBanner); });
+  banner.addEventListener("click", function (evento) {
+    if (evento.target === banner) fecharBanner();
   });
 })();

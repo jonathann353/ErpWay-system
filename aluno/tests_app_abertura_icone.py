@@ -171,7 +171,9 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # uma volta a cada ~13s em sentidos alternados.
         self.assertIn("360 + indice * 150", componente)
         self.assertIn("120 + indice * 70", componente)
-        self.assertIn("duration: 13000", componente)
+        self.assertIn("duration: 6500", componente)
+        self.assertNotIn("360}deg", componente)  # oval galaxia, nunca vertical
+        self.assertIn("Inter_900Black", componente)
         self.assertIn("top: '50%'", componente)
         self.assertNotIn("top: '42%'", componente)
 
@@ -186,3 +188,14 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         # Linha de 220px e barra de ate 300px/70% da tela.
         self.assertIn("width: 220", componente)
         self.assertIn("Math.min(300, width * 0.7)", componente)
+
+    def test_banner_propaganda_e_foto_celular(self):
+        banner = _ler("templates/banner_app.html")
+        self.assertIn("banner-app-fundo", banner)
+        self.assertIn("Baixar agora", banner)
+        css = _ler("static/css/identidade.css")
+        self.assertIn(".banner-app-fundo{position:fixed;inset:0", css)
+        imagens = _ler("aluno/dominios/core/imagens.py")
+        self.assertIn("15 * 1024 * 1024", imagens)
+        self.assertIn("12000", imagens)
+        self.assertIn("createImageBitmap", _ler("templates/lgpd/meus_dados.html"))

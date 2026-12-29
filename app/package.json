@@ -1,8 +1,10 @@
 {
   "dependencies": {
+    "@expo-google-fonts/inter": "0.4.3",
     "expo": "58.1.5",
     "expo-clipboard": "58.0.4",
     "expo-constants": "58.0.16",
+    "expo-font": "58.0.12",
     "expo-image": "58.0.19",
     "expo-image-picker": "~58.0.10",
     "expo-local-authentication": "58.0.3",
@@ -31,5 +33,5 @@
     "gerar-icones": "node scripts/gerar-icones.js",
     "postinstall": "node scripts/gerar-icones.js"
   },
-  "version": "1.0.3"
+  "version": "1.0.4"
 }
