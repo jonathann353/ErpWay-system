@@ -1,6 +1,6 @@
 {% load static %}
 {% if app_android_url or app_ios_url %}
-<link rel="stylesheet" href="{% static 'css/banner-app.css' %}?v=20261229d">
+<link rel="stylesheet" href="{% static 'css/banner-app.css' %}?v=20261229e">
 <div class="banner-app-fundo" data-banner-app hidden role="dialog" aria-modal="true" aria-label="Baixar o aplicativo WayGym">
   <div class="banner-app">
     <button type="button" class="banner-app-fechar" data-banner-app-fechar aria-label="Fechar aviso do aplicativo">&times;</button>
@@ -11,8 +11,9 @@
     <span class="banner-app-vantagens"><span>Seu treino na mão</span><span>Pix em segundos</span><span>Avisos da academia</span></span>
     {% if app_android_url %}<a class="banner-app-botao" href="{{ app_android_url }}" rel="noopener">Baixar agora</a>{% endif %}
     {% if app_ios_url %}<a class="banner-app-botao" href="{{ app_ios_url }}" rel="noopener">Baixar para iPhone</a>{% endif %}
+    <label class="banner-app-nao-mostrar"><input type="checkbox" data-banner-app-nao-mostrar> Não mostrar mais</label>
     <button type="button" class="banner-app-depois" data-banner-app-fechar>Agora não</button>
   </div>
 </div>
-<script src="{% static 'js/banner-app.js' %}?v=20261229d" defer></script>
+<script src="{% static 'js/banner-app.js' %}?v=20261229e" defer></script>
 {% endif %}

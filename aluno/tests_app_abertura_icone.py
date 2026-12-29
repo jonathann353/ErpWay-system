@@ -194,10 +194,21 @@ class AberturaIgualWebCelularTests(SimpleTestCase):
         self.assertIn("css/banner-app.css", banner)
         css = _ler("static/css/banner-app.css")
         self.assertIn(".banner-app-fundo{position:fixed;inset:0", css)
-        # Chave nova: propaganda aparece mesmo p/ quem fechou
-        # o banner antigo (escondido por 14 dias).
+        # Banner aparece em toda atualizacao; so para se marcar
+        # o check "Nao mostrar mais" antes de fechar.
+        self.assertIn("data-banner-app-nao-mostrar", banner)
+        self.assertIn("Não mostrar mais", banner)
         js = _ler("static/js/banner-app.js")
-        self.assertIn("banner-app-propaganda-v2-fechado-ate", js)
+        self.assertIn("banner-app-nao-mostrar-mais", js)
+        self.assertIn("check.checked", js)
+        self.assertNotIn("14 * 24", js)
+        # Login do app: teclado nao esconde a senha no Android.
+        login = _ler("app/src/screens/LoginScreen.tsx")
+        self.assertIn('behavior="padding"', login)
+        self.assertNotIn("Platform.OS === 'ios' ? 'padding'", login)
+        self.assertIn("keyboardDidShow", login)
+        self.assertIn("scrollToEnd", login)
+        self.assertIn("tecladoAberto", login)
         # App normaliza a foto p/ JPEG 512px antes de enviar,
         # com a API atual e nova tentativa em falha de rede.
         cliente = _ler("app/src/api/client.ts")

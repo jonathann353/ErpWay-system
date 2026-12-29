@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,6 +39,21 @@ export default function LoginScreen() {
   const [erro, setErro] = useState<string | null>(null);
   const [entrando, setEntrando] = useState(false);
   const senhaRef = useRef<{ focus: () => void } | null>(null);
+  const rolagemRef = useRef<{ scrollToEnd: (opcoes?: { animated?: boolean }) => void } | null>(null);
+  const [tecladoAberto, setTecladoAberto] = useState(false);
+
+  // Com o teclado aberto o cabecalho compacta e a tela rola ate
+  // o fim: usuario, senha e botao Entrar acima do teclado.
+  useEffect(() => {
+    const abrir = Keyboard.addListener('keyboardDidShow', () => {
+      setTecladoAberto(true);
+      rolagemRef.current?.scrollToEnd({ animated: true });
+    });
+    const fechar = Keyboard.addListener('keyboardDidHide', () =>
+      setTecladoAberto(false),
+    );
+    return () => { abrir.remove(); fechar.remove(); };
+  }, []);
 
   async function aoEntrar() {
     if (!usuario.trim() || !senha) {
@@ -62,21 +77,29 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.tela}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <BrilhoRadial esquerda={88} topo={8} largura={520} altura={380} />
       <BrilhoRadial esquerda={12} topo={88} largura={460} altura={340} intensidade={0.06} />
       <ScrollView
-        contentContainerStyle={styles.conteudo}
+        ref={(instancia) => { rolagemRef.current = instancia; }}
+        contentContainerStyle={[
+          styles.conteudo,
+          tecladoAberto && styles.conteudoTeclado,
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <Entrada>
-          <LogoW />
-          <Text style={styles.nome}>WayGym</Text>
-          <Text style={styles.subtitulo}>
-            Seu treino, sua evolução, seu pagamento — num lugar só.
+          <LogoW tamanho={tecladoAberto ? 48 : 84} />
+          <Text style={[styles.nome, tecladoAberto && styles.nomeTeclado]}>
+            WayGym
           </Text>
+          {tecladoAberto ? null : (
+            <Text style={styles.subtitulo}>
+              Seu treino, sua evolução, seu pagamento — num lugar só.
+            </Text>
+          )}
         </Entrada>
 
         <Entrada atraso={130}>
@@ -120,7 +143,10 @@ export default function LoginScreen() {
                 style={styles.campo}
                 value={senha}
                 onChangeText={setSenha}
-                onFocus={() => setFoco('senha')}
+                onFocus={() => {
+                  setFoco('senha');
+                  rolagemRef.current?.scrollToEnd({ animated: true });
+                }}
                 onBlur={() => setFoco(null)}
                 secureTextEntry={!mostrarSenha}
                 autoCapitalize="none"
@@ -171,6 +197,8 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
+  conteudoTeclado: { justifyContent: 'flex-start', paddingTop: spacing.md },
+  nomeTeclado: { fontSize: 30, marginTop: spacing.sm },
   logo: {
     backgroundColor: '#101012',
     borderWidth: 1,
