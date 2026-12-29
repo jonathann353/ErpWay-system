@@ -3,6 +3,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, carregarTokens, CHAVE_BIOMETRIA, papelDoApp, registrarExpiracaoSessao } from '../api/client';
 import type { UsuarioResumo } from '../api/types';
+import { registrarPush, removerPush } from '../lib/push';
 
 interface AuthEstado {
   /** Usuario logado (aluno ou instrutor); aluno = alias. */
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           if (!restaurado) throw new Error('sem sessao');
           setUsuario(restaurado);
+          void registrarPush();
           const biometriaAtiva = (await SecureStore.getItemAsync(CHAVE_BIOMETRIA)) === '1';
           if (biometriaAtiva) {
             const [temHardware, temCadastro] = await Promise.all([
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const resposta = await api.login(username.trim(), password);
     setBloqueado(false);
     setUsuario(resposta.usuario);
+    void registrarPush();
   }, []);
 
   // Foto trocada/removida reflete no cabecalho na hora, sem
@@ -91,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const sair = useCallback(async () => {
+    await removerPush();
     await api.logout();
     setUsuario(null);
     setBloqueado(false);

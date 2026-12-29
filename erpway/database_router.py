@@ -41,6 +41,7 @@ MODELS_PLATAFORMA = frozenset({
     "gatewayacademia",
     "assinaturaaluno",
     "cobrancaaluno",
+    "aparelhopush",
 })
 
 

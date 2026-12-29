@@ -1,0 +1,47 @@
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase, override_settings
+
+from aluno.dominios.core import push
+
+
+class PushTests(SimpleTestCase):
+    def test_registro_valida_papel_plataforma_e_token(self):
+        self.assertFalse(push.registrar(1, "admin", 1, "android", "x" * 30))
+        self.assertFalse(push.registrar(1, "aluno", 1, "web", "x" * 30))
+        self.assertFalse(push.registrar(1, "aluno", 1, "android", "curto"))
+        with patch.object(push, "_modelo") as modelo:
+            self.assertTrue(push.registrar(
+                1, "aluno", 7, "android", "t" * 30))
+            kwargs = modelo.return_value.objects.update_or_create.call_args.kwargs
+            self.assertEqual(kwargs["defaults"]["codigo"], 7)
+            self.assertEqual(kwargs["defaults"]["academia_id"], 1)
+
+    @override_settings(FIREBASE_SERVICE_ACCOUNT_JSON="")
+    def test_sem_credencial_nao_envia_nem_quebra(self):
+        self.assertEqual(push.enviar_linhas(1, [{
+            "destinatario_papel": "aluno",
+            "destinatario_codigo": 7, "titulo": "Oi",
+        }]), 0)
+
+    def test_envia_so_aluno_instrutor_e_desliga_token_morto(self):
+        aparelho = Mock(token="t" * 30, ativo=True)
+        conta = {"project_id": "p", "client_email": "e", "private_key": "k"}
+        resposta = Mock(status_code=404)
+        with patch.object(push, "_conta_servico", return_value=conta), \
+                patch.object(push, "_token_acesso", return_value="a"), \
+                patch.object(push, "_modelo") as modelo, \
+                patch.object(push.requests, "post", return_value=resposta) as post:
+            modelo.return_value.objects.filter.return_value = [aparelho]
+            enviados = push.enviar_linhas(1, [
+                {"destinatario_papel": "admin",
+                 "destinatario_codigo": None, "titulo": "Admin"},
+                {"destinatario_papel": "instrutor",
+                 "destinatario_codigo": 3, "titulo": "Treino",
+                 "mensagem": "Confira", "tipo": "treino_novo"},
+            ])
+        self.assertEqual(enviados, 0)
+        self.assertEqual(post.call_count, 1)
+        self.assertFalse(aparelho.ativo)
+        corpo = post.call_args.kwargs["json"]["message"]
+        self.assertEqual(corpo["data"]["abrir"], "avisos")

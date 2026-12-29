@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from dateutil import parser
 
-from . import escritas_orm, leituras_orm, tenant
+from . import escritas_orm, leituras_orm, push, tenant
 from .servicos import ContextoOperacao
 from .validade import parse_data, status_validade
 
@@ -304,6 +304,12 @@ def gravar(contexto, supabase, destinatarios, tipo, titulo,
                 'Falha ao gravar notificacao %s para %s/%s',
                 tipo, linha.get('destinatario_papel'),
                 linha.get('destinatario_codigo'))
+    if gravadas:
+        try:
+            push.enviar_linhas(
+                getattr(contexto.academia, "pk", None), linhas)
+        except Exception:
+            logger.exception("Falha no push das notificacoes")
     return gravadas
 
 

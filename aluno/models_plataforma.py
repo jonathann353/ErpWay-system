@@ -1495,3 +1495,44 @@ class CobrancaAluno(models.Model):
     def __str__(self):
         return (f"Cobrança {self.metodo} aluno {self.cod_aluno} "
                 f"{self.competencia} ({self.status})")
+
+
+class AparelhoPush(models.Model):
+    """Aparelho do app que recebe push com o app fechado.
+
+    Token FCM/APNs do aparelho; papel/codigo/academia nascem do
+    token de sessao no registro, nunca do corpo do pedido.
+    """
+
+    academia_id = models.BigIntegerField(blank=True, null=True)
+    papel = models.CharField(max_length=20)
+    codigo = models.BigIntegerField()
+    plataforma = models.CharField(max_length=20)
+    token = models.TextField(unique=True)
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    ultimo_uso_em = models.DateTimeField(blank=True, null=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_aparelho_push"
+        ordering = ["-atualizado_em"]
+        indexes = [
+            models.Index(
+                fields=["academia_id", "papel", "codigo", "ativo"],
+                name="push_destinatario_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(papel__in=["aluno", "instrutor"]),
+                name="push_papel_check"),
+            models.CheckConstraint(
+                condition=models.Q(
+                    plataforma__in=["android", "ios"]),
+                name="push_plataforma_check"),
+        ]
+
+    def __str__(self):
+        return f"Push {self.plataforma} {self.papel} {self.codigo}"

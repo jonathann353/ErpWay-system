@@ -76,4 +76,5 @@ from .models_plataforma import (  # noqa: E402,F401
     ModuloAcademia,
     SolicitacaoTitular,
     VinculoAcademia,
+    AparelhoPush,
 )

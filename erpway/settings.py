@@ -52,6 +52,8 @@ WAYGYM_APP_ANDROID_URL = os.environ.get(
     "WAYGYM_APP_ANDROID_URL",
     "https://github.com/jonathann353/ErpWay-system"
     "/releases/latest/download/waygym.apk").strip()
+FIREBASE_SERVICE_ACCOUNT_JSON = os.environ.get(
+    "FIREBASE_SERVICE_ACCOUNT_JSON", "")
 WAYGYM_APP_IOS_URL = os.environ.get(
     "WAYGYM_APP_IOS_URL", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")

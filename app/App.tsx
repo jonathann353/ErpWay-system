@@ -44,6 +44,7 @@ import {
   InstrutorMeusDadosScreen,
 } from './src/screens/InstrutorScreens';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
+import { aoTocarPush } from './src/lib/push';
 
 // Menu inferior: Inicio, Treino, Pagar, Configuracao (a antiga
 // "Mais"). Avisos so no sino do cabecalho, conquistas no trofeu
@@ -178,6 +179,12 @@ function Conteudo() {
   }
   const trocarRef = useRef(trocarAba);
   trocarRef.current = trocarAba;
+
+  // Tocar no push (app fechado ou aberto) abre os Avisos.
+  useEffect(() => {
+    if (!usuario) return undefined;
+    return aoTocarPush(() => setExtra('avisos'));
+  }, [usuario]);
 
   // Transição de tela: entra deslizando do lado da navegação.
   useEffect(() => {

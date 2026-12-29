@@ -26,7 +26,7 @@ from .views import (
     _avaliacao_json, _avaliacoes_json, _cadastro_json,
     _com_instrutor, _conferencia_json, _contexto_instrutor,
     _corpo, _erro, _exportar_dados, _metodo,
-    _notificacoes_json, _resposta, _salvar_cadastro,
+    _notificacoes_json, _push_aparelho, _resposta, _salvar_cadastro,
     _serializar, _solicitar_exclusao, _treino_json,
 )
 
@@ -463,6 +463,11 @@ def notificacoes_lidas(request, claims):
         return _erro("Dados inválidos.")
     return _resposta(servicos_notificacoes.marcar_lidas(
         base.supabase, "instrutor", claims["cod_instrutor"], dados))
+
+
+@_com_instrutor
+def push_aparelho(request, claims):
+    return _push_aparelho(request, claims, "instrutor")
 
 
 @_com_instrutor

@@ -10,6 +10,7 @@
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-local-authentication": "58.0.3",
+    "expo-notifications": "58.1.12",
     "expo-secure-store": "58.0.4",
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "58.0.6",
@@ -35,5 +36,5 @@
     "gerar-icones": "node scripts/gerar-icones.js",
     "postinstall": "node scripts/gerar-icones.js"
   },
-  "version": "1.0.7"
+  "version": "1.0.11"
 }

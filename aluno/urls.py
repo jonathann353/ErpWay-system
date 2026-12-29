@@ -53,6 +53,8 @@ urlpatterns = [
          name='app_notificacoes'),
     path('api/app/v1/notificacoes/lidas/',
          app_views.notificacoes_lidas, name='app_notificacoes_lidas'),
+    path('api/app/v1/push/aparelho/', app_views.push_aparelho,
+         name='app_push_aparelho'),
     path('api/app/v1/pagamentos/', app_views.pagamentos,
          name='app_pagamentos'),
     path('api/app/v1/pagamentos/pix/', app_views.gerar_pix,
@@ -119,6 +121,9 @@ urlpatterns = [
     path('api/app/v1/instrutor/notificacoes/lidas/',
          app_instrutor_views.notificacoes_lidas,
          name='app_instrutor_notificacoes_lidas'),
+    path('api/app/v1/instrutor/push/aparelho/',
+         app_instrutor_views.push_aparelho,
+         name='app_instrutor_push_aparelho'),
     # Fase 6: textos legais publicos e saude do sistema.
     path('privacidade/', lgpd_views.privacidade,
          name='privacidade'),

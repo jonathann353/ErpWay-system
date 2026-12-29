@@ -63,6 +63,22 @@ jobs:
         working-directory: app
         run: npm run gerar-icones
 
+      # Push fechado: arquivo do Firebase vem do segredo
+      # GOOGLE_SERVICES_JSON do GitHub (gratuito, painel dele).
+      # Sem o segredo, o APK sai sem push fechado, sem quebrar.
+      - name: Configurar Firebase do push (se houver segredo)
+        working-directory: app
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+            echo "Firebase configurado para push."
+          else
+            node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('app.json'));delete d.expo.android.googleServicesFile;fs.writeFileSync('app.json',JSON.stringify(d,null,2))"
+            echo "Sem segredo do Firebase: APK sem push fechado."
+          fi
+
       - name: Gerar projeto Android
         working-directory: app
         run: npx expo prebuild --platform android --no-install

@@ -23,7 +23,7 @@ from ..academia import servicos as academia_servicos
 from ..academia import servicos_telas
 from ..contas import servicos as contas_servicos
 from ..contas.autenticacao import ip_cliente
-from ..core import base, imagens, lgpd, servicos_notificacoes, tenant
+from ..core import base, imagens, lgpd, push, servicos_notificacoes, tenant
 from ..core.base import formatar_brl, limpar_none, status_bool
 from ..core.servicos import ContextoOperacao, ErroDominio
 from ..pagamentos import gateway as gateway_mod
@@ -1290,6 +1290,30 @@ def notificacoes_lidas(request, claims):
     resultado = servicos_notificacoes.marcar_lidas(
         base.supabase, "aluno", claims["cod_aluno"], dados)
     return _resposta(resultado)
+
+
+def _push_aparelho(request, claims, papel):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    codigo = claims.get(f"cod_{papel}")
+    if dados.get("remover"):
+        ok = push.remover(dados.get("token"))
+    else:
+        ok = push.registrar(
+            claims.get("academia_id"), papel, codigo,
+            str(dados.get("plataforma") or ""),
+            str(dados.get("token") or ""))
+    return _resposta({"ok": bool(ok), "push": bool(ok)})
+
+
+@_com_aluno
+def push_aparelho(request, claims):
+    return _push_aparelho(request, claims, "aluno")
 
 
 @_com_aluno

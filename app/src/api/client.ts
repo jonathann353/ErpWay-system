@@ -613,6 +613,22 @@ export const api = {
     return resposta;
   },
 
+  registrarPush: async (plataforma: string, token: string) =>
+    requisicao<{ ok: boolean }>(
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/push/aparelho/'
+        : '/api/app/v1/push/aparelho/',
+      { method: 'POST', body: { plataforma, token } },
+    ),
+
+  removerPush: async (token: string) =>
+    requisicao<{ ok: boolean }>(
+      papelAtual === 'instrutor'
+        ? '/api/app/v1/instrutor/push/aparelho/'
+        : '/api/app/v1/push/aparelho/',
+      { method: 'POST', body: { token, remover: true } },
+    ),
+
   pagamentos: (forcar = false) =>
     leituraComCache<PagamentosResposta>(
       'pagamentos',
