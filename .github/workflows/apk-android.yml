@@ -47,10 +47,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Android SDK 37 e NDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platforms;android-37 build-tools;37.0.0 ndk;27.1.12297006 cmake;3.22.1"
+      # Sem passo setup-android/SDK 37: ele derrubou o build #4
+      # em 41s, antes de compilar. O runner ja traz o Android SDK
+      # e o Gradle baixa o que falta (build verde #2 foi assim).
 
       - name: Instalar dependencias do app
         working-directory: app
