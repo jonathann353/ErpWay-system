@@ -42,6 +42,12 @@ STRIPE_CONNECT_CLIENT_ID = os.environ.get(
     "STRIPE_CONNECT_CLIENT_ID", "")
 STRIPE_PLATFORM_SECRET_KEY = os.environ.get(
     "STRIPE_PLATFORM_SECRET_KEY", "")
+# Link publico de download do app (APK/loja). Vazio = banner
+# "Baixe o app" nao aparece na pagina web (nunca link morto).
+WAYGYM_APP_ANDROID_URL = os.environ.get(
+    "WAYGYM_APP_ANDROID_URL", "").strip()
+WAYGYM_APP_IOS_URL = os.environ.get(
+    "WAYGYM_APP_IOS_URL", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
 

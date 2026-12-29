@@ -83,6 +83,40 @@ EXPO_PUBLIC_API_URL=https://erpway-staging.onrender.com
 ```
 Nenhuma outra mudança é necessária no app.
 
+## Baixar e instalar no celular (APK, sem Expo Go)
+
+O perfil `preview` do `app/eas.json` gera um **APK Android**
+instalável, já apontando para o staging
+(`https://erpway-staging.onrender.com`). Roteiro (uma vez):
+
+1. Crie uma conta gratuita em https://expo.dev (na sua conta).
+2. Na pasta `app/`:
+   ```
+   npx eas-cli login
+   npx eas-cli init
+   npm run build:apk
+   ```
+   O `init` grava o `projectId` no `app.json` — commite essa
+   alteração. O build roda na nuvem do EAS (plano gratuito tem
+   fila) e termina com um **link de download**.
+3. Abra o link **no celular Android**, baixe o APK e instale
+   (o Android pede permissão para instalar de fora da loja —
+   é o comportamento normal de APK direto). Entre com usuário
+   do **staging** (o app instalável fala com o servidor online,
+   não com o seu computador).
+4. Para o **banner "Baixe o app"** aparecer na página web,
+   cole o link do APK na variável `WAYGYM_APP_ANDROID_URL`
+   do serviço no Render (e `WAYGYM_APP_IOS_URL` quando houver
+   iPhone) e faça o deploy. Sem a variável, nenhum banner
+   aparece (nunca link morto). Fechar o banner esconde por
+   14 dias naquele aparelho.
+
+Loja (Play Store) é fase separada: perfil `production` gera
+`.aab`, exige conta de desenvolvedor paga e revisão. iPhone
+instalável fora da loja não existe do mesmo jeito (TestFlight
+exige conta Apple Developer paga). Push com o app fechado
+também é fase separada (FCM/APNs + envio pelo servidor).
+
 ## Segurança
 
 - Tokens (access/refresh) ficam **só** no `expo-secure-store`

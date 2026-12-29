@@ -1,0 +1,11 @@
+{% load static %}
+{% if app_android_url or app_ios_url %}
+<div class="banner-app" data-banner-app hidden role="complementary" aria-label="Baixar o aplicativo WayGym">
+  <span class="banner-app-marca" aria-hidden="true">W</span>
+  <span class="banner-app-texto"><strong>Baixe o app WayGym</strong><small>Treino, evolução e pagamentos no seu celular.</small></span>
+  {% if app_android_url %}<a class="banner-app-botao" href="{{ app_android_url }}" rel="noopener">Baixar</a>{% endif %}
+  {% if app_ios_url %}<a class="banner-app-botao" href="{{ app_ios_url }}" rel="noopener">iPhone</a>{% endif %}
+  <button type="button" class="banner-app-fechar" data-banner-app-fechar aria-label="Fechar aviso do aplicativo">&times;</button>
+</div>
+<script src="{% static 'js/banner-app.js' %}?v=20261229a" defer></script>
+{% endif %}

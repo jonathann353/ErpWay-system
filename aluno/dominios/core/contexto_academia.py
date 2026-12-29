@@ -31,6 +31,11 @@ def estado_academia(request):
             getattr(request, "pix_manual_ativo", False)),
         "csp_nonce": getattr(request, "csp_nonce", ""),
     }
+    from django.conf import settings
+    contexto["app_android_url"] = getattr(
+        settings, "WAYGYM_APP_ANDROID_URL", "")
+    contexto["app_ios_url"] = getattr(
+        settings, "WAYGYM_APP_IOS_URL", "")
     contexto.update(_assinatura_da_sessao(request, academia))
     contexto.update(_imagens_da_sessao(request, academia))
     contexto.update(_modal_completar_cadastro(request, academia))
