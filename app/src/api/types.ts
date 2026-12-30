@@ -36,6 +36,8 @@ export interface Plano {
   nome: string | null;
   valor_mensalidade: number | string | null;
   valor_fmt: string | null;
+  /** Dia de vencimento do aluno, resolvido no servidor. */
+  dia_vencimento?: number | null;
 }
 
 export interface Kpis {

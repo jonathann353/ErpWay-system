@@ -221,6 +221,11 @@
                         {% endfor %}
                     </select>
                 </div>
+                <div>
+                    <label for="dia_vencimento" class="erp-muted">Dia de vencimento</label>
+                    <input type="number" id="dia_vencimento" name="dia_vencimento" min="1" max="31" value="{{ vencimento_padrao_dia|default:'' }}" class="erp-input">
+                    <small class="erp-muted">Vem o padrão da academia; altere se este aluno paga em outro dia. Vazio usa o padrão.</small>
+                </div>
             </div>
             <div class="flex justify-end gap-4">
                 <button type="button" onclick="document.getElementById('modalAluno').classList.add('hidden')"
@@ -348,6 +353,7 @@
                         <option value="">Selecione um plano</option>
                         {% for plano in planos %}<option value="{{ plano.id }}">{{ plano.nome }} - R$ {{ plano.valor_mensal }}</option>{% endfor %}
                     </select></div>
+                <div><label class="erp-muted" for="conv-dia-vencimento">Dia de vencimento</label><input id="conv-dia-vencimento" name="dia_vencimento" type="number" min="1" max="31" value="{{ vencimento_padrao_dia|default:'' }}" class="erp-input"><small class="erp-muted">Padrão da academia; vazio usa o padrão.</small></div>
                 <div><label class="erp-muted" for="conv-status">Status</label>
                     <select id="conv-status" name="status" class="erp-select">
                         <option value="true">Ativo</option>
@@ -559,6 +565,7 @@ window.abrirConversaoAula=function(aula){
             <div><dt class="erp-muted">Documento</dt><dd class="font-bold" id="verAlunoCpf"></dd></div>
             <div><dt class="erp-muted">Status</dt><dd class="font-bold" id="verAlunoStatus"></dd></div>
             <div><dt class="erp-muted">Instrutor</dt><dd class="font-bold" id="verAlunoInstrutor"></dd></div>
+            <div><dt class="erp-muted">Vencimento</dt><dd class="font-bold" id="verAlunoVencimento"></dd></div>
         </dl>
         <div class="flex justify-end gap-4 mt-4">
             <button type="button" onclick="closeModal('modalVerAluno')" class="erp-btn-ghost">Fechar</button>
@@ -596,6 +603,7 @@ window.abrirConversaoAula=function(aula){
                         <option value="">Manter plano atual</option>
                         {% for plano in planos %}<option value="{{ plano.id }}">{{ plano.nome }} - R$ {{ plano.valor_mensal }}</option>{% endfor %}
                     </select></div>
+                <div><label class="erp-muted" for="ed-aluno-dia-vencimento">Dia de vencimento</label><input id="ed-aluno-dia-vencimento" name="dia_vencimento" type="number" min="1" max="31" class="erp-input"><small class="erp-muted">Dia deste aluno; vazio volta ao padrão da academia.</small></div>
             </div>
             <div class="flex justify-end gap-4">
                 <button type="button" onclick="closeModal('modalEditarAluno')" class="erp-btn-ghost">Cancelar</button>
@@ -766,6 +774,8 @@ window.abrirConversaoAula=function(aula){
             nome_instrutor: "{{ aluno.nome_instrutor|default:''|escapejs }}",
             cod_instrutor: "{{ aluno.Cod_instrutor|default:''|escapejs }}",
             cod_plano: "{{ aluno.Cod_plano|default:''|escapejs }}",
+            dia_vencimento: "{{ aluno.dia_vencimento|default:''|escapejs }}",
+            dia_vencimento_efetivo: "{{ aluno.dia_vencimento_efetivo|default:''|escapejs }}",
             foto_url: "{{ aluno.foto_url|default:''|escapejs }}",
             convite_status: "{{ aluno.convite_status|default:''|escapejs }}",
             convite_classe: "{{ aluno.convite_classe|default:''|escapejs }}"
@@ -887,6 +897,7 @@ window.abrirConversaoAula=function(aula){
                 preencher('verAlunoCpf', aluno.cpf);
                 preencher('verAlunoStatus', aluno.status);
                 preencher('verAlunoInstrutor', aluno.nome_instrutor);
+                preencher('verAlunoVencimento', aluno.dia_vencimento_efetivo ? 'Dia ' + aluno.dia_vencimento_efetivo : '');
                 openModal('modalVerAluno');
             } else if (btnAluno.dataset.acaoAluno === 'editar') {
                 document.getElementById('formEditarAluno').action = urlComCodigo(URLS_ADMIN.editarAluno, aluno.cod_aluno);
@@ -899,6 +910,7 @@ window.abrirConversaoAula=function(aula){
                 valorCampo('ed-aluno-status', aluno.status === 'Ativo' || aluno.status === 'Inativo' ? aluno.status : '');
                 valorCampo('ed-aluno-instrutor', aluno.cod_instrutor);
                 valorCampo('ed-aluno-plano', aluno.cod_plano);
+                valorCampo('ed-aluno-dia-vencimento', aluno.dia_vencimento_efetivo);
                 openModal('modalEditarAluno');
             } else if (btnAluno.dataset.acaoAluno === 'convite') {
                 abrirConvite('aluno', aluno.cod_aluno, nomeCompleto, aluno.email, '');

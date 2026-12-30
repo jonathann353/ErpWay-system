@@ -24,6 +24,7 @@ from .base import (  # noqa: F401
     coluna_sobrenome_instrutor_existe,
     coluna_validade_avaliacao_existe,
     coluna_conversao_aula_existe,
+    coluna_dia_vencimento_aluno_existe,
     marcar_sobrenome_instrutor_ausente,
     coluna_tenant_existe,
     logger,

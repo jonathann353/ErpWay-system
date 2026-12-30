@@ -28,6 +28,7 @@ _coluna_tenant_cache = {}
 _coluna_sobrenome_cache = {}
 _coluna_validade_cache = {}
 _coluna_conversao_aula_cache = {}
+_coluna_dia_vencimento_cache = {}
 
 # Colunas da migration 0012 (funil da aula experimental).
 CAMPOS_CONVERSAO_AULA = (
@@ -184,6 +185,16 @@ def coluna_conversao_aula_existe():
         "cod_aluno_convertido"))
 
 
+def coluna_dia_vencimento_aluno_existe():
+    """True se a migration 0023 criou aluno.dia_vencimento.
+
+    Mesmo contrato das outras colunas pos-migration; falha
+    transitoria degrada so esta chamada, sem cachear ausencia.
+    """
+    return bool(_estado_coluna(
+        _coluna_dia_vencimento_cache, "aluno", "dia_vencimento"))
+
+
 def marcar_sobrenome_instrutor_ausente(registro):
     """Pre-0010: sobrenome=None sem disparar o lazy load do defer.
 
@@ -223,6 +234,9 @@ def _valores(query, modelo, campos=None):
     if modelo is AvaliacaoFisicaEspelho and \
             not coluna_validade_avaliacao_existe():
         campos = [c for c in campos if c != "validade_ate"]
+    if modelo is AlunoEspelho and \
+            not coluna_dia_vencimento_aluno_existe():
+        campos = [c for c in campos if c != "dia_vencimento"]
     if modelo is AulaExperimentalEspelho and \
             not coluna_conversao_aula_existe():
         campos = [c for c in campos

@@ -36,6 +36,35 @@ MENSAGEM_SOBRENOME_0010 = (
     'cadastre sem sobrenome ou aplique a migration antes.')
 
 
+MENSAGEM_DIA_VENCIMENTO_0023 = (
+    'O dia de vencimento do aluno aguarda a migration 0023 ser '
+    'aplicada (ritual de migrations, com backup). Nada foi '
+    'gravado; deixe o campo vazio para usar o padrão da '
+    'academia ou aplique a migration antes.')
+
+
+def _dia_vencimento_post(dados_post):
+    """Dia proprio postado: (presente, dia_ou_None).
+
+    Vazio = padrao da academia. Fora de 1-31 recusa nomeando o
+    campo, nunca grava dia inventado.
+    """
+    if "dia_vencimento" not in dados_post:
+        return False, None
+    bruto = str(dados_post.get("dia_vencimento") or "").strip()
+    if not bruto:
+        return True, None
+    from ..pagamentos.vencimento import dia_valido
+    dia = dia_valido(bruto)
+    if dia is None:
+        raise ErroDominio(
+            'Confira o dia de vencimento do aluno (1 a 31) ou '
+            'deixe vazio para usar o padrão da academia.')
+    if not leituras_orm.coluna_dia_vencimento_aluno_existe():
+        raise ErroDominio(MENSAGEM_DIA_VENCIMENTO_0023)
+    return True, dia
+
+
 def _exigir_coluna_sobrenome(sobrenome):
     if sobrenome and not \
             leituras_orm.coluna_sobrenome_instrutor_existe():
@@ -397,6 +426,15 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         dados["Cod_instrutor"] = inteiro(dados_post.get("Cod_instrutor"))
     if inteiro(dados_post.get("plano")) is not None:
         dados["Cod_plano"] = inteiro(dados_post.get("plano"))
+    # Dia de vencimento proprio, junto do plano: so o admin
+    # registra/altera (instrutor e o proprio aluno nao mudam o
+    # vencimento via POST forjado; a trava de permitidos abaixo
+    # ja barra, e aqui ele nem entra sem ser admin).
+    if eh_admin:
+        dia_presente, dia_vencimento = _dia_vencimento_post(
+            dados_post)
+        if dia_presente:
+            dados["dia_vencimento"] = dia_vencimento
     if dados.get('email'):
         dados['email'] = _validar_email_opcional(
             dados['email'], 'aluno')
@@ -462,6 +500,27 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
     except Exception as e:
         logger.exception('Erro ao atualizar aluno %s', cod_aluno)
         raise ErroDominio('Nao foi possivel atualizar o aluno agora. Tente de novo em alguns minutos.')
+    if eh_admin and "dia_vencimento" in dados and \
+            antes.get('dia_vencimento') != dados['dia_vencimento']:
+        # Assinatura viva acompanha o novo dia (Pix Automatico
+        # recalcula a proxima; cartao MP ja autorizado nao muda
+        # data no provedor, vale da proxima autorizacao/ciclo).
+        try:
+            from ..pagamentos import servicos_metodos
+            from ..pagamentos.vencimento import (
+                config_academia, dia_efetivo)
+            servicos_metodos.atualizar_dia_assinaturas(
+                contexto.academia_id, cod_aluno,
+                dia_efetivo(
+                    {**antes, "dia_vencimento":
+                     dados["dia_vencimento"]},
+                    config_academia(
+                        contexto.academia_id,
+                        academia=contexto.academia)))
+        except Exception:
+            logger.exception(
+                'Aluno %s salvo, mas assinatura nao acompanhou '
+                'o dia de vencimento', cod_aluno)
     revogar_convite_se_mudou('aluno', cod_aluno, antes, dados)
     aviso_email = _avisar_transicao_status(
         contexto, 'aluno', cod_aluno, antes, dados,
@@ -480,6 +539,12 @@ def editar_aluno(contexto, cod_aluno, dados_post, eh_admin,
         if antes.get('Cod_plano') != dados.get('Cod_plano', antes.get('Cod_plano')):
             plano = base._linha('planos', 'id', dados.get('Cod_plano'))
             mudancas.append('plano alterado para ' + (limpar_none(plano.get('nome')) or 'novo plano'))
+        if 'dia_vencimento' in dados and antes.get('dia_vencimento') != dados['dia_vencimento']:
+            mudancas.append(
+                'vencimento agora no dia '
+                + (str(dados['dia_vencimento'])
+                   if dados['dia_vencimento']
+                   else 'padrão da academia'))
         if 'status' in dados and status_bool(antes.get('status')) != dados['status']:
             mudancas.append('status agora é ' + ('Ativo' if dados['status'] else 'Inativo'))
         if not mudancas:
@@ -768,6 +833,9 @@ def cadastrar_aluno(contexto, dados_post):
             'Cod_plano': dados_post.get('plano'),
             'observacoes': dados_post.get('observacoes'),
         }
+        _dia_presente, _dia = _dia_vencimento_post(dados_post)
+        if _dia is not None:
+            aluno['dia_vencimento'] = _dia
         if not (limpar_none(aluno['nome']) and limpar_none(aluno['email'])
                 and str(aluno['Cod_instrutor'] or '').strip().isdigit()
                 and str(aluno.get('Cod_plano') or '').strip().isdigit()):
@@ -908,7 +976,7 @@ def dados_dashboard():
         'aluno', 'cod_aluno', [a.get('cod_aluno') for a in dados_api])
     for aluno in dados_api:
         _completar(aluno, linhas_aluno.get(aluno.get('cod_aluno')),
-                   ('Cod_instrutor', 'Cod_plano', 'foto', 'foto_url', 'documento', 'status', 'sobrenome'))
+                   ('Cod_instrutor', 'Cod_plano', 'foto', 'foto_url', 'documento', 'status', 'sobrenome', 'dia_vencimento'))
         aluno['foto_url'] = _foto_url(aluno)
         status = status_texto(aluno.get('status'))
         aluno['status'] = status
@@ -933,6 +1001,16 @@ def dados_dashboard():
         alunos.append(aluno)
     imagens.aplicar_fotos(
         alunos, 'aluno', tenant.academia_id(), 'cod_aluno')
+    # Vencimento: dia proprio ou padrao da academia, um valor so
+    # no modal de editar e no cadastro novo (pre-preenchido).
+    from ..pagamentos.vencimento import (
+        config_academia, dia_efetivo, dia_padrao)
+    _config_venc = config_academia(tenant.academia_id())
+    vencimento_padrao_dia = dia_padrao(
+        _config_venc, matricula_hoje=True)
+    for aluno in alunos:
+        aluno['dia_vencimento_efetivo'] = dia_efetivo(
+            aluno, _config_venc)
 
     total_alunos = len(alunos)
     total_instrutores = len(instrutores)
@@ -1069,6 +1147,7 @@ def dados_dashboard():
         'aulas_experimentais': aulas_experimentais,
         'aulas_experimentais_detalhes': aulas_detalhes,
         'agenda_disponivel': agenda_disponivel,
+        'vencimento_padrao_dia': vencimento_padrao_dia,
         'kpi_validade': kpi_validade,
         'kpi_aulas': kpi_aulas,
     }
@@ -1519,6 +1598,7 @@ def _converter_reivindicada(contexto, aula, aula_id, nome,
             'plano': dados_post.get('plano')
             or aula.get('cod_plano_interesse'),
             'status': dados_post.get('status') or 'true',
+            'dia_vencimento': dados_post.get('dia_vencimento'),
             'data_nascimento': dados_post.get('data_nascimento'),
             'sexo': dados_post.get('sexo'),
             'observacoes': (

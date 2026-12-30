@@ -120,6 +120,12 @@ class AlunoEspelho(TenantMixin):
         related_name="alunos_espelho",
     )
     observacoes = models.TextField(blank=True, null=True)
+    # Dia de vencimento proprio (migration 0023), junto do plano
+    # no cadastro do admin. Nulo = padrao da academia
+    # (aniversario da matricula ou dia fixo). Antes da 0023 o
+    # codigo nao seleciona nem grava a coluna.
+    dia_vencimento = models.PositiveSmallIntegerField(
+        blank=True, null=True)
     # Sem FK no DDL: vinculo manual com auth_user.id, por convencao.
     id_auth = models.IntegerField(db_column="ID_auth", blank=True, null=True)
     sobrenome = models.TextField(blank=True, null=True)

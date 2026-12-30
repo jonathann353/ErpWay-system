@@ -45,6 +45,16 @@ admin acompanha a inadimplência em **Financeiro**.
 - **Baixa manual**: recepção registra recebimento fora do
   sistema, com autor e aviso.
 
+**Dia de vencimento**: a academia define o padrão no painel do
+dono (aniversário da matrícula ou dia fixo do mês) e cada aluno
+pode ter o seu dia, no campo **Dia de vencimento** junto do
+plano no cadastro/edição do admin (vem pre-preenchido com o
+padrão; vazio volta ao padrão). Dia próprio manda no cartão
+recorrente, no Pix Automático e no boleto; dia igual a hoje
+cobra hoje na nova autorização. Cartão já autorizado no
+Mercado Pago não muda de data no provedor: o dia novo vale na
+próxima autorização (cancelar e reativar cobra no novo dia).
+
 Método só cobra com a flag ligada **e** a conta da academia
 conectada (Pix Automático: PSP conectado). Sem isso, recusa
 honesta. Valor sempre do plano do aluno, lido no servidor.

@@ -24,6 +24,8 @@ from . import gateway as gateway_mod
 from . import metodos as metodos_mod
 from . import pix as pix_mod
 from .servicos import plano_atual_do_aluno
+from .vencimento import (
+    config_academia, dia_efetivo, proximo_vencimento)
 
 logger = logging.getLogger(__name__)
 
@@ -72,13 +74,51 @@ def _referencia(prefixo, academia_id, cod_aluno):
             f"{int(cod_aluno)}-{uuid.uuid4().hex[:12]}")
 
 
-def _proximo_vencimento(dia, hoje=None):
-    hoje = hoje or timezone.localdate()
-    dia = max(1, min(int(dia or 10), 28))
-    candidato = hoje.replace(day=dia)
-    if candidato <= hoje:
-        candidato = (candidato + timedelta(days=32)).replace(day=dia)
-    return candidato
+def _proximo_vencimento(dia, hoje=None, incluir_hoje=True):
+    return proximo_vencimento(
+        dia, hoje=hoje, incluir_hoje=incluir_hoje)
+
+
+def _dia_do_aluno(contexto, aluno):
+    """Dia efetivo: proprio do aluno ou padrao da academia.
+
+    Nunca o dia que o cliente mandou no corpo: quem define o
+    vencimento e a academia, no cadastro do aluno.
+    """
+    return dia_efetivo(
+        aluno.get("linha") or {},
+        config_academia(contexto.academia_id,
+                        academia=contexto.academia))
+
+
+def atualizar_dia_assinaturas(academia_id, cod_aluno, dia):
+    """Assinatura viva acompanha o novo dia do aluno.
+
+    Pix Automatico: o ciclo e enviado pelo sistema, entao a
+    proxima cobranca recalcula ja (dia igual a hoje cobra
+    hoje). Cartao recorrente ja autorizado: o Mercado Pago nao
+    muda a data de assinatura autorizada; o dia novo fica
+    registrado e vale na proxima autorizacao, sem fingir que a
+    proxima cobranca do provedor mudou.
+    """
+    AssinaturaAluno, _ = _modelos()
+    try:
+        vivas = list(AssinaturaAluno.objects.using(_alias())
+                     .filter(academia_id=academia_id,
+                             cod_aluno=cod_aluno)
+                     .exclude(status="cancelada"))
+    except DatabaseError:
+        return 0
+    alteradas = 0
+    for assinatura in vivas:
+        campos = ["dia_vencimento", "atualizado_em"]
+        assinatura.dia_vencimento = dia
+        if assinatura.metodo == "pix_automatico":
+            assinatura.proxima_cobranca = _proximo_vencimento(dia)
+            campos.append("proxima_cobranca")
+        assinatura.save(using=_alias(), update_fields=campos)
+        alteradas += 1
+    return alteradas
 
 
 # Prazo de vida da cobranca gerada: Pix e cartao pendente valem
@@ -277,7 +317,7 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
             "Token e Public Key dela) e o e-mail do aluno "
             "deve ser o do comprador de teste. Nada foi "
             "cobrado.", status=403)
-    dia = int(dados.get("dia_vencimento") or 10)
+    dia = _dia_do_aluno(contexto, aluno)
     vencimento = _proximo_vencimento(dia)
     referencia = _referencia("assin", academia_id, cod_aluno)
     cliente = gateway_mod.cliente_mercadopago(
@@ -374,7 +414,7 @@ def autorizar_pix_automatico(contexto, cod_aluno, dados,
         raise ErroDominio(
             "Você já tem Pix Automático em andamento. Cancele o "
             "atual antes de autorizar outro.")
-    dia = int(dados.get("dia_vencimento") or 10)
+    dia = _dia_do_aluno(contexto, aluno)
     vencimento = _proximo_vencimento(dia)
     referencia = _referencia("pixauto", academia_id, cod_aluno)
     cliente, chave = gateway_mod.cliente_pix_automatico(
@@ -548,7 +588,7 @@ def emitir_boleto_hibrido(contexto, cod_aluno, dados,
             "Boleto precisa do endereço completo (CEP, rua, "
             "número, bairro, cidade e UF).")
     partes = aluno["nome"].split(" ", 1)
-    vencimento = timezone.localdate() + timedelta(days=3)
+    vencimento = _proximo_vencimento(_dia_do_aluno(contexto, aluno))
     referencia = _referencia("boleto", academia_id, cod_aluno)
     cliente = gateway_mod.cliente_mercadopago(
         academia_id, transporte=transporte)
@@ -902,7 +942,7 @@ def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
             referencia_externa=f"erpway-pixauto-cobr-{txid}")
         assinatura.proxima_cobranca = _proximo_vencimento(
             assinatura.dia_vencimento,
-            hoje=assinatura.proxima_cobranca)
+            hoje=assinatura.proxima_cobranca, incluir_hoje=False)
         assinatura.save(using=_alias(), update_fields=[
             "proxima_cobranca", "atualizado_em"])
         enviadas += 1
@@ -926,11 +966,9 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
     aluno = {**aluno, "cod_aluno": cod_aluno,
              "nome_completo": aluno["nome"]}
     referencia = _referencia("gateway", academia_id, cod_aluno)
-    vencimento = _proximo_vencimento(int(dados.get("dia_vencimento") or 10))
+    vencimento = _proximo_vencimento(_dia_do_aluno(contexto, aluno))
     if metodo in ("pix_manual", "cartao_parcelado"):
         vencimento = timezone.localdate()
-    elif metodo == "boleto_hibrido":
-        vencimento = timezone.localdate() + timedelta(days=3)
     gateway = gateway_mod.gateway_da_academia(academia_id)
     config = gateway_mod._config(academia_id)
     if metodo == "pix_automatico":

@@ -498,12 +498,21 @@ def _pix_pendente(tela, claims):
     return None
 
 
-def _plano_json(contexto_tela):
+def _plano_json(contexto_tela, claims=None):
+    # Dia de vencimento do aluno (proprio ou padrao da
+    # academia), resolvido no servidor: o app so mostra.
+    from ..pagamentos.vencimento import (
+        config_academia, dia_efetivo)
+    aluno = contexto_tela.get("aluno") or {}
     return {
         "nome": limpar_none(contexto_tela.get("plano_nome")),
         "valor_mensalidade": _serializar(
             contexto_tela.get("valor_mensalidade")),
         "valor_fmt": contexto_tela.get("valor_mensalidade_fmt") or "",
+        "dia_vencimento": dia_efetivo(
+            aluno, config_academia(
+                (claims or {}).get("academia_id")
+                or aluno.get("academia_id"))),
     }
 
 
@@ -969,7 +978,7 @@ def _eu_json(claims, erros, tela, notificacoes):
             "data_cadastro": _data_cadastro(aluno, claims),
             "foto_url": _foto_url_app(claims, aluno),
         },
-        "plano": _plano_json(tela),
+        "plano": _plano_json(tela, claims),
         "kpis": {
             "treinos_total": len(treinos),
             "treinos_concluidos": sum(
@@ -1050,7 +1059,7 @@ def _pagamentos_json(tela, claims=None):
     historico.sort(
         key=lambda p: str(p.get("criado_em") or ""), reverse=True)
     return {
-        "plano": _plano_json(tela),
+        "plano": _plano_json(tela, claims),
         "pagamentos": historico[:30],
         "pix_pendente": _pix_pendente(tela, claims),
         "status": tela.get("status") or "",
@@ -1504,7 +1513,6 @@ def _cartao_token_limpo(dados):
         "cartao_final": str(
             dados.get("cartao_final") or "").strip()[-4:],
         "parcelas": dados.get("parcelas") or 1,
-        "dia_vencimento": dados.get("dia_vencimento") or 10,
     }
 
 
@@ -1538,8 +1546,7 @@ def autorizar_cartao(request, claims):
     if gateway != "mercadopago":
         resultado = metodos_servicos.cobrar_via_gateway(
             contexto, claims["cod_aluno"],
-            {"metodo": modo, "parcelas": limpos["parcelas"],
-             "dia_vencimento": limpos["dia_vencimento"]})
+            {"metodo": modo, "parcelas": limpos["parcelas"]})
         return _resposta({
             **_serializar(resultado.dados),
             "mensagem": resultado.mensagem})

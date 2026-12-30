@@ -1,7 +1,7 @@
 """Escritas ORM da academia: plano, agenda, aluno e instrutor."""
 
 from .base import *  # noqa: F401,F403
-from .base import _escrever, _carimbar, _exigir_tenant, _decimal, _texto, _opcional, _inteiro, coluna_sobrenome_instrutor_existe
+from .base import _escrever, _carimbar, _exigir_tenant, _decimal, _texto, _opcional, _inteiro, coluna_sobrenome_instrutor_existe, coluna_dia_vencimento_aluno_existe
 
 def salvar_plano(dados, plano_id, fallback_supabase):
     """Cria ou atualiza plano; retorna o id quando cria pelo ORM.
@@ -140,6 +140,12 @@ def _preparar_aluno(dados):
         preparado["foto"] = dados["foto"]
     if dados.get("observacoes"):
         preparado["observacoes"] = dados["observacoes"]
+    # Dia proprio de vencimento (0023): pre-0023 o servico ja
+    # recusou dia preenchido; aqui a coluna nem e citada.
+    if dados.get("dia_vencimento") not in (None, "") and \
+            coluna_dia_vencimento_aluno_existe():
+        preparado["dia_vencimento"] = _inteiro(
+            dados.get("dia_vencimento"))
     # B02: ID_auth nunca vem do formulario nem do e-mail. Vinculo
     # so nasce no aceite do convite de primeiro acesso.
     return preparado
@@ -173,6 +179,8 @@ def criar_aluno(dados, fallback):
             "cod_plano_id": preparado["Cod_plano"],
             "foto": preparado.get("foto"),
             "observacoes": preparado.get("observacoes"),
+            **({"dia_vencimento": preparado["dia_vencimento"]}
+               if "dia_vencimento" in preparado else {}),
             "id_auth": None,
         }
         aluno = AlunoEspelho.objects.using(ALIAS_ERP).create(**campos)
@@ -194,7 +202,21 @@ def _preparar_edicao(dados, mapa):
 
 def atualizar_aluno(cod_aluno, dados, fallback):
     """Atualiza aluno (idempotente); retorna linhas alteradas."""
+    # Dia vazio explicito = voltar ao padrao da academia (nulo);
+    # campo ausente mantem o dia atual. _preparar_edicao apaga
+    # vazios, entao o limpar entra depois, so com a coluna 0023.
+    limpar_dia = ("dia_vencimento" in dados
+                  and dados.get("dia_vencimento") in (None, "")
+                  and coluna_dia_vencimento_aluno_existe())
     preparado = _preparar_edicao(dados, {})
+    if limpar_dia:
+        preparado["dia_vencimento"] = None
+    elif "dia_vencimento" in preparado:
+        dia = _inteiro(preparado["dia_vencimento"])
+        if dia is None or not coluna_dia_vencimento_aluno_existe():
+            preparado.pop("dia_vencimento")
+        else:
+            preparado["dia_vencimento"] = dia
     # B02: edicao nunca vincula/desvincula login.
     preparado.pop("ID_auth", None)
     preparado.pop("id_auth", None)

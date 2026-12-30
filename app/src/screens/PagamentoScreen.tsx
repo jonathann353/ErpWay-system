@@ -566,6 +566,11 @@ export default function PagamentoScreen() {
                   {comReais(dados.plano.valor_fmt)}
                 </Text>
               ) : null}
+              {dados.plano.dia_vencimento ? (
+                <Text style={styles.resumoRotulo}>
+                  {`Vencimento dia ${dados.plano.dia_vencimento}`}
+                </Text>
+              ) : null}
             </View>
             <Selo
               texto={rotuloStatusPagamento(dados.status)}
