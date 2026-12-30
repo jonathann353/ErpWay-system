@@ -69,9 +69,13 @@ def financeiro_gateway(request):
         messages.success(
             request, "Configuração financeira salva.")
         return redirect("financeiro_gateway")
+    from django.conf import settings
+
     from . import servicos_metodos
+    base = (settings.ERP_BASE_URL or "").rstrip("/") or \
+        request.build_absolute_uri("/").rstrip("/")
     return render(request, "financeiro_gateway.html", {
-        "resumo": gateway_mod.resumo_para_admin(academia.pk),
+        "resumo": gateway_mod.resumo_para_admin(academia.pk, base),
         "academia_nome": academia.nome,
         "inadimplencia": servicos_metodos.inadimplencia(academia.pk),
     })

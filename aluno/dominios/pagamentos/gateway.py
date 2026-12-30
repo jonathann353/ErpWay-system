@@ -257,7 +257,25 @@ def segredos_webhook():
     return segredos
 
 
-def resumo_para_admin(academia_id):
+def urls_webhook(academia_id, base):
+    """URL de webhook de cada gateway para colar no painel dele.
+
+    Mercado Pago notifica em /webhook/; os demais em
+    /webhook/<gateway>/. A base e a publica do sistema
+    (ERP_BASE_URL) ou o endereco atual da tela.
+    """
+    from .adaptadores import ROTULOS
+    base = (base or "").rstrip("/")
+    atual = gateway_da_academia(academia_id)
+    return [
+        {"nome": nome, "rotulo": rotulo,
+         "atual": nome == atual,
+         "url": (f"{base}/webhook/" if nome == "mercadopago"
+                 else f"{base}/webhook/{nome}/") if base else ""}
+        for nome, rotulo in ROTULOS.items()]
+
+
+def resumo_para_admin(academia_id, base=""):
     config = _config(academia_id)
     _token, _segredo, origem = credenciais(academia_id)
     return {
@@ -273,6 +291,7 @@ def resumo_para_admin(academia_id):
         "pix_automatico_configurado":
             pix_automatico_configurado(academia_id),
         "oauth": _resumo_oauth(config),
+        "urls_webhook": urls_webhook(academia_id, base),
         "gateways": _resumo_gateways(config),
         "chave_pix": getattr(config, "chave_pix", "") if config else "",
         "nome_recebedor": getattr(config, "nome_recebedor", "") if config else "",

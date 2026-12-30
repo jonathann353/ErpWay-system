@@ -151,6 +151,36 @@ class ChavePixCelularTests(TestCase):
         self.assertIn("CPF/CNPJ, e-mail ou chave aleatória", texto)
         self.assertIn("Testar conexão", texto)
         self.assertIn("flex flex-wrap", texto)
+        self.assertIn("URL do webhook", texto)
+        self.assertIn("data-copiar", texto)
+        self.assertIn("resumo.urls_webhook", texto)
+
+    def test_urls_webhook_por_gateway(self):
+        from aluno.dominios.pagamentos import gateway as gateway_mod
+        urls = {item["nome"]: item for item in
+                gateway_mod.urls_webhook(
+                    None, "https://staging.teste/")}
+        self.assertEqual(
+            urls["mercadopago"]["url"],
+            "https://staging.teste/webhook/")
+        self.assertTrue(urls["mercadopago"]["atual"])
+        for nome in ("asaas", "pagbank", "pagarme", "stripe",
+                     "banco_direto"):
+            self.assertEqual(
+                urls[nome]["url"],
+                f"https://staging.teste/webhook/{nome}/")
+        resumo = gateway_mod.resumo_para_admin(
+            None, "https://staging.teste")
+        self.assertEqual(
+            resumo["urls_webhook"][0]["url"],
+            "https://staging.teste/webhook/")
+        from django.template.loader import render_to_string
+        html = render_to_string("financeiro_gateway.html", {
+            "resumo": resumo, "academia_nome": "Academia Teste",
+            "inadimplencia": {"cobrancas": [], "assinaturas": []}})
+        self.assertIn("https://staging.teste/webhook/", html)
+        self.assertIn("https://staging.teste/webhook/asaas/", html)
+        self.assertIn('data-copiar="webhook_mercadopago"', html)
 
 
 class AtorAliasTests(TestCase):

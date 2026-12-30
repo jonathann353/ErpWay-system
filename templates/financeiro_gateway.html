@@ -99,6 +99,27 @@
       <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
     </div>
   </form>
+  <h2 class="erp-title">URL do webhook</h2>
+  <p class="erp-muted">Cole a URL do gateway da sua academia no painel dele, em Webhooks, como URL de produção. É por ela que o gateway avisa o WayGym que o aluno pagou e a mensalidade baixa sozinha. A assinatura secreta gerada lá vai no campo Segredo do webhook acima.</p>
+  {% for item in resumo.urls_webhook %}
+  <div class="flex flex-wrap gap-3 my-3" style="align-items:center">
+    <label class="erp-muted" for="webhook_{{ item.nome }}" style="min-width:150px">{{ item.rotulo }}{% if item.atual %} <span class="erp-chip ativo">Atual</span>{% endif %}</label>
+    <input id="webhook_{{ item.nome }}" class="erp-input" style="flex:1;min-width:220px" readonly value="{{ item.url }}">
+    <button type="button" class="erp-btn erp-btn-ghost" data-copiar="webhook_{{ item.nome }}">Copiar</button>
+  </div>
+  {% endfor %}
+  <script nonce="{{ csp_nonce }}">
+  document.querySelectorAll('[data-copiar]').forEach(function (botao) {
+    botao.addEventListener('click', function () {
+      var campo = document.getElementById(botao.dataset.copiar);
+      campo.select();
+      function feito() { botao.textContent = 'Copiado'; setTimeout(function () { botao.textContent = 'Copiar'; }, 2000); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(campo.value).then(feito, function () { document.execCommand('copy'); feito(); });
+      } else { document.execCommand('copy'); feito(); }
+    });
+  });
+  </script>
   <h2 class="erp-title">Inadimplência</h2>
   {% if inadimplencia.aguarda_0020 %}<p class="erp-muted">Acompanhamento aguarda a migration 0020.</p>{% endif %}
   {% for cobranca in inadimplencia.cobrancas %}

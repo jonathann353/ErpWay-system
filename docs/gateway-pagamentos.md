@@ -142,7 +142,10 @@ Contrato e webhook assinado de todos estão provados por teste
 (`aluno/tests_gateways_prova.py`). Conta real/sandbox prova na
 tela: Financeiro → escolher gateway e ambiente Teste → colar a
 chave de teste da conta → Salvar financeiro → **Testar
-conexão** (leitura de identidade/saldo, não cobra nada). Depois
+conexão** (leitura de identidade/saldo, não cobra nada). A
+URL completa do webhook de cada gateway fica em Financeiro →
+**URL do webhook**, com botão Copiar para colar no painel do
+provedor. Depois
 gerar Pix/boleto de teste como aluno, pagar no sandbox do
 provedor e conferir a baixa pelo webhook:
 
