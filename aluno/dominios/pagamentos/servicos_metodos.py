@@ -43,6 +43,78 @@ def _modelos():
     return AssinaturaAluno, CobrancaAluno
 
 
+# CobrancaAluno.status -> pagamentos.status (fonte do KPI
+# Faturamento aprovado/pendente do admin). Recusada/cancelada
+# nao entram no KPI; estornada sai da conta.
+_STATUS_KPI = {"paga": "approved", "pendente": "pending",
+               "estornada": "refunded"}
+
+
+def _registrar_pagamento_kpi(cobranca, email=""):
+    """Espelha a cobranca em ``pagamentos`` para o KPI do admin.
+
+    O ciclo do cartao vivia so em CobrancaAluno e o saldo nao
+    aparecia no Faturamento aprovado (Jonathan, 2026-12-30).
+    Idempotente pelo id do pagamento no provedor
+    (``mp_payment_id`` unico): repetir sincronizacao/webhook
+    atualiza a mesma linha, nunca soma duas vezes. Falha do
+    espelho nunca desfaz a cobranca ja feita: registra no log
+    e a proxima sincronizacao espelha de novo.
+    """
+    status = _STATUS_KPI.get(cobranca.status)
+    provedor_id = str(cobranca.provedor_id or "")
+    if not status or not provedor_id:
+        return False
+    try:
+        from ...models_espelho import PagamentoEspelho
+        with transaction.atomic(using=_alias()):
+            return _espelhar_pagamento_kpi(
+                PagamentoEspelho, cobranca, status,
+                provedor_id, email)
+    except Exception:
+        logger.exception(
+            "Falha ao espelhar cobranca %s no KPI",
+            cobranca.referencia_externa)
+        return False
+
+
+def _espelhar_pagamento_kpi(PagamentoEspelho, cobranca, status,
+                        provedor_id, email):
+    agora = timezone.now()
+    pagamento, criada = PagamentoEspelho.objects.using(
+        _alias()).get_or_create(
+            mp_payment_id=provedor_id,
+            defaults={
+                "aluno_id": cobranca.cod_aluno,
+                "academia_id": cobranca.academia_id,
+                "email": email or "",
+                "valor": cobranca.valor,
+                "status": status,
+                "criado_em": agora,
+                "atualizado_em": agora,
+                "data_pagamento": (
+                    cobranca.pago_em or agora
+                    if status == "approved" else None),
+            })
+    if not criada:
+        campos = {
+            "aluno_id": cobranca.cod_aluno,
+            "academia_id": cobranca.academia_id,
+            "valor": cobranca.valor,
+            "status": status,
+            "atualizado_em": agora,
+            "data_pagamento": (
+                cobranca.pago_em
+                or pagamento.data_pagamento or agora
+                if status == "approved" else None),
+        }
+        if email:
+            campos["email"] = email
+        PagamentoEspelho.objects.using(_alias()).filter(
+            pk=pagamento.pk).update(**campos)
+    return True
+
+
 def _dados_aluno(cod_aluno):
     linha = base._linha("aluno", "cod_aluno", cod_aluno) or {}
     plano = plano_atual_do_aluno(cod_aluno)
@@ -818,6 +890,10 @@ def processar_evento_cobranca(resposta_mp, payment_id,
         cobranca.pago_em = timezone.now()
     cobranca.save(using=_alias(), update_fields=[
         "status", "tentativas", "pago_em", "atualizado_em"])
+    _registrar_pagamento_kpi(
+        cobranca,
+        email=(cobranca.assinatura.email_pagador
+               if cobranca.assinatura_id else ""))
     if novo == "paga" and cobranca.assinatura_id:
         # Ciclo cobrado pelo botao que baixou depois, pelo
         # webhook: proxima cobranca avanca uma vez.
@@ -942,15 +1018,20 @@ def _espelhar_ciclo(assinatura, cob, transporte=None):
         return False
     status_cob = str(cob.get("status") or "").lower()
     pagamento = cob.get("payment") or {}
-    if status_cob == "processed" and \
-            str(pagamento.get("status") or "").lower() == "approved":
+    status_pag = str(pagamento.get("status") or "").lower()
+    if status_cob == "processed" and status_pag == "approved":
         status = "paga"
     elif status_cob in ("recycling", "scheduled"):
         status = "pendente"
-    elif status_cob == "cancelled":
+    elif status_cob in ("cancelled", "canceled"):
         status = "cancelada"
-    else:
+    elif status_cob == "processed" and status_pag in (
+            "rejected", "cancelled", "canceled"):
         status = "recusada"
+    else:
+        # Processado ainda pendente/desconhecido no provedor:
+        # nao vira recusada nem avanca a proxima cobranca.
+        status = "pendente"
     # Agendado nasce sem payment_id (referencia pelo id do
     # authorized payment) e processado ganha payment_id: os
     # dois ids sao o mesmo ciclo, nunca duas cobrancas.
@@ -1031,6 +1112,12 @@ def _espelhar_ciclo(assinatura, cob, transporte=None):
     if campos:
         assinatura.save(using=_alias(), update_fields=list(
             dict.fromkeys(campos + ["atualizado_em"])))
+    if mudou and cob.get("payment_id") and status_cob not in (
+            "scheduled", "recycling"):
+        # So pagamento real entra no KPI: ciclo agendado tem
+        # id de authorized payment, nao de pagamento.
+        _registrar_pagamento_kpi(
+            cobranca, email=assinatura.email_pagador)
     return mudou
 
 
@@ -1092,37 +1179,48 @@ def assinaturas_automaticas(academia_id):
 def _cartao_salvo_do_pagador(cliente, assinatura, dados_assinatura):
     """(customer_id, card_id, bandeira) do cartao autorizado.
 
-    A assinatura guarda card_id/payer_id no provedor; o cliente
-    (customer) que guarda o cartao e achado pelo e-mail do
-    pagador. Sem localizar o mesmo cartao, nao cobra: cobrar
+    A assinatura guarda card_id/payer_id no provedor. Ordem:
+    match exato do card_id na lista do cliente achado pelo
+    e-mail do pagador; cliente do e-mail + card_id autorizado
+    na assinatura (cartao de assinatura nem sempre aparece na
+    lista do cliente); payer_id da assinatura + card_id. Sem
+    localizar o mesmo cartao autorizado, nao cobra: cobrar
     outro cartao do cliente seria cobrar sem autorizacao.
     """
     card_id = str(dados_assinatura.get("card_id") or "")
+    payer_id = str(dados_assinatura.get("payer_id") or "")
     bandeira = str(dados_assinatura.get("payment_method_id")
                    or assinatura.cartao_bandeira or "")
     email = (assinatura.email_pagador or "").strip().lower()
-    if not email:
-        raise ErroDominio(
-            "Cartão: assinatura sem e-mail do pagador para "
-            "localizar o cartão salvo. Nada foi cobrado.")
-    for customer in cliente.buscar_clientes(email):
-        customer_id = str(customer.get("id") or "")
-        if not customer_id:
-            continue
-        cartoes = customer.get("cards")
-        if not isinstance(cartoes, list) or not cartoes:
-            cartoes = cliente.cartoes_do_cliente(customer_id)
-        for cartao in cartoes:
-            if not isinstance(cartao, dict):
+    clientes_email = []
+    if email:
+        for customer in cliente.buscar_clientes(email):
+            customer_id = str(customer.get("id") or "")
+            if not customer_id:
                 continue
-            mesmo = card_id and str(cartao.get("id") or "") == card_id
-            final = str(cartao.get("last_four_digits") or "")[-4:]
-            if mesmo or (not card_id and assinatura.cartao_final
-                         and final == assinatura.cartao_final):
-                return (customer_id, str(cartao.get("id") or ""),
-                        bandeira or str(
-                            (cartao.get("payment_method") or {})
-                            .get("id") or ""))
+            clientes_email.append(customer_id)
+            cartoes = customer.get("cards")
+            if not isinstance(cartoes, list) or not cartoes:
+                cartoes = cliente.cartoes_do_cliente(customer_id)
+            for cartao in cartoes:
+                if not isinstance(cartao, dict):
+                    continue
+                mesmo = card_id and \
+                    str(cartao.get("id") or "") == card_id
+                final = str(
+                    cartao.get("last_four_digits") or "")[-4:]
+                if mesmo or (not card_id
+                             and assinatura.cartao_final
+                             and final == assinatura.cartao_final):
+                    return (customer_id,
+                            str(cartao.get("id") or ""),
+                            bandeira or str(
+                                (cartao.get("payment_method")
+                                 or {}).get("id") or ""))
+    if card_id and clientes_email:
+        return clientes_email[0], card_id, bandeira
+    if card_id and payer_id:
+        return payer_id, card_id, bandeira
     raise ErroDominio(
         "Cartão: não foi possível localizar o cartão salvo do "
         "aluno no Mercado Pago para cobrar agora. A cobrança "
@@ -1160,13 +1258,30 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
             AssinaturaAluno.objects.using(_alias())
             .filter(academia_id=academia_id,
                     metodo="cartao_recorrente",
-                    status__in=["ativa", "inadimplente"],
+                    status__in=["ativa", "inadimplente",
+                                "pausada"],
                     proxima_cobranca__isnull=False,
                     proxima_cobranca__lte=hoje)
             .exclude(provedor_id=""))
     except DatabaseError:
         raise ErroDominio(MSG_0020, status=503)
     if not assinaturas:
+        # Sem ciclo vencido nao e zero silencioso: avisa a
+        # proxima data para o admin saber que nao ha o que
+        # cobrar agora.
+        proxima = (AssinaturaAluno.objects.using(_alias())
+                   .filter(academia_id=academia_id,
+                           metodo="cartao_recorrente",
+                           status__in=["ativa", "inadimplente",
+                                       "pausada"],
+                           proxima_cobranca__gt=hoje)
+                   .order_by("proxima_cobranca")
+                   .values_list("proxima_cobranca", flat=True)
+                   .first())
+        if proxima:
+            resultado["avisos"].append(
+                "Cartão: nenhum ciclo vencido; próxima "
+                f"cobrança em {proxima:%d/%m/%Y}.")
         return resultado
     cliente = gateway_mod.cliente_mercadopago(
         academia_id, transporte=transporte)
@@ -1195,7 +1310,7 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
             vencimento=vencimento, status="recusada").count()
         referencia = (f"erpway-ciclo-manual-{assinatura.pk}-"
                       f"{vencimento:%Y%m%d}-{tentativas + 1}")
-        pausou = False
+        reativar = False
         try:
             dados = cliente.consultar_assinatura(
                 assinatura.provedor_id)
@@ -1207,13 +1322,20 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
             customer_id, card_id, bandeira = \
                 _cartao_salvo_do_pagador(
                     cliente, assinatura, dados)
+            # Assinatura pausada no provedor (a pausa do
+            # disparo anterior espelhada pela sincronizacao)
+            # entra e e reativada depois de cobrar: era ela
+            # que fazia o ciclo vencido sumir sem erro.
+            reativar = status_mp in ("authorized", "paused")
             if status_mp == "authorized":
                 cliente.pausar_assinatura(
                     assinatura.provedor_id, pausar=True)
-                pausou = True
             try:
-                token = str(cliente.token_cartao_salvo(
-                    card_id).get("id") or "")
+                token_resp = cliente.token_cartao_salvo(
+                    card_id, customer_id)
+                token = str(token_resp.get("id") or "")
+                issuer_id = token_resp.get("issuer_id") or (
+                    token_resp.get("issuer") or {}).get("id")
                 if not token:
                     raise ErroDominio(
                         "Cartão: o provedor não gerou o código "
@@ -1227,9 +1349,10 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
                     descricao="Mensalidade academia",
                     assinatura_id=assinatura.provedor_id,
                     vencimento_iso=vencimento.isoformat(),
+                    issuer_id=issuer_id,
                     notification_url=metodos_mod.url_notificacao())
             finally:
-                if pausou:
+                if reativar:
                     try:
                         cliente.pausar_assinatura(
                             assinatura.provedor_id, pausar=False)
@@ -1258,7 +1381,8 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
                   "pendente" if status_pag in (
                       "pending", "in_process", "authorized")
                   else "recusada")
-        CobrancaAluno.objects.using(_alias()).update_or_create(
+        cobranca, _criada = CobrancaAluno.objects.using(
+            _alias()).update_or_create(
             referencia_externa=referencia,
             defaults={
                 "academia_id": academia_id,
@@ -1276,6 +1400,8 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
                 "ultimo_erro": "" if status != "recusada" else
                 str(resposta.get("status_detail") or "")[:300],
             })
+        _registrar_pagamento_kpi(
+            cobranca, email=assinatura.email_pagador)
         if status in ("paga", "pendente"):
             for agendada in agendadas:
                 agendada.status = "cancelada"
@@ -1302,6 +1428,7 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
             campos += ["tentativas_falha", "ultima_falha"]
             resultado["recusadas"] += 1
         else:
+            assinatura.status = "ativa"
             resultado["cobradas"] += 1
         assinatura.save(using=_alias(), update_fields=campos)
     return resultado

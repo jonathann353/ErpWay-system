@@ -80,9 +80,15 @@ forma idempotente.
   provedor debitar mesmo assim, o duplicado é estornado
   automaticamente na sincronização. Ciclo já pago ou com
   cobrança manual em processamento nunca é cobrado de novo,
-  e o disparo avisa o motivo em vez de voltar zero. Para
-  mudar o dia dos
-  próximos ciclos, cancelar e reativar o cartão.
+  e o disparo avisa o motivo em vez de voltar zero; sem
+  ciclo vencido, avisa a próxima data. Assinatura pausada no
+  provedor (pausa de um disparo anterior) entra no disparo e
+  é reativada depois de cobrar. O ciclo pago espelha na
+  tabela de pagamentos como aprovado, então o saldo aparece
+  no KPI Faturamento aprovado do admin (pendente entra nas
+  mensalidades em aberto; estornado sai da conta), sem somar
+  duas vezes ao repetir sincronização ou webhook. Para mudar
+  o dia dos próximos ciclos, cancelar e reativar o cartão.
 - Ativação: migrations `0019` e `0020` pelo ritual
   (`pronto_0019`/`pronto_0020`, backup conferido, frase digitada),
   deploy manual no staging, conectar conta de teste da academia

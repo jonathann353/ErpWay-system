@@ -176,14 +176,20 @@ class MercadoPagoCliente(ClienteHttp):
             "GET", f"/v1/customers/{customer_id}/cards")
         return dados if isinstance(dados, list) else []
 
-    def token_cartao_salvo(self, card_id):
+    def token_cartao_salvo(self, card_id, customer_id):
+        # Contrato do provedor: token de cartao salvo pede
+        # card_id E customer_id; so o card_id e recusado e o
+        # disparo nao cobrava nada (2026-12-30).
         return self.chamar(
-            "POST", "/v1/card_tokens", {"card_id": str(card_id)})
+            "POST", "/v1/card_tokens",
+            {"card_id": str(card_id),
+             "customer_id": str(customer_id)})
 
     def cobrar_cartao_salvo(self, *, valor, token,
                             payment_method_id, customer_id, email,
                             referencia, descricao, assinatura_id,
-                            vencimento_iso, notification_url=""):
+                            vencimento_iso, notification_url="",
+                            issuer_id=None):
         corpo = {
             "transaction_amount": float(Decimal(str(valor))),
             "installments": 1,
@@ -192,8 +198,11 @@ class MercadoPagoCliente(ClienteHttp):
             "description": descricao[:200],
             "external_reference": referencia,
             "capture": True,
+            # Pagador salvo vai so pelo id do customer: e-mail
+            # junto faz o provedor recusar a cobranca do
+            # cartao salvo.
             "payer": {"id": str(customer_id),
-                      "type": "customer", "email": email},
+                      "type": "customer"},
             "point_of_interaction": {
                 "type": "CREDENTIAL_ON_FILE",
                 "sub_type": "recurring",
@@ -208,6 +217,8 @@ class MercadoPagoCliente(ClienteHttp):
                 },
             },
         }
+        if issuer_id:
+            corpo["issuer_id"] = str(issuer_id)
         if notification_url:
             corpo["notification_url"] = notification_url
         return self.chamar(

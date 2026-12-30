@@ -14,17 +14,21 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.backends.db import SessionStore
-from django.test import RequestFactory, TestCase
+from django.test import (
+    RequestFactory, TestCase, TransactionTestCase)
 from django.utils import timezone
 
 from aluno.dominios.pagamentos import servicos_metodos
 from aluno.dominios.pagamentos.views_gateway import financeiro_gateway
+from aluno.models_espelho import (
+    AlunoEspelho, InstrutorEspelho, PagamentoEspelho,
+    PlanoEspelho)
 from aluno.models_plataforma import (
     Academia, AssinaturaAluno, CobrancaAluno, GatewayAcademia)
 from aluno.tests_modalidades_pagamento import TransporteFake
 
 
-class DisparoBase(TestCase):
+class DisparoBase:
     def setUp(self):
         self.academia = Academia.objects.create(
             nome="Academia Teste", slug="academia-disparo",
@@ -62,8 +66,20 @@ class DisparoBase(TestCase):
             cartao_bandeira="master", cartao_final="3311",
             proxima_cobranca=proxima)
 
+    def _transporte_cobranca_agora(self, pagamento):
+        pre = {"id": "pre-1", "status": "authorized",
+                "card_id": "card-1", "payment_method_id": "master"}
+        return TransporteFake(
+            dict(pre), {"results": []}, dict(pre),
+            {"results": [{"id": "cust-1", "cards": [
+                {"id": "card-1", "last_four_digits": "3311",
+                 "payment_method": {"id": "master"}}]}]},
+            {"status": "paused"},
+            {"id": "tok-1", "issuer_id": 123}, pagamento,
+            {"status": "authorized"})
 
-class ProximaCobrancaTests(DisparoBase):
+
+class ProximaCobrancaTests(DisparoBase, TestCase):
     def test_editar_dia_nao_finge_mudar_cartao_autorizado(self):
         assinatura = self._cartao(dia=30)
         servicos_metodos.atualizar_dia_assinaturas(
@@ -134,7 +150,7 @@ class ProximaCobrancaTests(DisparoBase):
                          date(2027, 3, 31))
 
 
-class DisparoAdminTests(DisparoBase):
+class DisparoAdminTests(DisparoBase, TestCase):
     def test_disparo_sincroniza_cartao_e_baixa(self):
         assinatura = self._cartao(
             proxima=timezone.localdate())
@@ -155,17 +171,6 @@ class DisparoAdminTests(DisparoBase):
                            timezone.localdate())
         self.assertTrue(CobrancaAluno.objects.filter(
             metodo="cartao_recorrente", status="paga").exists())
-
-    def _transporte_cobranca_agora(self, pagamento):
-        pre = {"id": "pre-1", "status": "authorized",
-                "card_id": "card-1", "payment_method_id": "master"}
-        return TransporteFake(
-            dict(pre), {"results": []}, dict(pre),
-            {"results": [{"id": "cust-1", "cards": [
-                {"id": "card-1", "last_four_digits": "3311",
-                 "payment_method": {"id": "master"}}]}]},
-            {"status": "paused"}, {"id": "tok-1"}, pagamento,
-            {"status": "authorized"})
 
     def test_disparo_cobra_cartao_vencido_na_hora(self):
         # Jonathan disparou com vencimento hoje e nao foi
@@ -201,6 +206,15 @@ class DisparoAdminTests(DisparoBase):
                  if m == "POST" and u.endswith("/v1/payments")][0]
         self.assertEqual(corpo["token"], "tok-1")
         self.assertEqual(corpo["payer"]["id"], "cust-1")
+        # Pagador salvo sem e-mail junto; issuer do token vai.
+        self.assertNotIn("email", corpo["payer"])
+        self.assertEqual(corpo["issuer_id"], "123")
+        # Token do cartao salvo pede card_id E customer_id.
+        corpo_token = [j for m, u, j, _h in transporte.chamadas
+                       if m == "POST"
+                       and u.endswith("/v1/card_tokens")][0]
+        self.assertEqual(corpo_token, {"card_id": "card-1",
+                                       "customer_id": "cust-1"})
 
     def test_disparo_cobra_mesmo_com_ciclo_agendado(self):
         # Segundo disparo do Jonathan (2026-12-30): o ciclo
@@ -358,6 +372,84 @@ class DisparoAdminTests(DisparoBase):
         self.assertTrue(CobrancaAluno.objects.filter(
             metodo="pix_automatico", status="pendente").exists())
 
+    def test_disparo_cobra_assinatura_pausada_e_reativa(self):
+        # A pausa do disparo anterior era espelhada pela
+        # sincronizacao e o filtro ativa/inadimplente fazia o
+        # ciclo vencido sumir: "nao disparou" sem erro.
+        assinatura = self._cartao(proxima=timezone.localdate())
+        assinatura.status = "pausada"
+        assinatura.save(update_fields=["status"])
+        pre = {"id": "pre-1", "status": "paused",
+               "card_id": "card-1", "payment_method_id": "master"}
+        transporte = TransporteFake(
+            dict(pre), {"results": []}, dict(pre),
+            {"results": [{"id": "cust-1", "cards": [
+                {"id": "card-1", "last_four_digits": "3311",
+                 "payment_method": {"id": "master"}}]}]},
+            {"id": "tok-1"}, {"id": 9005, "status": "approved"},
+            {"status": "authorized"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["erros"], [])
+        self.assertEqual(resultado["cartao_cobradas"], 1)
+        assinatura.refresh_from_db()
+        self.assertEqual(assinatura.status, "ativa")
+        puts = [j for m, _u, j, _h in transporte.chamadas
+                if m == "PUT"]
+        self.assertEqual(puts, [{"status": "authorized"}])
+
+    def test_disparo_localiza_cartao_pelo_payer_id(self):
+        # Cartao de assinatura nem sempre aparece no cliente
+        # do e-mail: payer_id + card_id da assinatura cobram.
+        assinatura = self._cartao(proxima=timezone.localdate())
+        pre = {"id": "pre-1", "status": "authorized",
+               "card_id": "card-1", "payer_id": "cust-9",
+               "payment_method_id": "master"}
+        transporte = TransporteFake(
+            dict(pre), {"results": []}, dict(pre),
+            {"results": []},
+            {"status": "paused"}, {"id": "tok-1"},
+            {"id": 9006, "status": "approved"},
+            {"status": "authorized"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["erros"], [])
+        self.assertEqual(resultado["cartao_cobradas"], 1)
+        corpo = [j for m, u, j, _h in transporte.chamadas
+                 if m == "POST" and u.endswith("/v1/payments")][0]
+        self.assertEqual(corpo["payer"]["id"], "cust-9")
+
+    def test_ciclo_em_processamento_nao_avanca_nem_recusa(self):
+        assinatura = self._cartao()
+        servicos_metodos._espelhar_ciclo(
+            assinatura,
+            {"payment_id": "pay-proc", "status": "processed",
+             "payment": {"status": "in_process"}})
+        assinatura.refresh_from_db()
+        self.assertEqual(assinatura.proxima_cobranca,
+                         date(2026, 12, 30))
+        self.assertNotEqual(assinatura.status, "inadimplente")
+        self.assertEqual(assinatura.tentativas_falha, 0)
+        cobranca = CobrancaAluno.objects.get(
+            provedor_id="pay-proc")
+        self.assertEqual(cobranca.status, "pendente")
+
+    def test_disparo_sem_vencido_avisa_proxima_data(self):
+        proxima = timezone.localdate() + timedelta(days=5)
+        self._cartao(proxima=proxima)
+        transporte = TransporteFake(
+            {"id": "pre-1", "status": "authorized"},
+            {"results": []})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["cartao_cobradas"], 0)
+        self.assertTrue(any(
+            f"{proxima:%d/%m/%Y}" in aviso
+            for aviso in resultado["avisos"]))
+
     def test_botao_no_financeiro_so_admin_dispara(self):
         ator = get_user_model().objects.create_user(
             username="admindisparo", password="x")
@@ -402,3 +494,71 @@ class DisparoAdminTests(DisparoBase):
             "assinaturas_automaticas": [assinatura]})
         self.assertIn("próxima cobrança 30/12/2026", html)
         self.assertIn("Disparar cobrança automática agora", html)
+
+
+class DisparoKpiTests(DisparoBase, TransactionTestCase):
+    # Tabelas espelho (managed=False) nascem so aqui, como
+    # nos testes B01; TransactionTestCase porque o schema
+    # editor do SQLite nao roda dentro do atomic do TestCase.
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from django.db import connection
+        with connection.schema_editor() as editor:
+            for modelo in (InstrutorEspelho, PlanoEspelho,
+                           AlunoEspelho, PagamentoEspelho):
+                editor.create_model(modelo)
+
+    @classmethod
+    def tearDownClass(cls):
+        from django.db import connection
+        with connection.schema_editor() as editor:
+            for modelo in (PagamentoEspelho, AlunoEspelho,
+                           PlanoEspelho, InstrutorEspelho):
+                editor.delete_model(modelo)
+        super().tearDownClass()
+
+    def test_cobranca_paga_aparece_no_kpi_do_admin(self):
+        # KPI Faturamento aprovado soma a tabela pagamentos:
+        # o ciclo pago espelha la como approved, uma vez so.
+        instrutor = InstrutorEspelho.objects.create(
+            nome="Instrutor", num_confef="1", telefone="1",
+            funcao="Instrutor", academia_id=self.academia.pk)
+        AlunoEspelho.objects.create(
+            cod_aluno=7, nome="Ana", email="ana@teste.com",
+            cod_instrutor=instrutor,
+            academia_id=self.academia.pk)
+        assinatura = self._cartao(proxima=timezone.localdate())
+        transporte = self._transporte_cobranca_agora(
+            {"id": 9001, "status": "approved"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["cartao_cobradas"], 1)
+        # Leitura crua: o DecimalField espelho (numeric sem
+        # escala) nao quantiza no SQLite de teste; em
+        # producao o KPI le pelo ORM no PostgreSQL.
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status, valor, academia_id, "
+                "data_pagamento FROM pagamentos "
+                "WHERE mp_payment_id = %s", ["9001"])
+            linha = cursor.fetchone()
+        self.assertIsNotNone(linha)
+        self.assertEqual(linha[0], "approved")
+        self.assertEqual(Decimal(str(linha[1])),
+                         Decimal("149.90"))
+        self.assertEqual(linha[2], self.academia.pk)
+        self.assertIsNotNone(linha[3])
+        # Repetir o espelho nao soma de novo no KPI.
+        cobranca = CobrancaAluno.objects.get(
+            metodo="cartao_recorrente", status="paga")
+        servicos_metodos._registrar_pagamento_kpi(
+            cobranca, email="ana@teste.com")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) FROM pagamentos "
+                "WHERE mp_payment_id = %s", ["9001"])
+            self.assertEqual(cursor.fetchone()[0], 1)
+
