@@ -286,6 +286,9 @@ export default function PagamentoScreen() {
         dadosCartao,
       );
       // Numero/CVV nao ficam na tela depois de tokenizar.
+      // Campo limpo por seguranca nao e erro do aluno: sem
+      // isso os dois ficavam vermelhos durante o envio.
+      setTentouCartao(false);
       setDadosCartao((atual) => ({ ...atual, numero: '', cvv: '' }));
       const resposta = await api.autorizarCartao({
         modo,
@@ -498,6 +501,7 @@ export default function PagamentoScreen() {
   ) => {
     const invalido =
       tentouCartao &&
+      !enviandoCartao &&
       (chave === 'numero'
         ? dadosCartao.numero.replace(/\D/g, '').length < 13
         : chave === 'validade'

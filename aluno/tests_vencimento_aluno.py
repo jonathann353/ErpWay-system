@@ -6,7 +6,7 @@ no cadastro/edicao do admin pre-preenchido com o padrao, dia
 proprio manda na cobranca e dia igual a hoje cobra hoje.
 """
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest import mock
 
@@ -17,7 +17,8 @@ from aluno.dominios.academia import servicos as academia_servicos
 from aluno.dominios.core.servicos import ContextoOperacao, ErroDominio
 from aluno.dominios.pagamentos import servicos_metodos
 from aluno.dominios.pagamentos.vencimento import (
-    dia_efetivo, dia_padrao, proximo_vencimento)
+    dia_efetivo, dia_padrao, inicio_assinatura_iso,
+    proximo_vencimento)
 from aluno.management.commands.preparar_migrations_fase1 import (
     MIGRATIONS_ALUNO, TABELAS_PLATAFORMA, classificar)
 from aluno.models_plataforma import (
@@ -63,6 +64,25 @@ class ResolverTests(SimpleTestCase):
             date(2027, 2, 28))
         self.assertEqual(
             proximo_vencimento(5, hoje=hoje), date(2027, 1, 5))
+
+
+    def test_inicio_assinatura_nunca_no_passado(self):
+        fuso = timezone.get_current_timezone()
+        tarde = datetime(2026, 12, 30, 13, 48, tzinfo=fuso)
+        inicio = datetime.fromisoformat(inicio_assinatura_iso(
+            date(2026, 12, 30), agora=tarde))
+        self.assertGreater(inicio, tarde)
+        self.assertEqual(inicio.date(), date(2026, 12, 30))
+        # Vencimento futuro: meio-dia do dia, como antes.
+        futuro = datetime.fromisoformat(inicio_assinatura_iso(
+            date(2027, 1, 5), agora=tarde))
+        self.assertEqual(
+            (futuro.date(), futuro.hour), (date(2027, 1, 5), 12))
+        # Perto da meia-noite: minutos depois, ainda futuro.
+        noite = datetime(2026, 12, 30, 23, 55, tzinfo=fuso)
+        inicio = datetime.fromisoformat(inicio_assinatura_iso(
+            date(2026, 12, 30), agora=noite))
+        self.assertGreater(inicio, noite)
 
 
 class Ritual0023Tests(SimpleTestCase):
@@ -156,9 +176,15 @@ class CobrancaDiaAlunoTests(TestCase):
         self.assertEqual(assinatura.proxima_cobranca,
                          timezone.localdate())
         corpo = transporte.chamadas[1][2]
-        self.assertTrue(corpo["auto_recurring"]["start_date"]
-                        .startswith(
-                            timezone.localdate().isoformat()))
+        inicio = datetime.fromisoformat(
+            corpo["auto_recurring"]["start_date"])
+        # Nunca no passado: o provedor recusa start_date
+        # passado quando o vencimento e hoje a tarde.
+        self.assertGreater(
+            inicio, timezone.now() - timedelta(minutes=1))
+        self.assertIn(inicio.date(), (
+            timezone.localdate(),
+            timezone.localdate() + timedelta(days=1)))
 
     def test_boleto_vence_no_dia_do_aluno(self):
         from aluno.tests_modalidades_pagamento import (

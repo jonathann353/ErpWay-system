@@ -11,7 +11,7 @@ o vencimento no checkout: o servidor resolve aqui.
 import calendar
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from django.conf import settings
 from django.utils import timezone
@@ -119,3 +119,20 @@ def proximo_vencimento(dia, hoje=None, incluir_hoje=True):
                     else (hoje.year, hoje.month + 1))
         candidato = no_mes(ano, mes)
     return candidato
+
+
+def inicio_assinatura_iso(vencimento, agora=None):
+    """Instante da primeira cobranca recorrente (ISO com fuso).
+
+    Meio-dia do vencimento, mas nunca no passado: o provedor
+    recusa ``start_date`` passado ("cannot be a past date") e
+    vencimento hoje autorizado a tarde cairia nisso. Nesse
+    caso comeca daqui a pouco, ainda hoje (perto da meia-noite,
+    nos primeiros minutos do dia seguinte).
+    """
+    fuso = timezone.get_current_timezone()
+    alvo = datetime.combine(vencimento, time(12, 0), tzinfo=fuso)
+    agora_local = timezone.localtime(agora or timezone.now())
+    if alvo <= agora_local:
+        alvo = agora_local + timedelta(minutes=10)
+    return alvo.isoformat(timespec="milliseconds")

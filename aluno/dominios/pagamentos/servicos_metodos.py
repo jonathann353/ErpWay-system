@@ -25,7 +25,8 @@ from . import metodos as metodos_mod
 from . import pix as pix_mod
 from .servicos import plano_atual_do_aluno
 from .vencimento import (
-    config_academia, dia_efetivo, proximo_vencimento)
+    config_academia, dia_efetivo, inicio_assinatura_iso,
+    proximo_vencimento)
 
 logger = logging.getLogger(__name__)
 
@@ -338,10 +339,15 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
             valor=aluno["valor"], email=aluno["email"],
             card_token_id=token, referencia=referencia,
             descricao=f"Mensalidade {aluno['nome']}",
-            inicio=f"{vencimento.isoformat()}T12:00:00.000-03:00",
+            inicio=inicio_assinatura_iso(vencimento),
             notification_url=metodos_mod.url_notificacao(),
             back_url=metodos_mod.url_retorno())
     except ErroDominio as erro:
+        if "start_date" in erro.mensagem.lower():
+            raise ErroDominio(
+                "O provedor recusou a data da primeira "
+                "cobrança do cartão recorrente. Tente de novo; "
+                "nada foi cobrado.", status=502)
         if "resource not found" in erro.mensagem.lower():
             raise ErroDominio(
                 "O Mercado Pago não encontrou a conta do "
