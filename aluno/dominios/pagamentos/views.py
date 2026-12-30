@@ -69,6 +69,8 @@ def _resposta_pix(request, quer_json, cod_aluno, dados):
             'valor': dados['valor'],
             'valor_fmt': formatar_brl(dados['valor']),
             'mp_payment_id': dados['mp_payment_id'],
+            'cobranca_id': dados.get('cobranca_id'),
+            'expira_em': dados.get('expira_em'),
         })
     return render(request, 'pagamento_qrcode.html', {
         'qr_code': dados['qr_code'],
@@ -78,6 +80,7 @@ def _resposta_pix(request, quer_json, cod_aluno, dados):
         'valor_fmt': formatar_brl(dados['valor']),
         'cod_aluno': cod_aluno,
         'mp_payment_id': dados['mp_payment_id'],
+        'expira_em': dados.get('expira_em'),
     })
 
 

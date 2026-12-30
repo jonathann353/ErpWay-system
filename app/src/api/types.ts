@@ -211,6 +211,7 @@ export interface Pagamento {
   mp_payment_id: string | number | null;
   cobranca_id?: number | null;
   vencimento?: string | null;
+  expira_em?: string | null;
   metodo?: string;
 }
 
@@ -245,6 +246,7 @@ export interface BoletoPendente {
   qr_code?: string;
   qr_code_base64?: string;
   criado_em?: string | null;
+  expira_em?: string | null;
 }
 
 export interface BoletoResposta {
@@ -255,6 +257,7 @@ export interface BoletoResposta {
   qr_code?: string;
   qr_code_base64?: string;
   vencimento?: string | null;
+  expira_em?: string | null;
   mensagem?: string;
 }
 
@@ -276,6 +279,7 @@ export interface PixPendente {
   mp_payment_id?: string | number | null;
   cobranca_id?: number | null;
   vencimento?: string | null;
+  expira_em?: string | null;
   [chave: string]: unknown;
 }
 
@@ -298,6 +302,7 @@ export interface PixResposta {
   mp_payment_id: string | number;
   cobranca_id?: number | null;
   vencimento?: string | null;
+  expira_em?: string | null;
 }
 
 export interface NotificacoesResposta {

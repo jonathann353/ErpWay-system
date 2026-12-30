@@ -677,6 +677,15 @@ export const api = {
     return resposta;
   },
 
+  cancelarCobranca: async (cobrancaId: number) => {
+    const resposta = await requisicao<{ mensagem?: string }>(
+      '/api/app/v1/pagamentos/cobranca/cancelar/',
+      { method: 'POST', body: { cobranca_id: cobrancaId } },
+    );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
   // Cancela o cartao recorrente salvo do proprio aluno. Cadastrar
   // ou trocar cartao exige tokenizacao do provedor (web); o app
   // nao oferece botao falso para isso.

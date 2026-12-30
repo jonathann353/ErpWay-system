@@ -156,7 +156,13 @@ class PixIntencaoOrfaTests(PixOrfaoBase):
         FakeSupabase, sdk_pix = _fakes()
         supabase = FakeSupabase([self.intencao(idade_segundos=3600)])
         sdk = sdk_pix()
-        self.busca(sdk, [self.pagamento_provedor()])
+        pagamento = self.pagamento_provedor()
+        from datetime import timedelta
+
+        from django.utils import timezone
+        pagamento["date_of_expiration"] = (
+            timezone.now() + timedelta(minutes=20)).isoformat()
+        self.busca(sdk, [pagamento])
         resposta = self.criar_pix(supabase, sdk)
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(

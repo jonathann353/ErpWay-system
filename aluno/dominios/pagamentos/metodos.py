@@ -191,7 +191,8 @@ class MercadoPagoCliente(ClienteHttp):
                 uuid.NAMESPACE_URL, referencia + ":boleto")))
 
     def emitir_pix(self, *, valor, email, documento, referencia,
-                   descricao, notification_url=""):
+                   descricao, notification_url="",
+                   vencimento_iso=""):
         corpo = {
             "transaction_amount": float(Decimal(str(valor))),
             "payment_method_id": "pix",
@@ -199,6 +200,11 @@ class MercadoPagoCliente(ClienteHttp):
             "external_reference": referencia,
             "payer": {"email": email, "identification": documento},
         }
+        if vencimento_iso:
+            # O QR gemeo do boleto expira junto com o boleto:
+            # contador na tela e cancelamento ao expirar valem
+            # para os dois lados da mesma cobranca.
+            corpo["date_of_expiration"] = vencimento_iso
         if notification_url:
             corpo["notification_url"] = notification_url
         return self.chamar(

@@ -48,7 +48,7 @@
       <input type="radio" name="metodo" value="cartao_recorrente">
       <b>Novo cartão de crédito</b> <span class="erp-chip ativo">Recorrente</span>
       <span class="erp-muted" style="display:block">Autorize uma vez e a mensalidade é cobrada todo mês, com aviso se falhar.</span>
-      <div id="cartaoRecorrenteForm" class="my-3"></div>
+      <div id="cartaoRecorrenteForm" class="my-3"><p class="erp-muted" data-cartao-aviso>Carregando campos do cartão…</p></div>
     </label>
     {% endif %}
 
@@ -57,7 +57,7 @@
       <input type="radio" name="metodo" value="cartao_parcelado">
       <b>Cartão de crédito parcelado</b> <span class="erp-chip ativo">Aprovação imediata</span>
       <span class="erp-muted" style="display:block">Plano longo parcelado em até 12x.</span>
-      <div id="cartaoParceladoForm" class="my-3"></div>
+      <div id="cartaoParceladoForm" class="my-3"><p class="erp-muted" data-cartao-aviso>Carregando campos do cartão…</p></div>
       <span class="erp-muted">Parcelas
         <select data-parcelas class="erp-input">
           <option value="1">1x</option><option value="2">2x</option>
@@ -112,7 +112,9 @@
   <h2 class="erp-title">Histórico / recibos</h2>
   {% for cobranca in cobrancas %}
   <p class="erp-muted">{{ cobranca.criado_em|date:"d/m/Y" }} · {{ cobranca.get_metodo_display }} · R$ {{ cobranca.valor }} · {{ cobranca.get_status_display }}
-    {% if cobranca.boleto_url %}<a href="{{ cobranca.boleto_url }}">boleto</a>{% endif %}</p>
+    {% if cobranca.boleto_url %}<a href="{{ cobranca.boleto_url }}">boleto</a>{% endif %}
+    {% if cobranca.status == "pendente" %}<span data-contador data-expira="{{ cobranca.expira_em_iso }}"></span>
+    <button type="button" class="erp-btn erp-btn-ghost" data-cancelar-cobranca="{{ cobranca.pk }}">Cancelar</button>{% endif %}</p>
   {% empty %}<p class="erp-muted">Nenhuma cobrança registrada.</p>{% endfor %}
   {% include "rodape.html" %}
 </main>
@@ -120,6 +122,7 @@
 const PUBLIC_KEY = "{{ public_key|escapejs }}";
 const COD_ALUNO = {{ cod_aluno }};
 const GATEWAY = "{{ gateway|escapejs }}";
+const VALOR = "{{ valor_numero|escapejs }}" || "1";
 function csrf(){return document.cookie.split(";").map(s=>s.trim()).find(s=>s.startsWith("csrftoken="))?.split("=")[1]||"";}
 function aviso(texto){document.querySelector("[data-metodos-aviso]").textContent=texto||"";}
 async function enviar(url, dados){
@@ -133,14 +136,18 @@ async function enviar(url, dados){
 // navegador: o numero nunca chega ao servidor do WayGym.
 let mp=null, cardFormRecorrente=null, cardFormParcelado=null;
 function montarCardForm(id){
-  const el=document.getElementById(id); if(!el||!PUBLIC_KEY) return null;
-  el.innerHTML='<form id="'+id+'-form"><div id="'+id+'-numero"></div><div id="'+id+'-validade"></div><div id="'+id+'-cvv"></div>'
+  const el=document.getElementById(id); if(!el) return null;
+  if(!PUBLIC_KEY){ el.innerHTML='<p class="erp-muted">Cartão indisponível: academia sem Public Key configurada em Financeiro.</p>'; return null; }
+  el.innerHTML='<form id="'+id+'-form">'
+    +'<label class="erp-muted">Número do cartão<div id="'+id+'-numero" class="erp-input"></div></label>'
+    +'<label class="erp-muted">Validade<div id="'+id+'-validade" class="erp-input"></div></label>'
+    +'<label class="erp-muted">CVV<div id="'+id+'-cvv" class="erp-input"></div></label>'
     +'<input id="'+id+'-titular" placeholder="Nome no cartão" class="erp-input">'
     +'<select id="'+id+'-emissor" class="erp-input"></select>'
     +'<select id="'+id+'-parcelas" class="erp-input"></select>'
     +'<select id="'+id+'-doc-tipo" class="erp-input"></select>'
     +'<input id="'+id+'-doc" placeholder="CPF" class="erp-input"></form>';
-  return mp.cardForm({amount:"1",autoMount:true,
+  return mp.cardForm({amount:String(VALOR),autoMount:true,
     form:{id:id+"-form",cardNumber:{id:id+"-numero",placeholder:"Número do cartão"},
       expirationDate:{id:id+"-validade",placeholder:"MM/AA"},
       securityCode:{id:id+"-cvv",placeholder:"CVV"},
@@ -148,32 +155,83 @@ function montarCardForm(id){
       issuer:{id:id+"-emissor"},installments:{id:id+"-parcelas"},
       identificationType:{id:id+"-doc-tipo"},
       identificationNumber:{id:id+"-doc"}},
-    callbacks:{onFormMounted:e=>{if(e)console.warn(e);}}});
+    callbacks:{onFormMounted:e=>{if(e){console.warn(e);
+      el.insertAdjacentHTML("beforeend",'<p class="erp-muted">Não foi possível carregar os campos do cartão. Recarregue a página.</p>');}}}});
 }
 if(PUBLIC_KEY){
   const s=document.createElement("script");
   s.src="https://sdk.mercadopago.com/js/v2";
+  s.onerror=()=>{document.querySelectorAll("[data-cartao-aviso]").forEach(e=>e.textContent="Não foi possível carregar os campos do cartão. Recarregue a página.");};
   s.onload=()=>{ mp=new MercadoPago(PUBLIC_KEY);
     cardFormRecorrente=montarCardForm("cartaoRecorrenteForm");
     cardFormParcelado=montarCardForm("cartaoParceladoForm"); };
   document.head.appendChild(s);
+} else {
+  document.querySelectorAll("[data-cartao-aviso]").forEach(e=>e.textContent="Cartão indisponível: academia sem Public Key configurada em Financeiro.");
 }
 function tokenizar(form){
   if(!form) throw new Error("Cartão indisponível: academia sem Public Key configurada.");
   return form.getCardFormData();
 }
+// Contador de expiracao: ao zerar, cancela no servidor
+// (provedor+registro) e recarrega sem cobranca vencida pagavel.
+function formatarRestante(ms){
+  if(ms<=0) return "expirado";
+  const seg=Math.floor(ms/1000), d=Math.floor(seg/86400),
+    h=Math.floor(seg%86400/3600), m=Math.floor(seg%3600/60),
+    ss=seg%60;
+  const mmss=String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0");
+  return "expira em "+(d?d+"d ":"")+(h||d?String(h).padStart(2,"0")+":":"")+mmss;
+}
+async function cancelarCobranca(id){ await enviar("/pagamento/"+COD_ALUNO+"/cobranca/"+id+"/cancelar/",{}); location.reload(); }
+async function cancelarPixGerado(mpId){ await enviar("/pagamento/"+COD_ALUNO+"/cancelar/"+encodeURIComponent(mpId)+"/",{}); location.reload(); }
+function ligarContador(el, aoExpirar){
+  if(!el||!el.dataset.expira) return;
+  const fim=new Date(el.dataset.expira).getTime();
+  const tick=async()=>{ const resta=fim-Date.now();
+    el.textContent=" · "+formatarRestante(resta);
+    if(resta<=0){ clearInterval(timer); aviso("Cobrança expirada e cancelada. Gere uma nova quando quiser.");
+      try{ await aoExpirar(); }catch(e){ location.reload(); } } };
+  const timer=setInterval(tick,1000); tick();
+}
+function mostrarResultado(alvo, dados, rotulo){
+  if(!alvo) return;
+  alvo.innerHTML="";
+  const texto=document.createElement("span");
+  texto.textContent=(dados.qr_code?("Pix copia e cola: "+dados.qr_code+" "):"")
+    +(dados.boleto_url?("Boleto: "+dados.boleto_url+" "):"")
+    +(!dados.qr_code&&!dados.boleto_url?(dados.mensagem||rotulo):"");
+  alvo.appendChild(texto);
+  if(dados.qr_code_base64){const img=document.createElement("img");
+    img.src="data:image/png;base64,"+dados.qr_code_base64;
+    img.alt="QR Code Pix"; img.style.maxWidth="220px"; img.style.display="block"; alvo.appendChild(img);}
+  const contador=document.createElement("span");
+  contador.dataset.expira=dados.expira_em||""; alvo.appendChild(contador);
+  const cancelar=async()=>{ if(dados.cobranca_id) await cancelarCobranca(dados.cobranca_id);
+    else if(dados.mp_payment_id) await cancelarPixGerado(dados.mp_payment_id);
+    else location.reload(); };
+  if(dados.cobranca_id||dados.mp_payment_id){
+    const b=document.createElement("button"); b.type="button";
+    b.className="erp-btn erp-btn-ghost"; b.textContent="Cancelar";
+    b.addEventListener("click",async()=>{try{await cancelar();}catch(e){aviso(e.message);}});
+    alvo.appendChild(b);
+  }
+  ligarContador(contador, cancelar);
+}
+document.querySelectorAll("[data-contador]").forEach(el=>{
+  const linha=el.closest("p");
+  const botao=linha?linha.querySelector("[data-cancelar-cobranca]"):null;
+  ligarContador(el, async()=>{ if(botao) await cancelarCobranca(botao.dataset.cancelarCobranca); else location.reload(); });
+});
+document.querySelectorAll("[data-cancelar-cobranca]").forEach(b=>
+  b.addEventListener("click",async()=>{try{await cancelarCobranca(b.dataset.cancelarCobranca);}catch(e){aviso(e.message);}}));
 async function confirmarPix(){
   const corpo=new FormData();
   const r=await fetch("/pagamento/"+COD_ALUNO+"/",{method:"POST",
     headers:{"X-CSRFToken":csrf(),"X-Requested-With":"fetch"},body:corpo});
   const dados=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(dados.error||dados.mensagem||"Não foi possível gerar o Pix.");
-  const alvo=document.querySelector("[data-pix-resultado]");
-  const codigo=dados.qr_code||dados.copia_e_cola||"";
-  alvo.textContent=codigo?("Pix copia e cola: "+codigo):(dados.mensagem||"Pix gerado.");
-  if(dados.qr_code_base64){const img=document.createElement("img");
-    img.src="data:image/png;base64,"+dados.qr_code_base64;
-    img.alt="QR Code Pix"; img.style.maxWidth="220px"; alvo.appendChild(img);}
+  mostrarResultado(document.querySelector("[data-pix-resultado]"), dados, "Pix gerado.");
 }
 document.querySelector("[data-confirmar]")?.addEventListener("click",async()=>{
   const metodo=document.querySelector("input[name=metodo]:checked")?.value;
@@ -184,11 +242,7 @@ document.querySelector("[data-confirmar]")?.addEventListener("click",async()=>{
       document.querySelectorAll("[data-boleto-form] input").forEach(i=>dados[i.name]=i.value);
       const c=await enviar("/pagamento/"+COD_ALUNO+"/gateway/",dados);
       if(c.url){ location.href=c.url; return; }
-      const alvo=document.querySelector("[data-pix-resultado]")||document.querySelector("[data-boleto-resultado]");
-      if(alvo){ alvo.textContent=(c.qr_code?("Pix copia e cola: "+c.qr_code):"")+(c.boleto_url?(" Boleto: "+c.boleto_url):"");
-        if(c.qr_code_base64){const img=document.createElement("img");
-          img.src="data:image/png;base64,"+c.qr_code_base64;
-          img.alt="QR Code Pix"; img.style.maxWidth="220px"; img.style.display="block"; alvo.appendChild(img);} }
+      mostrarResultado(document.querySelector("[data-pix-resultado]")||document.querySelector("[data-boleto-resultado]"), c, "Cobrança criada.");
       return;
     }
     if(metodo==="cartao_salvo"){ aviso("Cartão salvo já está ativo: a cobrança é automática no vencimento."); return; }
@@ -217,8 +271,7 @@ document.querySelector("[data-confirmar]")?.addEventListener("click",async()=>{
       const dados={};
       document.querySelectorAll("[data-boleto-form] input").forEach(i=>dados[i.name]=i.value);
       const c=await enviar("/pagamento/"+COD_ALUNO+"/boleto-hibrido/",dados);
-      document.querySelector("[data-boleto-resultado]").textContent=
-        "Boleto: "+(c.boleto_url||"")+" · Pix copia e cola: "+(c.qr_code||"");
+      mostrarResultado(document.querySelector("[data-boleto-resultado]"), c, "Boleto emitido.");
       return;
     }
     aviso("Escolha um método de pagamento.");

@@ -383,6 +383,7 @@
         <div class="pv-qr"><img id="qrImagem" alt="QRCode PIX"></div>
         <p class="erp-muted text-sm mb-2">Aponte a câmera do banco ou copie e cole o código:</p>
         <textarea id="qrCopiaCola" readonly rows="3" onclick="this.select()" class="erp-input text-xs font-mono resize-none text-left" aria-label="Código Pix copia e cola"></textarea>
+        <p class="erp-muted text-sm mt-4"><span id="qrContador"></span></p>
         <p class="erp-muted text-sm mt-4">Status: <strong id="qrStatusTexto"></strong> · Valor: <strong>R$ <span id="qrValorTexto"></span></strong></p>
         </div>
         <p id="qrVazio" class="erp-muted mt-6">Nenhum QRCode disponível.</p>
@@ -616,6 +617,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 btnCancelar.dataset.mpId = dados.mp_payment_id;
                 btnCancelar.classList.remove('hidden');
             } else { btnCancelar.classList.add('hidden'); }
+            const contador = document.getElementById('qrContador');
+            clearInterval(window._qrTimer);
+            if (dados.expira_em && dados.mp_payment_id) {
+                const fim = new Date(dados.expira_em).getTime();
+                const tick = () => { const resta = fim - Date.now();
+                    if (resta <= 0) { clearInterval(window._qrTimer);
+                        contador.textContent = 'Pix expirado.';
+                        cancelarPix(dados.mp_payment_id, btnCancelar, true); return; }
+                    const seg = Math.floor(resta/1000);
+                    contador.textContent = 'Expira em ' + String(Math.floor(seg/60)).padStart(2,'0') + ':' + String(seg%60).padStart(2,'0') + ' — ao expirar, é cancelado automaticamente.'; };
+                window._qrTimer = setInterval(tick, 1000); tick();
+            } else { contador.textContent = ''; }
             document.getElementById('qrConteudo').classList.remove('hidden');
             document.getElementById('qrVazio').classList.add('hidden');
             document.getElementById('qrErro').classList.add('hidden');
@@ -636,8 +649,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
 
-    async function cancelarPix(mpId, botao) {
-        if (!mpId || !confirm('Cancelar este Pix pendente? O QR Code deixa de valer e você pode gerar um novo depois.')) return;
+    async function cancelarPix(mpId, botao, automatico) {
+        if (!mpId || (!automatico && !confirm('Cancelar este Pix pendente? O QR Code deixa de valer e você pode gerar um novo depois.'))) return;
         const csrf = document.querySelector('#formPagamento input[name=csrfmiddlewaretoken]').value;
         botao.disabled = true;
         const textoOriginal = botao.textContent;
@@ -650,7 +663,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const dados = await response.json();
             if (window.erpIrParaConfirmacao && erpIrParaConfirmacao(dados)) return;
             if (!response.ok || dados.error) throw new Error(dados.error || 'Não foi possível cancelar o Pix.');
-            erpPopupSucesso(dados.mensagem || 'Pix cancelado com sucesso!');
+            erpPopupSucesso(automatico ? 'Pix expirado e cancelado. Gere um novo quando quiser.' : (dados.mensagem || 'Pix cancelado com sucesso!'));
             setTimeout(function(){ window.location.reload(); }, 900);
         } catch (erro) {
             erpPopupErro(erro.message);

@@ -311,6 +311,7 @@ def _pagamento_json(pagamento):
         "metodo": pagamento.get("metodo") or "",
         "qr_code": pagamento.get("qr_code") or "",
         "qr_code_base64": pagamento.get("qr_code_base64") or "",
+        "expira_em": pagamento.get("expira_em"),
     })
 
 
@@ -396,6 +397,9 @@ def _boleto_pendente_json(historico):
             "qr_code": cobranca.qr_code or "",
             "qr_code_base64": cobranca.qr_code_base64 or "",
             "criado_em": cobranca.criado_em,
+            "expira_em": (
+                metodos_servicos.expira_em_cobranca(cobranca)
+                if cobranca.status == "pendente" else None),
         })
     return None
 
@@ -445,12 +449,19 @@ def _cobrancas_pix(claims):
         "metodo": c.metodo,
         "qr_code": c.qr_code or "",
         "qr_code_base64": c.qr_code_base64 or "",
+        "expira_em": (
+            metodos_servicos.expira_em_cobranca(c)
+            if c.status == "pendente" else None),
     } for c in cobrancas]
 
 
 def _pix_pendente(tela, claims):
     pix = tela.get("pix_pendente")
     if pix:
+        if not pix.get("expira_em") and pix.get("criado_em"):
+            from ..pagamentos.servicos import _expira_pix
+            pix = {**pix, "expira_em": _expira_pix(
+                pix["criado_em"]).isoformat()}
         return _pagamento_json(pix)
     for cobranca in _cobrancas_pix(claims):
         if cobranca["status"] == "pendente":
@@ -1352,6 +1363,7 @@ def gerar_pix(request, claims):
         "valor_fmt": formatar_brl(dados.get("valor")),
         "mp_payment_id": str(dados.get("mp_payment_id") or ""),
         "cobranca_id": dados.get("cobranca_id"),
+        "expira_em": dados.get("expira_em"),
         "mensagem": resultado.mensagem,
     })
 
@@ -1380,6 +1392,30 @@ def cancelar_pix(request, claims):
     return _resposta({
         "ok": True,
         "status": resultado.dados.get("status") or "",
+        "mensagem": resultado.mensagem,
+    })
+
+
+@_com_aluno
+def cancelar_cobranca(request, claims):
+    """Cancela Pix/boleto/cartao pendente do proprio aluno."""
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+        cobranca_id = int(dados.get("cobranca_id") or 0)
+    except (ValueError, TypeError):
+        return _erro("Dados inválidos.")
+    if cobranca_id <= 0:
+        return _erro("Informe a cobrança para cancelar.")
+    resultado = metodos_servicos.cancelar_cobranca(
+        _contexto(claims, request), claims["cod_aluno"],
+        cobranca_id)
+    return _resposta({
+        "ok": True,
+        "status": resultado.dados.get("status") or "",
+        "cobranca_id": cobranca_id,
         "mensagem": resultado.mensagem,
     })
 

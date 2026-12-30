@@ -108,6 +108,8 @@ CSP_MODELO = (
     "connect-src 'self' https://api.mercadopago.com; "
     "media-src 'self' data: blob:; "
     "worker-src 'self' blob:; object-src 'none'; "
+    "frame-src https://*.mercadopago.com "
+    "https://*.mercadolibre.com; "
     "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 # Compatibilidade com testes/imports antigos: modelo sem nonce

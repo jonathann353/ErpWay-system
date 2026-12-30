@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../api/client';
@@ -102,6 +102,19 @@ function mesDoPagamento(iso: string | null | undefined): string {
     : (MESES[data.getMonth()] ?? 'Pagamento');
 }
 
+function restanteExpiracao(expiraEm?: string | null, agora = Date.now()): string {
+  if (!expiraEm) return '';
+  const resta = new Date(expiraEm).getTime() - agora;
+  if (Number.isNaN(resta)) return '';
+  if (resta <= 0) return 'Expirado — cancelando…';
+  const seg = Math.floor(resta / 1000);
+  const d = Math.floor(seg / 86400);
+  const h = Math.floor((seg % 86400) / 3600);
+  const m = Math.floor((seg % 3600) / 60);
+  const mmss = `${String(m).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`;
+  return `Expira em ${d ? `${d}d ` : ''}${h || d ? `${String(h).padStart(2, '0')}:` : ''}${mmss} — ao expirar, é cancelado automaticamente.`;
+}
+
 function formatarReais(valor: number): string {
   return `R$ ${valor.toFixed(2).replace('.', ',')}`;
 }
@@ -122,6 +135,12 @@ export default function PagamentoScreen() {
   const [tentouBoleto, setTentouBoleto] = useState(false);
   const [historicoCompleto, setHistoricoCompleto] = useState(false);
   const [pedindoAnual, setPedindoAnual] = useState(false);
+  const [cancelandoBoleto, setCancelandoBoleto] = useState(false);
+  const [agora, setAgora] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   function erroDialogo(titulo: string, e: unknown) {
     setDialogo({
@@ -194,6 +213,28 @@ export default function PagamentoScreen() {
       erroDialogo('Não foi possível cancelar o cartão', e);
     } finally {
       setCancelandoCartao(false);
+    }
+  }
+
+  async function cancelarBoleto(cobrancaId?: number | null) {
+    if (!cobrancaId) return;
+    setCancelandoBoleto(true);
+    try {
+      await api.cancelarCobranca(cobrancaId);
+      setBoletoNovo(null);
+      setDialogo(null);
+      await recarregar(true);
+      setDialogo({
+        titulo: 'Boleto cancelado',
+        mensagem: 'O boleto híbrido pendente foi cancelado. Você pode emitir um novo quando quiser.',
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'Pronto',
+      });
+    } catch (e) {
+      erroDialogo('Não foi possível cancelar o boleto', e);
+    } finally {
+      setCancelandoBoleto(false);
     }
   }
 
@@ -282,6 +323,8 @@ export default function PagamentoScreen() {
         valor_fmt: dados.plano.valor_fmt,
         qr_code: boletoNovo.qr_code ?? '',
         qr_code_base64: boletoNovo.qr_code_base64 ?? '',
+        cobranca_id: boletoNovo.cobranca_id,
+        expira_em: boletoNovo.expira_em ?? null,
       }
     : (dados.boleto_pendente ?? null);
 
@@ -415,6 +458,11 @@ export default function PagamentoScreen() {
                     ? 'Pix direto na chave da academia; a baixa acontece na conferência.'
                     : 'A baixa é automática após a confirmação do pagamento.'}
                 </Text>
+                {pendente.expira_em ? (
+                  <Text style={[ui.muted, styles.pixDica]}>
+                    {restanteExpiracao(pendente.expira_em, agora)}
+                  </Text>
+                ) : null}
                 {qrCodigo ? (
                   <>
                     <Pressionavel aoTocar={() => void copiar(qrCodigo, 'pix')}>
@@ -604,6 +652,31 @@ export default function PagamentoScreen() {
                     texto="Abrir boleto em PDF ›"
                     variante="secundario"
                     aoTocar={() => void Linking.openURL(boleto.boleto_url)}
+                  />
+                ) : null}
+                {'expira_em' in boleto && boleto.expira_em ? (
+                  <Text style={ui.muted}>
+                    {restanteExpiracao(boleto.expira_em, agora)}
+                  </Text>
+                ) : null}
+                {'cobranca_id' in boleto && boleto.cobranca_id ? (
+                  <Botao
+                    texto="Cancelar este boleto"
+                    aoTocar={() =>
+                      setDialogo({
+                        titulo: 'Cancelar boleto?',
+                        mensagem:
+                          'Este boleto híbrido pendente será cancelado, com o QR Pix dele. Você poderá emitir um novo.',
+                        icone: '✕',
+                        perigo: true,
+                        textoCancelar: 'Voltar',
+                        textoConfirmar: 'Cancelar boleto',
+                        aoConfirmar: () =>
+                          void cancelarBoleto(boleto.cobranca_id),
+                      })
+                    }
+                    variante="perigo"
+                    carregando={cancelandoBoleto}
                   />
                 ) : null}
               </Card>

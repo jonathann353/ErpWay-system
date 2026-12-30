@@ -36,6 +36,11 @@ def metodos_pagamento(request, cod_aluno):
     resumo = gateway_mod.resumo_para_admin(contexto.academia_id)
     from .servicos import plano_atual_do_aluno
     plano = plano_atual_do_aluno(cod_aluno) or {}
+    for cobranca in historico["cobrancas"]:
+        expira = servicos_metodos.expira_em_cobranca(cobranca) \
+            if cobranca.status == "pendente" else None
+        cobranca.expira_em_iso = (
+            expira.isoformat() if expira else "")
     cartao_salvo = next(
         (a for a in historico["assinaturas"]
          if a.metodo == "cartao_recorrente"
@@ -43,6 +48,7 @@ def metodos_pagamento(request, cod_aluno):
     return render(request, "pagamento_metodos.html", {
         "cod_aluno": cod_aluno,
         "valor_mensalidade": plano.get("valor_mensalidade_fmt"),
+        "valor_numero": plano.get("valor_mensalidade") or "",
         "plano_nome": plano.get("plano_nome"),
         "cartao_salvo": cartao_salvo,
         "metodos": {m["nome"]: m for m in resumo["metodos"]},
@@ -125,3 +131,13 @@ def baixa_manual(request, cod_aluno):
 def cobrar_gateway(request, cod_aluno):
     return _acao(request, cod_aluno,
                  servicos_metodos.cobrar_via_gateway)
+
+
+@require_POST
+def cancelar_cobranca(request, cod_aluno, cobranca_id):
+    """Cancela Pix/boleto/cartao pendente do proprio aluno."""
+    return _acao(
+        request, cod_aluno,
+        lambda contexto, cod, _dados: (
+            servicos_metodos.cancelar_cobranca(
+                contexto, cod, cobranca_id)))

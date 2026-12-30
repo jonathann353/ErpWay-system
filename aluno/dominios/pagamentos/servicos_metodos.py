@@ -10,7 +10,7 @@ inadimplência no Financeiro. Valor sempre do plano no servidor.
 import logging
 import re
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -79,6 +79,147 @@ def _proximo_vencimento(dia, hoje=None):
     if candidato <= hoje:
         candidato = (candidato + timedelta(days=32)).replace(day=dia)
     return candidato
+
+
+# Prazo de vida da cobranca gerada: Pix e cartao pendente valem
+# 30 minutos (contador na tela); boleto hibrido vale ate o fim
+# do vencimento. Ao expirar, cancela no provedor e no registro
+# (status expirada) -- lazy, ao abrir historico/pagamento, e
+# pelo contador da tela chamando o cancelar. Sem migration:
+# expira_em deriva de criado_em/vencimento, uma fonte so.
+PRAZO_GERADO_MINUTOS = 30
+
+
+def expira_em_cobranca(cobranca):
+    """Quando a cobranca pendente deixa de valer (ou None)."""
+    metodo = getattr(cobranca, "metodo", "")
+    if metodo in ("pix_manual", "cartao_parcelado"):
+        criado = getattr(cobranca, "criado_em", None)
+        if criado is None:
+            return None
+        return criado + timedelta(minutes=PRAZO_GERADO_MINUTOS)
+    if metodo in ("boleto_hibrido", "pix_automatico",
+                  "cartao_recorrente"):
+        vencimento = getattr(cobranca, "vencimento", None)
+        if vencimento is None:
+            return None
+        fim = datetime.combine(vencimento, time(23, 59, 59))
+        return timezone.make_aware(
+            fim, timezone.get_current_timezone())
+    return None
+
+
+def _cancelar_no_provedor(cobranca, transporte=None):
+    """Cancela os ids da cobranca no Mercado Pago, se for ele.
+
+    Outro gateway/banco direto: sem cancelamento remoto nesta
+    integracao, o registro local fecha e webhook pago depois
+    ainda baixa (dinheiro manda). Recusa do provedor sobe.
+    """
+    if gateway_mod.gateway_da_academia(
+            cobranca.academia_id) != "mercadopago":
+        return
+    cliente = gateway_mod.cliente_mercadopago(
+        cobranca.academia_id, transporte=transporte)
+    for provedor_id in (cobranca.provedor_id,
+                        cobranca.provedor_id_secundario):
+        if provedor_id:
+            cliente.cancelar_pagamento(provedor_id)
+
+
+def cancelar_cobranca(contexto, cod_aluno, cobranca_id,
+                      transporte=None, motivo="cancelada"):
+    """Cancela cobranca pendente do proprio aluno (Pix/boleto/
+    cartao): provedor primeiro, registro condicional depois,
+    para baixa que chegou no meio nunca ser cancelada por cima.
+    """
+    contexto.exigir_escrita()
+    _, CobrancaAluno = _modelos()
+    try:
+        cobranca = (CobrancaAluno.objects.using(_alias())
+                    .filter(pk=cobranca_id,
+                            academia_id=contexto.academia_id,
+                            cod_aluno=cod_aluno).first())
+    except (DatabaseError, ValueError, TypeError):
+        cobranca = None
+    if cobranca is None:
+        raise ErroDominio("Cobrança não encontrada.", status=404)
+    rotulo = cobranca.get_metodo_display()
+    if cobranca.status in ("cancelada", "expirada"):
+        return Resultado(
+            dados={"status": cobranca.status,
+                   "cobranca_id": cobranca.pk},
+            mensagem=f"Esta cobrança ({rotulo}) já estava "
+                     f"{cobranca.get_status_display().lower()}.")
+    if cobranca.status != "pendente":
+        raise ErroDominio(
+            "Só é possível cancelar uma cobrança pendente. "
+            "Pagamento já baixado não é cancelado.")
+    _cancelar_no_provedor(cobranca, transporte=transporte)
+    alteradas = CobrancaAluno.objects.using(_alias()).filter(
+        pk=cobranca.pk, status="pendente").update(
+            status=motivo, atualizado_em=timezone.now())
+    if not alteradas:
+        raise ErroDominio(
+            "Esta cobrança acabou de ser baixada e não pode "
+            "ser cancelada.")
+    linha = base._linha("aluno", "cod_aluno", cod_aluno) or {}
+    nome = nome_completo(linha.get("nome"),
+                         linha.get("sobrenome")) or "Aluno"
+    contexto.notificar_admin(
+        "pagamento_cancelado",
+        "Cobrança de mensalidade cancelada",
+        f"{nome} cancelou a cobrança pendente ({rotulo}) de "
+        f"R$ {cobranca.valor:.2f}.".replace(".", ","),
+        "pagamento", None)
+    return Resultado(
+        dados={"status": motivo, "cobranca_id": cobranca.pk},
+        mensagem=("Cobrança expirada e cancelada. Gere uma "
+                  "nova quando quiser."
+                  if motivo == "expirada" else
+                  "Cobrança cancelada. Você pode gerar uma "
+                  "nova quando quiser."))
+
+
+def expirar_cobrancas_vencidas(academia_id, cod_aluno=None,
+                               transporte=None, agora=None):
+    """Expira pendentes vencidas: cancela provedor + registro.
+
+    Chamado ao abrir historico/pagina de pagamento (lazy, sem
+    job): cobranca vencida nunca aparece pagavel. Falha no
+    provedor mantem pendente com ultimo_erro, sem fingir.
+    """
+    _, CobrancaAluno = _modelos()
+    agora = agora or timezone.now()
+    consulta = CobrancaAluno.objects.using(_alias()).filter(
+        academia_id=academia_id, status="pendente")
+    if cod_aluno is not None:
+        consulta = consulta.filter(cod_aluno=cod_aluno)
+    expiradas = 0
+    try:
+        pendentes = list(consulta[:100])
+    except DatabaseError:
+        return 0
+    for cobranca in pendentes:
+        expira = expira_em_cobranca(cobranca)
+        if expira is None or expira > agora:
+            continue
+        try:
+            _cancelar_no_provedor(cobranca, transporte=transporte)
+        except Exception:
+            logger.exception(
+                "Falha ao expirar cobranca %s no provedor",
+                cobranca.pk)
+            CobrancaAluno.objects.using(_alias()).filter(
+                pk=cobranca.pk, status="pendente").update(
+                    ultimo_erro="expiracao aguardando provedor",
+                    atualizado_em=timezone.now())
+            continue
+        alteradas = CobrancaAluno.objects.using(_alias()).filter(
+            pk=cobranca.pk, status="pendente").update(
+                status="expirada", atualizado_em=timezone.now())
+        expiradas += int(bool(alteradas))
+    return expiradas
 
 
 def _avisar(contexto, cod_aluno, tipo, titulo, mensagem):
@@ -347,9 +488,12 @@ def pagar_cartao_parcelado(contexto, cod_aluno, dados,
                 "Pagamento recusado",
                 f"{aluno['nome']}: cartão recusado pelo provedor. "
                 "Tente outro cartão ou método.")
+    expira = expira_em_cobranca(cobranca) \
+        if status == "pendente" else None
     return Resultado(dados={
         "cobranca_id": cobranca.pk, "status": status,
-        "parcelas": parcelas},
+        "parcelas": parcelas,
+        "expira_em": expira.isoformat() if expira else None},
         mensagem=("Pagamento aprovado." if status == "paga"
                   else "Pagamento em processamento/recusado: "
                        "confira o histórico."))
@@ -392,6 +536,7 @@ def emitir_boleto_hibrido(contexto, cod_aluno, dados,
             valor=aluno["valor"], email=aluno["email"],
             documento=aluno["documento_mp"], referencia=referencia,
             descricao=f"Mensalidade {aluno['nome']}",
+            vencimento_iso=f"{vencimento.isoformat()}T23:59:59.000-03:00",
             notification_url=metodos_mod.url_notificacao())
     except ErroDominio:
         # Hibrido sem QR nao e hibrido: desfaz o boleto.
@@ -420,7 +565,8 @@ def emitir_boleto_hibrido(contexto, cod_aluno, dados,
         "codigo_barras": cobranca.codigo_barras,
         "qr_code": cobranca.qr_code,
         "qr_code_base64": cobranca.qr_code_base64,
-        "vencimento": vencimento.isoformat()},
+        "vencimento": vencimento.isoformat(),
+        "expira_em": expira_em_cobranca(cobranca).isoformat()},
         mensagem="Boleto híbrido emitido: pague pelo boleto ou "
                  "pelo QR Pix. Pagando um, o outro é cancelado.")
 
@@ -502,6 +648,9 @@ def cancelar_cobranca_pix(contexto, cod_aluno, cobranca_id=None):
 
 
 def historico_aluno(academia_id, cod_aluno):
+    # Vencida nao aparece pagavel: expira (provedor+registro)
+    # antes de listar, sem depender de job agendado.
+    expirar_cobrancas_vencidas(academia_id, cod_aluno)
     AssinaturaAluno, CobrancaAluno = _modelos()
     try:
         assinaturas = list(
@@ -749,6 +898,10 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
              "nome_completo": aluno["nome"]}
     referencia = _referencia("gateway", academia_id, cod_aluno)
     vencimento = _proximo_vencimento(int(dados.get("dia_vencimento") or 10))
+    if metodo in ("pix_manual", "cartao_parcelado"):
+        vencimento = timezone.localdate()
+    elif metodo == "boleto_hibrido":
+        vencimento = timezone.localdate() + timedelta(days=3)
     gateway = gateway_mod.gateway_da_academia(academia_id)
     config = gateway_mod._config(academia_id)
     if metodo == "pix_automatico":
@@ -781,6 +934,7 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
         return Resultado(dados={
             "cobranca_id": cobranca.pk, "qr_code": qr,
             "qr_code_base64": qr_base64, "valor": aluno["valor"],
+            "expira_em": expira_em_cobranca(cobranca).isoformat(),
             "status": "pending", "gateway": gateway},
             mensagem="Pix gerado direto na chave da academia. "
                      "A baixa acontece na conferência da academia.")
@@ -820,7 +974,9 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
         "url": resultado.get("url", ""),
         "qr_code": resultado.get("qr_code", ""),
         "qr_code_base64": resultado.get("qr_code_base64", ""),
-        "boleto_url": resultado.get("boleto_url", "")},
+        "boleto_url": resultado.get("boleto_url", ""),
+        "expira_em": (expira_em_cobranca(cobranca).isoformat()
+                      if expira_em_cobranca(cobranca) else None)},
         mensagem="Cobrança criada na conta da academia.")
 
 

@@ -13,8 +13,10 @@ import json
 import logging
 import re
 import time
+from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.utils import timezone
 from dateutil import parser
 
 from ..core import base, escritas_orm, leituras_orm, tenant
@@ -28,6 +30,35 @@ logger = logging.getLogger(__name__)
 
 STATUS_PIX_PENDENTE = pix_mod.STATUS_PENDENTES
 STATUS_PIX_CANCELADO = pix_mod.STATUS_CANCELADO
+
+# Pix gerado vale 30 minutos: date_of_expiration no provedor,
+# contador na tela e, ao expirar, cancela provedor+registro
+# (nunca QR vencido pagavel nem segundo QR por cima).
+PRAZO_PIX_MINUTOS = 30
+
+
+def _expira_pix(criado_em=None):
+    base = criado_em or timezone.now()
+    if isinstance(base, str):
+        try:
+            base = datetime.fromisoformat(
+                base.replace("Z", "+00:00"))
+        except ValueError:
+            base = timezone.now()
+    if timezone.is_naive(base):
+        base = timezone.make_aware(
+            base, timezone.get_current_timezone())
+    return base + timedelta(minutes=PRAZO_PIX_MINUTOS)
+
+
+def _dados_pix(valor, status, mp_payment_id, qr_code,
+               qr_code_base64, criado_em=None, expira_em=None):
+    return {'valor': valor, 'status': status,
+            'mp_payment_id': str(mp_payment_id or ''),
+            'qr_code': qr_code,
+            'qr_code_base64': qr_code_base64 or '',
+            'expira_em': expira_em or _expira_pix(
+                criado_em).isoformat()}
 
 def _todos_pagamentos_dashboard(tamanho_pagina=1000):
     """Todos os pagamentos para os KPIs, sem teto silencioso.
@@ -252,6 +283,8 @@ def _linha_do_provedor(referencia, pagamento_provedor, cod_aluno,
         "qr_code": transacao.get("qr_code"),
         "qr_code_base64": transacao.get("qr_code_base64") or "",
         "academia_id": academia_id,
+        "expira_em": pagamento_provedor.get(
+            "date_of_expiration") or "",
     }
 
 
@@ -535,13 +568,14 @@ def gerar_pix(contexto, cod_aluno, dados):
             'cobranca_id': resultado.dados.get('cobranca_id'),
             'qr_code': resultado.dados.get('qr_code', ''),
             'qr_code_base64':
-                resultado.dados.get('qr_code_base64', '')},
+                resultado.dados.get('qr_code_base64', ''),
+            'expira_em': resultado.dados.get('expira_em')},
             mensagem=resultado.mensagem)
     email = (email or linha_aluno_pix.get('email') or '').strip().lower()
     nome = (nome or nome_completo(linha_aluno_pix.get('nome'),
                                   linha_aluno_pix.get('sobrenome'))
             or '').strip()
-    documento = re.sub(r'\D', '', documento_numero or '')
+    documento = re.sub(r'\D', '', str(documento_numero or linha_aluno_pix.get('cpf') or linha_aluno_pix.get('documento') or ''))
     if len(documento) == 11:
         documento_tipo = 'CPF'
     elif len(documento) == 14:
@@ -591,8 +625,43 @@ def gerar_pix(contexto, cod_aluno, dados):
          if pix_mod.eh_pendente(pg.get('status'))
          and _da_competencia(pg) and pg.get('qr_code')
          and pg.get('mp_payment_id')), None)
+    expira_atual = None
     if pendente_atual:
-        return Resultado(dados={'valor': valor, 'status': pendente_atual.get('status') or 'pending', 'mp_payment_id': str(pendente_atual['mp_payment_id']), 'qr_code': pendente_atual['qr_code'], 'qr_code_base64': pendente_atual.get('qr_code_base64') or ''})
+        bruto = pendente_atual.get('expira_em')
+        if bruto:
+            try:
+                expira_atual = datetime.fromisoformat(
+                    str(bruto).replace("Z", "+00:00"))
+                if timezone.is_naive(expira_atual):
+                    expira_atual = timezone.make_aware(
+                        expira_atual,
+                        timezone.get_current_timezone())
+            except ValueError:
+                expira_atual = None
+        if expira_atual is None:
+            expira_atual = _expira_pix(
+                pendente_atual.get('criado_em'))
+    if pendente_atual and expira_atual <= timezone.now():
+        # Vencido: cancela provedor+registro e gera novo abaixo;
+        # sem cancelamento confirmado, nao gera segundo QR.
+        ok_exp, motivo_exp = _cancelar_pix_pendentes(
+            [pendente_atual], academia_id)
+        if not ok_exp:
+            raise ErroDominio(
+                'Sua mensalidade já consta como paga. '
+                'Se precisar de ajuda, fale com a academia.'
+                if motivo_exp == 'aprovado' else
+                'Não foi possível cancelar o Pix vencido. '
+                'Tente de novo em alguns minutos.')
+        pendente_atual['status'] = 'cancelled'
+    elif pendente_atual:
+        return Resultado(dados=_dados_pix(
+            valor, pendente_atual.get('status') or 'pending',
+            pendente_atual['mp_payment_id'],
+            pendente_atual['qr_code'],
+            pendente_atual.get('qr_code_base64'),
+            pendente_atual.get('criado_em'),
+            expira_atual.isoformat()))
 
     # Pendentes de outra competencia/valor so saem com
     # cancelamento confirmado no provedor.
@@ -657,7 +726,7 @@ def gerar_pix(contexto, cod_aluno, dados):
         # ja gerou): nunca um segundo QR.
         if pix_mod.eh_pendente(intencao.get('status')) \
                 and intencao.get('qr_code'):
-            return Resultado(dados={'valor': valor, 'status': intencao.get('status') or 'pending', 'mp_payment_id': str(intencao.get('mp_payment_id')), 'qr_code': intencao['qr_code'], 'qr_code_base64': intencao.get('qr_code_base64') or ''})
+            return Resultado(dados=_dados_pix(valor, intencao.get('status') or 'pending', intencao.get('mp_payment_id'), intencao['qr_code'], intencao.get('qr_code_base64'), intencao.get('criado_em')))
         if pix_mod.eh_aprovado(intencao.get('status')):
             raise ErroDominio(
                 'Sua mensalidade já consta como paga. '
@@ -677,7 +746,7 @@ def gerar_pix(contexto, cod_aluno, dados):
                         'Se precisar de ajuda, fale com a academia.')
                 if pix_mod.eh_pendente(adotada.get('status')) \
                         and adotada.get('qr_code'):
-                    return Resultado(dados={'valor': valor, 'status': adotada.get('status') or 'pending', 'mp_payment_id': str(adotada.get('mp_payment_id')), 'qr_code': adotada['qr_code'], 'qr_code_base64': adotada.get('qr_code_base64') or ''})
+                    return Resultado(dados=_dados_pix(valor, adotada.get('status') or 'pending', adotada.get('mp_payment_id'), adotada['qr_code'], adotada.get('qr_code_base64'), adotada.get('criado_em')))
                 raise ErroDominio(
                     'A geração do Pix já está em andamento. '
                     'Aguarde alguns segundos e tente de novo.',
@@ -702,6 +771,7 @@ def gerar_pix(contexto, cod_aluno, dados):
         "description": "Mensalidade Academia",
         "payment_method_id": "pix",
         "external_reference": referencia,
+        "date_of_expiration": _expira_pix().isoformat(),
         "payer": payer,
     }
     url_notificacao = getattr(
@@ -745,7 +815,7 @@ def gerar_pix(contexto, cod_aluno, dados):
                     'Se precisar de ajuda, fale com a academia.')
             if pix_mod.eh_pendente(linha["status"]) \
                     and linha.get("qr_code"):
-                return Resultado(dados={'valor': valor, 'status': linha["status"], 'mp_payment_id': linha["mp_payment_id"], 'qr_code': linha["qr_code"], 'qr_code_base64': linha.get("qr_code_base64") or ''})
+                return Resultado(dados=_dados_pix(valor, linha["status"], linha["mp_payment_id"], linha["qr_code"], linha.get("qr_code_base64"), linha.get("criado_em")))
         raise ErroDominio(
             'Não foi possível confirmar a geração do Pix no '
             'provedor. Aguarde alguns minutos e tente de novo; '
@@ -808,7 +878,7 @@ def gerar_pix(contexto, cod_aluno, dados):
                 f"{nome_aluno} gerou um Pix de "
                 f"R$ {formatar_brl(valor)} (status {status}).",
                 'pagamento', None)
-        return Resultado(dados={'valor': valor, 'status': status, 'mp_payment_id': mp_payment_id, 'qr_code': qr_code, 'qr_code_base64': qr_code_base64})
+        return Resultado(dados=_dados_pix(valor, status, mp_payment_id, qr_code, qr_code_base64))
 
     # H04: so recusa explicita do provedor (4xx, exceto
     # 408/429) prova que o Pix nao nasceu e libera a intencao.
@@ -842,7 +912,7 @@ def gerar_pix(contexto, cod_aluno, dados):
                     'Se precisar de ajuda, fale com a academia.')
             if pix_mod.eh_pendente(linha["status"]) \
                     and linha.get("qr_code"):
-                return Resultado(dados={'valor': valor, 'status': linha["status"], 'mp_payment_id': linha["mp_payment_id"], 'qr_code': linha["qr_code"], 'qr_code_base64': linha.get("qr_code_base64") or ''})
+                return Resultado(dados=_dados_pix(valor, linha["status"], linha["mp_payment_id"], linha["qr_code"], linha.get("qr_code_base64"), linha.get("criado_em")))
         if estado_busca != "ausente":
             raise ErroDominio(
                 'Não foi possível confirmar a geração do Pix no '
