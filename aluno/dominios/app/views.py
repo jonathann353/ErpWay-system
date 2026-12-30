@@ -323,7 +323,7 @@ def _metodos_pagamento(claims):
     atras de mensagem honesta, sem botao falso.
     """
     padrao = {"pix_manual": True, "cartao_recorrente": False,
-              "boleto_hibrido": False}
+              "cartao_parcelado": False, "boleto_hibrido": False}
     academia_id = (claims or {}).get("academia_id")
     if not academia_id:
         return padrao
@@ -339,6 +339,35 @@ def _metodos_pagamento(claims):
         }
     except Exception:
         logger.exception("Metodos de pagamento ilegíveis no app")
+        return padrao
+
+
+def _cartao_config_json(claims):
+    """Gateway + chave publica para tokenizar no aparelho.
+
+    Public Key e publica por desenho (a mesma da tela web);
+    access token/segredo nunca saem daqui. Nos gateways sem
+    tokenizacao propria o app abre o checkout hospedado do
+    provedor: numero de cartao nunca passa pelo WayGym.
+    """
+    padrao = {"gateway": "mercadopago", "rotulo": "Mercado Pago",
+              "public_key": "", "ambiente": "teste"}
+    academia_id = (claims or {}).get("academia_id")
+    if not academia_id:
+        return padrao
+    try:
+        from ..pagamentos.adaptadores import ROTULOS
+        config = gateway_mod._config(academia_id)
+        gateway = config.gateway if config else "mercadopago"
+        return {
+            "gateway": gateway,
+            "rotulo": ROTULOS.get(gateway, gateway),
+            "public_key": (config.public_key or "")
+            if config and gateway == "mercadopago" else "",
+            "ambiente": config.ambiente if config else "teste",
+        }
+    except Exception:
+        logger.exception("Config de cartao ilegivel no app")
         return padrao
 
 
@@ -1026,6 +1055,7 @@ def _pagamentos_json(tela, claims=None):
         "pix_pendente": _pix_pendente(tela, claims),
         "status": tela.get("status") or "",
         "metodos": _metodos_pagamento(claims),
+        "cartao_config": _cartao_config_json(claims),
         "cartao_salvo": _cartao_salvo_json(metodos),
         "boleto_pendente": _boleto_pendente_json(metodos),
     }
@@ -1449,6 +1479,79 @@ def emitir_boleto(request, claims):
         **_serializar(resultado.dados),
         "mensagem": resultado.mensagem,
     })
+
+
+# Campos que nunca podem chegar ao servidor: o numero e
+# tokenizado no aparelho direto com o provedor (Mercado Pago)
+# ou digitado no checkout hospedado dele (demais gateways).
+_CAMPOS_CARTAO_PROIBIDOS = {
+    "card_number", "numero_cartao", "numero_do_cartao",
+    "security_code", "cvv", "cvc", "expiration_month",
+    "expiration_year", "validade", "cardholder",
+}
+
+
+def _cartao_token_limpo(dados):
+    if _CAMPOS_CARTAO_PROIBIDOS & set(dados):
+        return None
+    return {
+        "card_token_id": str(
+            dados.get("card_token_id") or dados.get("token")
+            or "").strip()[:200],
+        "payment_method_id": str(
+            dados.get("payment_method_id") or "").strip()[:40],
+        "issuer_id": str(dados.get("issuer_id") or "").strip()[:40],
+        "cartao_final": str(
+            dados.get("cartao_final") or "").strip()[-4:],
+        "parcelas": dados.get("parcelas") or 1,
+        "dia_vencimento": dados.get("dia_vencimento") or 10,
+    }
+
+
+@_com_aluno
+def autorizar_cartao(request, claims):
+    """Cartao direto no app: so o token do provedor chega aqui.
+
+    Mercado Pago: token gerado no aparelho com a Public Key da
+    academia. Demais gateways: checkout hospedado do provedor
+    (url devolvida para o app abrir). Valor/plano/gateway sao
+    do servidor; aluno vem do token, nunca do corpo.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    modo = str(dados.get("modo") or "cartao_recorrente")
+    if modo not in ("cartao_recorrente", "cartao_parcelado"):
+        return _erro("Confira a forma de pagamento no cartão.")
+    limpos = _cartao_token_limpo(dados)
+    if limpos is None:
+        return _erro(
+            "O número do cartão não deve ser enviado ao WayGym. "
+            "Atualize o aplicativo e tente de novo.")
+    gateway = gateway_mod.gateway_da_academia(
+        claims.get("academia_id"))
+    contexto = _contexto(claims, request)
+    if gateway != "mercadopago":
+        resultado = metodos_servicos.cobrar_via_gateway(
+            contexto, claims["cod_aluno"],
+            {"metodo": modo, "parcelas": limpos["parcelas"],
+             "dia_vencimento": limpos["dia_vencimento"]})
+        return _resposta({
+            **_serializar(resultado.dados),
+            "mensagem": resultado.mensagem})
+    if modo == "cartao_recorrente":
+        resultado = metodos_servicos.autorizar_cartao_recorrente(
+            contexto, claims["cod_aluno"], limpos)
+    else:
+        resultado = metodos_servicos.pagar_cartao_parcelado(
+            contexto, claims["cod_aluno"], limpos)
+    return _resposta({
+        **_serializar(resultado.dados),
+        "mensagem": resultado.mensagem})
 
 
 @_com_aluno

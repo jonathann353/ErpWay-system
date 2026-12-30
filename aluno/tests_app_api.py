@@ -492,7 +492,8 @@ class AppMetodosPagamentoTests(AppApiBase):
     def _gateway(self, **flags):
         from aluno.models_plataforma import GatewayAcademia
         return GatewayAcademia.objects.create(
-            academia=self.academia_a, gateway="mercadopago",
+            academia=self.academia_a,
+            gateway=flags.pop("gateway", "mercadopago"),
             pix_manual=True, **flags)
 
     def _assinatura(self, cod_aluno=None, academia=None,
@@ -511,7 +512,8 @@ class AppMetodosPagamentoTests(AppApiBase):
 
     def test_pagamentos_traz_metodos_cartao_e_boleto(self):
         par = self.login()
-        self._gateway(cartao_recorrente=True, boleto_hibrido=True)
+        self._gateway(cartao_recorrente=True, cartao_parcelado=True,
+                      boleto_hibrido=True, public_key="TEST-public")
         assinatura = self._assinatura()
         CobrancaAluno.objects.create(
             academia=self.academia_a,
@@ -528,7 +530,13 @@ class AppMetodosPagamentoTests(AppApiBase):
                 "app_pagamentos", par["access_token"]).json()
         self.assertEqual(dados["metodos"], {
             "pix_manual": True, "cartao_recorrente": True,
-            "boleto_hibrido": True})
+            "cartao_parcelado": True, "boleto_hibrido": True})
+        # Public Key (publica) vai para tokenizar no aparelho;
+        # segredo nenhum no payload.
+        self.assertEqual(dados["cartao_config"]["gateway"],
+                         "mercadopago")
+        self.assertEqual(dados["cartao_config"]["public_key"],
+                         "TEST-public")
         self.assertEqual(
             dados["cartao_salvo"]["assinatura_id"], assinatura.pk)
         self.assertEqual(dados["cartao_salvo"]["final"], "4242")
@@ -555,7 +563,7 @@ class AppMetodosPagamentoTests(AppApiBase):
         # Sem config de gateway: so o Pix legado, resto honesto.
         self.assertEqual(dados["metodos"], {
             "pix_manual": True, "cartao_recorrente": False,
-            "boleto_hibrido": False})
+            "cartao_parcelado": False, "boleto_hibrido": False})
         self.assertIsNone(dados["cartao_salvo"])
         self.assertIsNone(dados["boleto_pendente"])
 
@@ -612,6 +620,85 @@ class AppMetodosPagamentoTests(AppApiBase):
         self.assertEqual(assinatura.status, "cancelada")
         self.assertEqual(alheia.status, "ativa")
 
+    def test_autorizar_cartao_so_token_chega_ao_servico(self):
+        par = self.login()
+        resultado = SimpleNamespace(
+            dados={"assinatura_id": 9, "status": "ativa",
+                   "proxima_cobranca": "2027-01-10"},
+            mensagem="Cartão recorrente ativado.")
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.app.views.metodos_servicos"
+                ".autorizar_cartao_recorrente",
+                return_value=resultado) as autorizar:
+            resposta = self.post_json(
+                "app_autorizar_cartao",
+                {"modo": "cartao_recorrente",
+                 "card_token_id": "tok-uso-unico",
+                 "payment_method_id": "visa",
+                 "cartao_final": "4242", "cod_aluno": 999,
+                 "valor": 1},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(
+            autorizar.call_args.args[1], self.aluno_a.cod_aluno)
+        limpos = autorizar.call_args.args[2]
+        self.assertEqual(limpos["card_token_id"], "tok-uso-unico")
+        self.assertNotIn("cod_aluno", limpos)
+        self.assertNotIn("valor", limpos)
+
+    def test_numero_do_cartao_nunca_entra_no_servidor(self):
+        par = self.login()
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.app.views.metodos_servicos"
+                ".autorizar_cartao_recorrente") as autorizar:
+            resposta = self.post_json(
+                "app_autorizar_cartao",
+                {"modo": "cartao_recorrente",
+                 "card_number": "4242424242424242",
+                 "security_code": "123"},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 400)
+        autorizar.assert_not_called()
+
+    def test_cartao_parcelado_e_gateway_hospedado(self):
+        par = self.login()
+        parcelado = SimpleNamespace(
+            dados={"cobranca_id": 3, "status": "paga",
+                   "parcelas": 3},
+            mensagem="Pagamento aprovado.")
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.app.views.metodos_servicos"
+                ".pagar_cartao_parcelado",
+                return_value=parcelado) as pagar:
+            resposta = self.post_json(
+                "app_autorizar_cartao",
+                {"modo": "cartao_parcelado",
+                 "card_token_id": "tok-2",
+                 "payment_method_id": "master",
+                 "issuer_id": "123", "parcelas": 3},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(pagar.call_args.args[2]["parcelas"], 3)
+        # Outro gateway: checkout hospedado do provedor, sem
+        # token nem numero passando pelo WayGym.
+        self._gateway(gateway="stripe", cartao_recorrente=True)
+        hospedado = SimpleNamespace(
+            dados={"cobranca_id": 4, "url": "https://exemplo/checkout"},
+            mensagem="Cobrança criada na conta da academia.")
+        with patch.object(base, "supabase", self.fake()), patch(
+                "aluno.dominios.app.views.metodos_servicos"
+                ".cobrar_via_gateway",
+                return_value=hospedado) as cobrar:
+            resposta = self.post_json(
+                "app_autorizar_cartao",
+                {"modo": "cartao_recorrente"},
+                token=par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(resposta.json()["url"],
+                         "https://exemplo/checkout")
+        self.assertEqual(cobrar.call_args.args[2]["metodo"],
+                         "cartao_recorrente")
+
     def test_boleto_e_cartao_sem_token_recusados(self):
         self.assertEqual(
             self.post_json("app_emitir_boleto", {}).status_code,
@@ -620,6 +707,10 @@ class AppMetodosPagamentoTests(AppApiBase):
             self.post_json(
                 "app_cancelar_cartao",
                 {"assinatura_id": 1}).status_code, 401)
+        self.assertEqual(
+            self.post_json(
+                "app_autorizar_cartao",
+                {"modo": "cartao_recorrente"}).status_code, 401)
 
 
 class AppReorganizacaoTests(AppApiBase):

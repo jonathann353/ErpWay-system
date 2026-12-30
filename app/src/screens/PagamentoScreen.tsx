@@ -2,6 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../api/client';
+import {
+  formatarCpf,
+  formatarNumeroCartao,
+  formatarValidade,
+  tokenizarCartaoMercadoPago,
+  validarCartao,
+  type DadosCartao,
+} from '../api/cartaoMercadoPago';
 import type { BoletoResposta, EnderecoBoleto, PixResposta } from '../api/types';
 import {
   Botao,
@@ -137,6 +145,19 @@ export default function PagamentoScreen() {
   const [pedindoAnual, setPedindoAnual] = useState(false);
   const [cancelandoBoleto, setCancelandoBoleto] = useState(false);
   const [agora, setAgora] = useState(Date.now());
+  const [modoCartao, setModoCartao] = useState<
+    'cartao_recorrente' | 'cartao_parcelado'
+  >('cartao_recorrente');
+  const [parcelas, setParcelas] = useState(1);
+  const [dadosCartao, setDadosCartao] = useState<DadosCartao>({
+    numero: '',
+    validade: '',
+    cvv: '',
+    titular: '',
+    cpf: '',
+  });
+  const [tentouCartao, setTentouCartao] = useState(false);
+  const [enviandoCartao, setEnviandoCartao] = useState(false);
   useEffect(() => {
     const timer = setInterval(() => setAgora(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -213,6 +234,82 @@ export default function PagamentoScreen() {
       erroDialogo('Não foi possível cancelar o cartão', e);
     } finally {
       setCancelandoCartao(false);
+    }
+  }
+
+  async function enviarCartao() {
+    const config = dados?.cartao_config;
+    const gateway = config?.gateway ?? 'mercadopago';
+    const modo =
+      modoCartao === 'cartao_parcelado' &&
+      !dados?.metodos?.cartao_parcelado
+        ? 'cartao_recorrente'
+        : modoCartao === 'cartao_recorrente' &&
+            !dados?.metodos?.cartao_recorrente &&
+            dados?.metodos?.cartao_parcelado
+          ? 'cartao_parcelado'
+          : modoCartao;
+    setTentouCartao(true);
+    setEnviandoCartao(true);
+    try {
+      if (gateway !== 'mercadopago') {
+        // Checkout hospedado do provedor: o cartao e digitado
+        // la, nunca no WayGym.
+        const resposta = await api.autorizarCartao({
+          modo,
+          parcelas,
+        });
+        if (resposta.url) {
+          await Linking.openURL(resposta.url);
+        }
+        await recarregar(true);
+        setDialogo({
+          titulo: 'Checkout do provedor aberto',
+          mensagem:
+            resposta.mensagem ??
+            'Conclua o pagamento na página segura do provedor. A baixa aparece no histórico após a confirmação.',
+          icone: '◆',
+          somenteOk: true,
+          textoConfirmar: 'Pronto',
+        });
+        return;
+      }
+      if (!config?.public_key) {
+        throw new Error(
+          'Cartão indisponível: a academia ainda não configurou a Public Key em Financeiro.',
+        );
+      }
+      const problema = validarCartao(dadosCartao);
+      if (problema) throw new Error(problema);
+      const tokenizado = await tokenizarCartaoMercadoPago(
+        config.public_key,
+        dadosCartao,
+      );
+      // Numero/CVV nao ficam na tela depois de tokenizar.
+      setDadosCartao((atual) => ({ ...atual, numero: '', cvv: '' }));
+      const resposta = await api.autorizarCartao({
+        modo,
+        parcelas,
+        ...tokenizado,
+      });
+      vibrar([0, 60, 50, 90]);
+      await recarregar(true);
+      setDialogo({
+        titulo:
+          modo === 'cartao_recorrente'
+            ? 'Cartão recorrente ativado'
+            : 'Pagamento no cartão',
+        mensagem:
+          resposta.mensagem ??
+          'Confira o resultado no histórico de pagamentos.',
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'Pronto',
+      });
+    } catch (e) {
+      erroDialogo('Não foi possível usar o cartão', e);
+    } finally {
+      setEnviandoCartao(false);
     }
   }
 
@@ -309,8 +406,22 @@ export default function PagamentoScreen() {
   const metodos = dados.metodos ?? {
     pix_manual: true,
     cartao_recorrente: false,
+    cartao_parcelado: false,
     boleto_hibrido: false,
   };
+  const cartaoConfig = dados.cartao_config;
+  const gatewayCartao = cartaoConfig?.gateway ?? 'mercadopago';
+  const modosCartao = [
+    ...(metodos.cartao_recorrente
+      ? [{ id: 'cartao_recorrente' as const, rotulo: 'Recorrente' }]
+      : []),
+    ...(metodos.cartao_parcelado
+      ? [{ id: 'cartao_parcelado' as const, rotulo: 'Parcelado' }]
+      : []),
+  ];
+  const modoCartaoAtivo = modosCartao.some((m) => m.id === modoCartao)
+    ? modoCartao
+    : (modosCartao[0]?.id ?? 'cartao_recorrente');
   const pendente = pixNovo ?? dados.pix_pendente;
   const qrBase64 = pendente?.qr_code_base64 ?? null;
   const qrCodigo = pendente?.qr_code ?? null;
@@ -374,6 +485,63 @@ export default function PagamentoScreen() {
           <Text style={styles.campoErroTexto}>
             {chave === 'cep' ? 'Informe o CEP com 8 dígitos.' : 'Campo obrigatório.'}
           </Text>
+        ) : null}
+      </View>
+    );
+  };
+
+  const campoCartao = (
+    chave: keyof DadosCartao,
+    rotulo: string,
+    placeholder: string,
+    teclado: 'numeric' | 'default' = 'default',
+  ) => {
+    const invalido =
+      tentouCartao &&
+      (chave === 'numero'
+        ? dadosCartao.numero.replace(/\D/g, '').length < 13
+        : chave === 'validade'
+          ? dadosCartao.validade.length !== 5
+          : chave === 'cvv'
+            ? dadosCartao.cvv.length < 3
+            : chave === 'cpf'
+              ? dadosCartao.cpf.replace(/\D/g, '').length !== 11
+              : dadosCartao.titular.trim().length < 3);
+    return (
+      <View style={[styles.campoCaixa, { flex: 1 }]}>
+        <Text style={[styles.campoRotulo, invalido && styles.campoRotuloErro]}>
+          {rotulo}
+        </Text>
+        <TextInput
+          style={[styles.campo, invalido && styles.campoErro]}
+          value={dadosCartao[chave]}
+          onChangeText={(texto) =>
+            setDadosCartao((atual) => ({
+              ...atual,
+              [chave]:
+                chave === 'numero'
+                  ? formatarNumeroCartao(texto)
+                  : chave === 'validade'
+                    ? formatarValidade(texto)
+                    : chave === 'cpf'
+                      ? formatarCpf(texto)
+                      : chave === 'cvv'
+                        ? texto.replace(/\D/g, '').slice(0, 4)
+                        : texto,
+            }))
+          }
+          placeholder={placeholder}
+          placeholderTextColor={colors.mutedFraco}
+          keyboardType={teclado}
+          autoCapitalize={chave === 'titular' ? 'characters' : 'none'}
+          autoCorrect={false}
+          secureTextEntry={chave === 'cvv'}
+          maxLength={
+            chave === 'numero' ? 23 : chave === 'validade' ? 5 : 60
+          }
+        />
+        {invalido ? (
+          <Text style={styles.campoErroTexto}>Confira este campo.</Text>
         ) : null}
       </View>
     );
@@ -552,9 +720,8 @@ export default function PagamentoScreen() {
                   .
                 </Text>
                 <Text style={ui.muted}>
-                  Para trocar de cartão, cancele este e cadastre o novo no
-                  sistema web da academia (o cadastro exige a tokenização do
-                  provedor de pagamento, que não acontece neste app).
+                  Para trocar de cartão, cancele este e cadastre o novo
+                  aqui mesmo, nesta aba.
                 </Text>
                 <Botao
                   texto="Cancelar cartão recorrente"
@@ -574,14 +741,137 @@ export default function PagamentoScreen() {
                   }
                 />
               </Card>
+            ) : modosCartao.length === 0 ? (
+              <Card>
+                <Text style={styles.cardTitulo}>Cartão não ativado</Text>
+                <Text style={ui.muted}>
+                  Sua academia não ativou o pagamento no cartão neste
+                  momento. Você pode pagar por Pix ou boleto, se
+                  estiverem ativos.
+                </Text>
+              </Card>
             ) : (
               <Card>
-                <Text style={styles.cardTitulo}>Nenhum cartão salvo</Text>
-                <Text style={ui.muted}>
-                  {metodos.cartao_recorrente
-                    ? 'Para cadastrar um cartão recorrente, entre no sistema web da academia e autorize o cartão por lá: o cadastro usa a tokenização do provedor de pagamento, que não acontece neste app. Depois de cadastrado, ele aparece aqui e você pode cancelar quando quiser.'
-                    : 'Sua academia não ativou o cartão recorrente neste momento. Você pode pagar por Pix ou boleto, se estiverem ativos.'}
+                <Text style={styles.cardTitulo}>
+                  {modoCartaoAtivo === 'cartao_recorrente'
+                    ? 'Novo cartão recorrente'
+                    : 'Pagar no cartão'}
                 </Text>
+                {dados.plano.valor_fmt ? (
+                  <Text style={styles.valorGrande}>
+                    {comReais(dados.plano.valor_fmt)}
+                    {modoCartaoAtivo === 'cartao_recorrente'
+                      ? '/mês'
+                      : ''}
+                  </Text>
+                ) : null}
+                {modosCartao.length > 1 ? (
+                  <Segmentado
+                    opcoes={modosCartao}
+                    valor={modoCartaoAtivo}
+                    aoTrocar={setModoCartao}
+                  />
+                ) : null}
+                <Text style={ui.muted}>
+                  {modoCartaoAtivo === 'cartao_recorrente'
+                    ? 'A mensalidade é cobrada neste cartão todo mês, no vencimento. Você pode cancelar quando quiser.'
+                    : 'Pagamento único da mensalidade no cartão de crédito, nas parcelas escolhidas.'}
+                </Text>
+                {modoCartaoAtivo === 'cartao_parcelado' ? (
+                  <View style={styles.campoCaixa}>
+                    <Text style={styles.campoRotulo}>Parcelas</Text>
+                    <View style={styles.parcelasLinha}>
+                      {[1, 2, 3, 6, 12].map((n) => (
+                        <Pressionavel
+                          key={n}
+                          aoTocar={() => setParcelas(n)}
+                        >
+                          <View
+                            style={[
+                              styles.parcelaChip,
+                              parcelas === n && styles.parcelaChipAtiva,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.parcelaTexto,
+                                parcelas === n &&
+                                  styles.parcelaTextoAtivo,
+                              ]}
+                            >
+                              {n}x
+                            </Text>
+                          </View>
+                        </Pressionavel>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+                {gatewayCartao === 'mercadopago' ? (
+                  cartaoConfig?.public_key ? (
+                    <>
+                      {campoCartao(
+                        'numero',
+                        'Número do cartão',
+                        '0000 0000 0000 0000',
+                        'numeric',
+                      )}
+                      <View style={styles.linhaCampos}>
+                        {campoCartao(
+                          'validade',
+                          'Validade',
+                          'MM/AA',
+                          'numeric',
+                        )}
+                        {campoCartao('cvv', 'CVV', '123', 'numeric')}
+                      </View>
+                      {campoCartao(
+                        'titular',
+                        'Nome impresso no cartão',
+                        'Como está no cartão',
+                      )}
+                      {campoCartao(
+                        'cpf',
+                        'CPF do titular',
+                        '000.000.000-00',
+                        'numeric',
+                      )}
+                      <Text style={ui.muted}>
+                        Os dados do cartão vão direto para o Mercado
+                        Pago, que devolve um código de uso único. O
+                        número não passa pelo WayGym nem fica guardado
+                        aqui.
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={ui.muted}>
+                      Cartão indisponível: a academia ainda não
+                      configurou a Public Key em Financeiro. Fale com a
+                      recepção.
+                    </Text>
+                  )
+                ) : (
+                  <Text style={ui.muted}>
+                    O cartão é digitado na página segura do{' '}
+                    {cartaoConfig?.rotulo ?? 'provedor de pagamento'} da
+                    academia. O número não passa pelo WayGym nem fica
+                    guardado aqui.
+                  </Text>
+                )}
+                {gatewayCartao !== 'mercadopago' ||
+                cartaoConfig?.public_key ? (
+                  <Botao
+                    texto={
+                      gatewayCartao !== 'mercadopago'
+                        ? 'Abrir checkout seguro ›'
+                        : modoCartaoAtivo === 'cartao_recorrente'
+                          ? 'Ativar cartão recorrente'
+                          : `Pagar em ${parcelas}x no cartão`
+                    }
+                    aoTocar={() => void enviarCartao()}
+                    carregando={enviandoCartao}
+                  />
+                ) : null}
               </Card>
             )}
           </Entrada>
@@ -883,6 +1173,21 @@ const styles = StyleSheet.create({
   campoErro: { borderColor: colors.danger },
   campoErroTexto: { color: colors.danger, fontSize: 12, fontWeight: '700' },
   linhaCampos: { flexDirection: 'row', gap: spacing.sm },
+  parcelasLinha: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  parcelaChip: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  parcelaChipAtiva: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  parcelaTexto: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  parcelaTextoAtivo: { color: colors.onAccent },
   lista: { gap: spacing.sm },
   historico: { flexDirection: 'row', alignItems: 'center' },
   historicoIcone: {

@@ -14,6 +14,7 @@ import type {
   NotificacoesResposta,
   LoginResposta,
   BoletoResposta,
+  CartaoResposta,
   EnderecoBoleto,
   PagamentosResposta,
   PixResposta,
@@ -686,9 +687,27 @@ export const api = {
     return resposta;
   },
 
-  // Cancela o cartao recorrente salvo do proprio aluno. Cadastrar
-  // ou trocar cartao exige tokenizacao do provedor (web); o app
-  // nao oferece botao falso para isso.
+  // Cartao direto no app: para o servidor vai so o token de
+  // uso unico gerado no aparelho com o provedor (Mercado Pago)
+  // ou, nos demais gateways, o pedido do checkout hospedado.
+  // Numero/CVV nunca passam pelo WayGym.
+  autorizarCartao: async (dados: {
+    modo: 'cartao_recorrente' | 'cartao_parcelado';
+    card_token_id?: string;
+    payment_method_id?: string;
+    issuer_id?: string;
+    cartao_final?: string;
+    parcelas?: number;
+  }) => {
+    const resposta = await requisicao<CartaoResposta>(
+      '/api/app/v1/pagamentos/cartao/',
+      { method: 'POST', body: dados },
+    );
+    invalidarCache('inicio', 'eu', 'pagamentos');
+    return resposta;
+  },
+
+  // Cancela o cartao recorrente salvo do proprio aluno.
   cancelarCartao: async (assinaturaId: number) => {
     const resposta = await requisicao<{
       ok: boolean;

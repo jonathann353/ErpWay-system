@@ -65,6 +65,8 @@ urlpatterns = [
          app_views.cancelar_cobranca, name='app_cancelar_cobranca'),
     path('api/app/v1/pagamentos/boleto/',
          app_views.emitir_boleto, name='app_emitir_boleto'),
+    path('api/app/v1/pagamentos/cartao/',
+         app_views.autorizar_cartao, name='app_autorizar_cartao'),
     path('api/app/v1/pagamentos/cartao/cancelar/',
          app_views.cancelar_cartao, name='app_cancelar_cartao'),
     path('api/app/v1/pagamentos/plano-anual/',

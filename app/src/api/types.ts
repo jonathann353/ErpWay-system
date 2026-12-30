@@ -219,7 +219,28 @@ export interface Pagamento {
 export interface MetodosPagamento {
   pix_manual: boolean;
   cartao_recorrente: boolean;
+  cartao_parcelado?: boolean;
   boleto_hibrido: boolean;
+}
+
+/** Gateway da academia; public_key so existe no Mercado Pago. */
+export interface CartaoConfig {
+  gateway: string;
+  rotulo: string;
+  public_key: string;
+  ambiente?: string;
+}
+
+export interface CartaoResposta {
+  assinatura_id?: number;
+  cobranca_id?: number;
+  status?: string;
+  proxima_cobranca?: string | null;
+  parcelas?: number;
+  expira_em?: string | null;
+  /** Checkout hospedado dos demais gateways. */
+  url?: string;
+  mensagem?: string;
 }
 
 /** Cartao recorrente salvo: so bandeira/final, nunca o numero. */
@@ -289,6 +310,7 @@ export interface PagamentosResposta {
   pagamentos: Pagamento[];
   pix_pendente: PixPendente | null;
   metodos?: MetodosPagamento;
+  cartao_config?: CartaoConfig;
   cartao_salvo?: CartaoSalvo | null;
   boleto_pendente?: BoletoPendente | null;
 }
