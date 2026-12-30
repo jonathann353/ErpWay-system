@@ -109,6 +109,11 @@
   </div>
   {% endfor %}
   <script nonce="{{ csp_nonce }}">
+  document.querySelectorAll('[data-confirmar-disparo]').forEach(function (botao) {
+    botao.addEventListener('click', function (evento) {
+      if (!window.confirm(botao.dataset.confirmarDisparo)) { evento.preventDefault(); }
+    });
+  });
   document.querySelectorAll('[data-copiar]').forEach(function (botao) {
     botao.addEventListener('click', function () {
       var campo = document.getElementById(botao.dataset.copiar);
@@ -120,6 +125,15 @@
     });
   });
   </script>
+  <h2 class="erp-title">Cobrança automática</h2>
+  <p class="erp-muted">Dispare o ciclo agora, sem esperar a rotina diária: o Pix Automático envia a cobrança que vence na janela do banco e o cartão recorrente sincroniza com o Mercado Pago — baixa o que foi pago, marca recusa e avança a próxima cobrança. O cartão cobra na data já agendada na assinatura autorizada; o disparo não antecipa essa data no provedor.</p>
+  {% for assinatura in assinaturas_automaticas %}
+  <p class="erp-muted">Aluno {{ assinatura.cod_aluno }} · {{ assinatura.get_metodo_display }} · {{ assinatura.get_status_display }} · R$ {{ assinatura.valor }}{% if assinatura.proxima_cobranca %} · próxima cobrança {{ assinatura.proxima_cobranca|date:"d/m/Y" }}{% endif %}</p>
+  {% empty %}<p class="erp-muted">Nenhuma recorrência automática ativa.</p>{% endfor %}
+  <form method="post" class="my-4">
+    {% csrf_token %}
+    <button type="submit" name="acao" value="disparar_cobrancas" class="erp-btn" data-confirmar-disparo="Disparar a cobrança automática agora? O Pix Automático envia a cobrança do ciclo e o cartão sincroniza a baixa com o provedor.">Disparar cobrança automática agora</button>
+  </form>
   <h2 class="erp-title">Inadimplência</h2>
   {% if inadimplencia.aguarda_0020 %}<p class="erp-muted">Acompanhamento aguarda a migration 0020.</p>{% endif %}
   {% for cobranca in inadimplencia.cobrancas %}

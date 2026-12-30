@@ -98,9 +98,11 @@ def atualizar_dia_assinaturas(academia_id, cod_aluno, dia):
     Pix Automatico: o ciclo e enviado pelo sistema, entao a
     proxima cobranca recalcula ja (dia igual a hoje cobra
     hoje). Cartao recorrente ja autorizado: o Mercado Pago nao
-    muda a data de assinatura autorizada; o dia novo fica
-    registrado e vale na proxima autorizacao, sem fingir que a
-    proxima cobranca do provedor mudou.
+    muda a data de assinatura autorizada (aceita o campo, mas
+    nao altera), entao dia e proxima cobranca da assinatura
+    continuam os do provedor -- a tela mostra a data real ja
+    agendada e o dia novo do aluno vale ao reativar o cartao,
+    sem fingir que a cobranca mudou de data.
     """
     AssinaturaAluno, _ = _modelos()
     try:
@@ -112,12 +114,16 @@ def atualizar_dia_assinaturas(academia_id, cod_aluno, dia):
         return 0
     alteradas = 0
     for assinatura in vivas:
-        campos = ["dia_vencimento", "atualizado_em"]
+        if assinatura.metodo != "pix_automatico":
+            # Cartao ja autorizado cobra no dia contratado no
+            # provedor; mexer aqui so criaria divergencia entre
+            # a tela e a cobranca real.
+            continue
         assinatura.dia_vencimento = dia
-        if assinatura.metodo == "pix_automatico":
-            assinatura.proxima_cobranca = _proximo_vencimento(dia)
-            campos.append("proxima_cobranca")
-        assinatura.save(using=_alias(), update_fields=campos)
+        assinatura.proxima_cobranca = _proximo_vencimento(dia)
+        assinatura.save(using=_alias(), update_fields=[
+            "dia_vencimento", "proxima_cobranca",
+            "atualizado_em"])
         alteradas += 1
     return alteradas
 
@@ -854,7 +860,8 @@ def sincronizar_assinaturas(academia_id, transporte=None):
                             status_mp, assinatura.status)
                 for cob in cliente.cobrancas_da_assinatura(
                         assinatura.provedor_id):
-                    _espelhar_ciclo(assinatura, cob)
+                    if _espelhar_ciclo(assinatura, cob):
+                        mudancas += 1
             else:
                 cliente, _chave = gateway_mod.cliente_pix_automatico(
                     academia_id, transporte=transporte)
@@ -867,6 +874,11 @@ def sincronizar_assinaturas(academia_id, transporte=None):
                             status_psp, assinatura.status)
         except ErroDominio:
             continue
+        # Ciclo recusado espelhado marca inadimplente mesmo com
+        # a assinatura authorized no provedor: nao sobrescrever.
+        if assinatura.status == "inadimplente" and \
+                novo == "ativa":
+            novo = "inadimplente"
         if novo != assinatura.status:
             assinatura.status = novo
             assinatura.save(using=_alias(), update_fields=[
@@ -875,12 +887,42 @@ def sincronizar_assinaturas(academia_id, transporte=None):
     return mudancas
 
 
+def _avancar_proxima_cobranca(assinatura, data_ciclo):
+    """Proxima cobranca apos o ciclo concluido, uma vez so.
+
+    Ancora no dia real do ciclo no provedor: se o admin mudou
+    o dia do aluno depois da autorizacao, o Mercado Pago
+    continua cobrando no dia contratado, e a tela nao pode
+    mostrar outro. Mes curto nao muda a ancora (dia 31 em
+    fevereiro vence dia 28 e volta a 31).
+    """
+    import calendar
+    proxima = assinatura.proxima_cobranca
+    if proxima is None or proxima > data_ciclo:
+        return False
+    ultimo = calendar.monthrange(
+        data_ciclo.year, data_ciclo.month)[1]
+    if data_ciclo.day != assinatura.dia_vencimento and \
+            data_ciclo.day < ultimo:
+        assinatura.dia_vencimento = data_ciclo.day
+    assinatura.proxima_cobranca = _proximo_vencimento(
+        assinatura.dia_vencimento, hoje=data_ciclo,
+        incluir_hoje=False)
+    return True
+
+
 def _espelhar_ciclo(assinatura, cob):
-    """Authorized payment do MP vira CobrancaAluno idempotente."""
+    """Authorized payment do MP vira CobrancaAluno idempotente.
+
+    Ciclo concluido (pago/recusado/cancelado) avanca a proxima
+    cobranca da assinatura uma unica vez: repetir a
+    sincronizacao nao avanca de novo, nao reconta a falha e
+    nao muda o vencimento ja espelhado.
+    """
     _, CobrancaAluno = _modelos()
     payment_id = str(cob.get("payment_id") or cob.get("id") or "")
     if not payment_id:
-        return
+        return False
     status_cob = str(cob.get("status") or "").lower()
     pagamento = cob.get("payment") or {}
     if status_cob == "processed" and \
@@ -893,27 +935,45 @@ def _espelhar_ciclo(assinatura, cob):
     else:
         status = "recusada"
     referencia = f"erpway-ciclo-{assinatura.pk}-{payment_id}"
-    CobrancaAluno.objects.using(_alias()).update_or_create(
+    existente = (CobrancaAluno.objects.using(_alias())
+                 .filter(referencia_externa=referencia).first())
+    data_ciclo = (existente.vencimento if existente
+                  else assinatura.proxima_cobranca) \
+        or timezone.localdate()
+    cobranca, criada = CobrancaAluno.objects.using(
+        _alias()).update_or_create(
         referencia_externa=referencia,
         defaults={
             "academia_id": assinatura.academia_id,
             "assinatura": assinatura,
             "cod_aluno": assinatura.cod_aluno,
             "metodo": assinatura.metodo,
-            "competencia": pix_mod.competencia_atual(),
+            "competencia": (existente.competencia if existente
+                            else data_ciclo.strftime("%Y%m")),
             "valor": assinatura.valor,
-            "vencimento": assinatura.proxima_cobranca
-            or timezone.localdate(),
+            "vencimento": data_ciclo,
             "status": status, "provedor_id": payment_id,
-            "pago_em": timezone.now() if status == "paga" else None,
+            "pago_em": (existente.pago_em if existente
+                        and existente.pago_em else
+                        timezone.now() if status == "paga"
+                        else None),
         })
-    if status == "recusada":
+    mudou = criada or (existente is not None
+                       and existente.status != status)
+    campos = []
+    if status == "recusada" and mudou:
         assinatura.status = "inadimplente"
         assinatura.tentativas_falha += 1
         assinatura.ultima_falha = "cobrança recusada pelo provedor"
-        assinatura.save(using=_alias(), update_fields=[
-            "status", "tentativas_falha", "ultima_falha",
-            "atualizado_em"])
+        campos += ["status", "tentativas_falha", "ultima_falha"]
+    if status in ("paga", "recusada", "cancelada") and \
+            _avancar_proxima_cobranca(assinatura, data_ciclo):
+        campos += ["dia_vencimento", "proxima_cobranca"]
+        mudou = True
+    if campos:
+        assinatura.save(using=_alias(), update_fields=list(
+            dict.fromkeys(campos + ["atualizado_em"])))
+    return mudou
 
 
 def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
@@ -922,11 +982,14 @@ def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
     AssinaturaAluno, CobrancaAluno = _modelos()
     hoje = hoje or timezone.localdate()
     enviadas = 0
-    assinaturas = (AssinaturaAluno.objects.using(_alias())
-                   .filter(academia_id=academia_id, metodo="pix_automatico",
-                           status="ativa",
-                           proxima_cobranca__lte=hoje + timedelta(days=10),
-                           proxima_cobranca__gte=hoje))
+    assinaturas = list(
+        AssinaturaAluno.objects.using(_alias())
+        .filter(academia_id=academia_id, metodo="pix_automatico",
+                status="ativa",
+                proxima_cobranca__lte=hoje + timedelta(days=10),
+                proxima_cobranca__gte=hoje))
+    if not assinaturas:
+        return 0
     cliente, chave = gateway_mod.cliente_pix_automatico(
         academia_id, transporte=transporte)
     for assinatura in assinaturas:
@@ -953,6 +1016,63 @@ def gerar_cobrancas_pix_automatico(academia_id, transporte=None,
             "proxima_cobranca", "atualizado_em"])
         enviadas += 1
     return enviadas
+
+
+def assinaturas_automaticas(academia_id):
+    """Recorrencias vivas para o admin acompanhar no Financeiro."""
+    AssinaturaAluno, _ = _modelos()
+    try:
+        return list(
+            AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id)
+            .exclude(status="cancelada")
+            .order_by("proxima_cobranca", "cod_aluno")[:100])
+    except DatabaseError:
+        return []
+
+
+def disparar_cobrancas_automaticas(academia_id, transporte=None,
+                                   hoje=None):
+    """Botao do admin: roda o ciclo automatico agora.
+
+    Pix Automatico: envia a cobranca do ciclo que vence na
+    janela do PSP. Cartao recorrente: o Mercado Pago cobra na
+    data ja agendada da assinatura autorizada (nao existe
+    antecipar pela API); o disparo sincroniza os ciclos,
+    baixa o que foi pago, marca recusa/inadimplencia e avanca
+    a proxima cobranca. Uma frente falhando nao derruba a
+    outra, e o erro volta nomeado, sem fingir cobranca feita.
+    """
+    resultado = {"pix_enviadas": 0, "assinaturas_atualizadas": 0,
+                 "erros": []}
+    try:
+        resultado["pix_enviadas"] = \
+            gerar_cobrancas_pix_automatico(
+                academia_id, transporte=transporte, hoje=hoje)
+    except ErroDominio as erro:
+        resultado["erros"].append(
+            f"Pix Automático: {erro.mensagem}")
+    except Exception:
+        logger.exception(
+            "Falha ao disparar Pix Automatico da academia %s",
+            academia_id)
+        resultado["erros"].append(
+            "Pix Automático: falha ao enviar a cobrança do "
+            "ciclo. Tente de novo.")
+    try:
+        resultado["assinaturas_atualizadas"] = \
+            sincronizar_assinaturas(
+                academia_id, transporte=transporte)
+    except ErroDominio as erro:
+        resultado["erros"].append(f"Cartão: {erro.mensagem}")
+    except Exception:
+        logger.exception(
+            "Falha ao sincronizar assinaturas da academia %s",
+            academia_id)
+        resultado["erros"].append(
+            "Cartão: falha ao sincronizar com o provedor. "
+            "Tente de novo.")
+    return resultado
 
 
 def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):

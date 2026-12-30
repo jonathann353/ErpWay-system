@@ -41,6 +41,12 @@ def metodos_pagamento(request, cod_aluno):
             if cobranca.status == "pendente" else None
         cobranca.expira_em_iso = (
             expira.isoformat() if expira else "")
+    from .vencimento import config_academia, dia_efetivo
+    linha_aluno = base._linha("aluno", "cod_aluno", cod_aluno) or {}
+    dia_vencimento_aluno = dia_efetivo(
+        linha_aluno,
+        config_academia(contexto.academia_id,
+                        academia=contexto.academia))
     cartao_salvo = next(
         (a for a in historico["assinaturas"]
          if a.metodo == "cartao_recorrente"
@@ -51,6 +57,7 @@ def metodos_pagamento(request, cod_aluno):
         "valor_numero": plano.get("valor_mensalidade") or "",
         "plano_nome": plano.get("plano_nome"),
         "cartao_salvo": cartao_salvo,
+        "dia_vencimento_aluno": dia_vencimento_aluno,
         "metodos": {m["nome"]: m for m in resumo["metodos"]},
         "public_key": resumo["public_key"],
         "conta_conectada": resumo["origem"] == "academia",

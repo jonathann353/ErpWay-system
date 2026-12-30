@@ -25,6 +25,28 @@ def financeiro_gateway(request):
             request,
             "Financeiro disponível só para academia vinculada.")
         return redirect("dashboard")
+    if request.method == "POST" and \
+            request.POST.get("acao") == "disparar_cobrancas":
+        # So admin (trava acima): roda o ciclo automatico agora
+        # -- Pix Automatico envia, cartao sincroniza a baixa.
+        from . import servicos_metodos
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(academia.pk)
+        for erro in resultado["erros"]:
+            messages.error(request, erro)
+        if not resultado["erros"] or \
+                resultado["pix_enviadas"] or \
+                resultado["assinaturas_atualizadas"]:
+            messages.success(
+                request,
+                "Cobrança automática disparada: "
+                f"{resultado['pix_enviadas']} cobrança(s) Pix "
+                "Automático enviada(s) e "
+                f"{resultado['assinaturas_atualizadas']} "
+                "assinatura(s) sincronizada(s) com o provedor. "
+                "O cartão cobra na data já agendada; a baixa "
+                "aparece aqui e no histórico do aluno.")
+        return redirect("financeiro_gateway")
     if request.method == "POST" \
             and request.POST.get("acao") == "testar":
         try:
@@ -78,6 +100,8 @@ def financeiro_gateway(request):
         "resumo": gateway_mod.resumo_para_admin(academia.pk, base),
         "academia_nome": academia.nome,
         "inadimplencia": servicos_metodos.inadimplencia(academia.pk),
+        "assinaturas_automaticas":
+            servicos_metodos.assinaturas_automaticas(academia.pk),
     })
 
 

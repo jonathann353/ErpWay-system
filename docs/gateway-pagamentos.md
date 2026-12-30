@@ -66,6 +66,14 @@ forma idempotente.
 - Comando diário (cron): `python manage.py cobrancas_recorrentes`
   envia a cobrança Pix Automático do ciclo (2–10 dias antes do
   vencimento) e sincroniza estado/falhas das assinaturas.
+- Botão do admin: **Financeiro → Cobrança automática → Disparar
+  cobrança automática agora** roda o mesmo ciclo na hora, sem
+  esperar o cron: Pix Automático envia a cobrança da janela e o
+  cartão sincroniza os ciclos com o Mercado Pago (baixa o pago,
+  marca recusa/inadimplência e avança a próxima cobrança uma
+  única vez por ciclo). O cartão cobra na data já agendada da
+  assinatura autorizada — o disparo não antecipa essa data no
+  provedor; para mudar o dia, cancelar e reativar o cartão.
 - Ativação: migrations `0019` e `0020` pelo ritual
   (`pronto_0019`/`pronto_0020`, backup conferido, frase digitada),
   deploy manual no staging, conectar conta de teste da academia

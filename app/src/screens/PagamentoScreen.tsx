@@ -728,6 +728,14 @@ export default function PagamentoScreen() {
                     : ''}
                   .
                 </Text>
+                {dados.plano.dia_vencimento &&
+                cartao.proxima_cobranca &&
+                Number(cartao.proxima_cobranca.slice(8, 10)) !==
+                  dados.plano.dia_vencimento ? (
+                  <Text style={ui.muted}>
+                    {`A data acima já estava agendada no provedor. O vencimento dia ${dados.plano.dia_vencimento} vale ao reativar o cartão.`}
+                  </Text>
+                ) : null}
                 <Text style={ui.muted}>
                   Para trocar de cartão, cancele este e cadastre o novo
                   aqui mesmo, nesta aba.

@@ -31,6 +31,7 @@
         {% if cartao_salvo.proxima_cobranca %}· próxima cobrança {{ cartao_salvo.proxima_cobranca|date:"d/m/Y" }}{% endif %}
       </span>
       <span class="erp-muted" style="display:block">Cobrança automática no vencimento. Para trocar, cancele abaixo e cadastre um novo cartão.</span>
+      {% if cartao_salvo.proxima_cobranca and dia_vencimento_aluno and dia_vencimento_aluno != cartao_salvo.proxima_cobranca.day %}<span class="erp-muted" style="display:block">A data acima já estava agendada no provedor. O vencimento dia {{ dia_vencimento_aluno }} vale ao reativar o cartão.</span>{% endif %}
     </label>
     {% endif %}
 
