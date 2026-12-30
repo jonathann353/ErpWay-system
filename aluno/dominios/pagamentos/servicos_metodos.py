@@ -261,6 +261,22 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
         raise ErroDominio(
             "Você já tem cartão recorrente ativo. Cancele o atual "
             "antes de cadastrar outro.")
+    # Assinaturas do Mercado Pago nao emite credencial de
+    # teste: com TEST- o /preapproval responde "Resource not
+    # found". Teste usa credenciais de producao da conta
+    # vendedora de teste e e-mail do comprador de teste.
+    _token_conta, _segredo, _origem = gateway_mod.credenciais(
+        academia_id)
+    if (_token_conta or "").startswith("TEST-"):
+        raise ErroDominio(
+            "Cartão recorrente em teste não usa credencial "
+            "TEST-: o Mercado Pago não emite credencial de "
+            "teste para Assinaturas. A academia precisa "
+            "conectar, em Financeiro, as credenciais de "
+            "produção da conta vendedora de teste (Access "
+            "Token e Public Key dela) e o e-mail do aluno "
+            "deve ser o do comprador de teste. Nada foi "
+            "cobrado.", status=403)
     dia = int(dados.get("dia_vencimento") or 10)
     vencimento = _proximo_vencimento(dia)
     referencia = _referencia("assin", academia_id, cod_aluno)
@@ -277,12 +293,25 @@ def autorizar_cartao_recorrente(contexto, cod_aluno, dados,
                 or info.get("payment_method_id") or "")[:40]
         except Exception:
             pass  # mascara e conforto; nao bloqueia autorizacao
-    resposta = cliente.criar_assinatura_cartao(
-        valor=aluno["valor"], email=aluno["email"],
-        card_token_id=token, referencia=referencia,
-        descricao=f"Mensalidade {aluno['nome']}",
-        inicio=f"{vencimento.isoformat()}T12:00:00.000-03:00",
-        notification_url=metodos_mod.url_notificacao())
+    try:
+        resposta = cliente.criar_assinatura_cartao(
+            valor=aluno["valor"], email=aluno["email"],
+            card_token_id=token, referencia=referencia,
+            descricao=f"Mensalidade {aluno['nome']}",
+            inicio=f"{vencimento.isoformat()}T12:00:00.000-03:00",
+            notification_url=metodos_mod.url_notificacao(),
+            back_url=metodos_mod.url_retorno())
+    except ErroDominio as erro:
+        if "resource not found" in erro.mensagem.lower():
+            raise ErroDominio(
+                "O Mercado Pago não encontrou a conta do "
+                "pagador para a assinatura: em teste, vendedor "
+                "e comprador precisam ser contas de teste do "
+                "mesmo país, com credenciais de produção da "
+                "conta vendedora de teste e o e-mail do aluno "
+                "igual ao do comprador de teste. Nada foi "
+                "cobrado.", status=502)
+        raise
     status_mp = str(resposta.get("status") or "").lower()
     status = ("ativa" if status_mp in ("authorized", "active")
               else "pendente_autorizacao")

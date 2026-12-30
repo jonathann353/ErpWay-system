@@ -74,6 +74,10 @@ class ClienteHttp:
         except Exception:
             dados = {}
         if resposta.status_code >= 400:
+            logger.warning(
+                "Provedor recusou %s %s: status %s %s",
+                metodo, caminho, resposta.status_code,
+                _mensagem_provedor(dados, "sem mensagem"))
             raise ErroDominio(
                 "O provedor recusou: "
                 + _mensagem_provedor(
@@ -96,7 +100,7 @@ class MercadoPagoCliente(ClienteHttp):
     # -- Cartão recorrente: assinatura sem plano associado -------
     def criar_assinatura_cartao(self, *, valor, email, card_token_id,
                                 referencia, descricao, inicio,
-                                notification_url=""):
+                                notification_url="", back_url=""):
         corpo = {
             "reason": descricao[:200],
             "external_reference": referencia,
@@ -113,6 +117,10 @@ class MercadoPagoCliente(ClienteHttp):
         }
         if notification_url:
             corpo["notification_url"] = notification_url
+        if back_url:
+            # Contrato oficial de Assinaturas sem plano com
+            # pagamento autorizado exige back_url.
+            corpo["back_url"] = back_url
         return self.chamar("POST", "/preapproval", corpo)
 
     def consultar_token_cartao(self, card_token_id):
@@ -291,3 +299,8 @@ class PixAutomaticoCliente(ClienteHttp):
 def url_notificacao():
     base = (getattr(settings, "ERP_BASE_URL", "") or "").rstrip("/")
     return f"{base}/webhook/" if base else ""
+
+
+def url_retorno():
+    base = (getattr(settings, "ERP_BASE_URL", "") or "").rstrip("/")
+    return f"{base}/" if base else ""

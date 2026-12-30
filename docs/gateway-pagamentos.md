@@ -19,9 +19,15 @@ admin acompanha a inadimplência em **Financeiro**.
 - **Pix manual**: QR na hora, como já funcionava.
 - **Cartão recorrente**: assinatura Mercado Pago sem plano
   associado (`POST /preapproval`, `status: authorized`,
-  `card_token_id`); o Mercado Pago agenda, cobra e retenta;
-  cancelamento `PUT /preapproval/{id}`; ciclos espelhados de
-  `/authorized_payments/search` pelo comando diário.
+  `card_token_id`, `back_url`); o Mercado Pago agenda, cobra e
+  retenta; cancelamento `PUT /preapproval/{id}`; ciclos
+  espelhados de `/authorized_payments/search` pelo comando
+  diário. **Teste**: Assinaturas não emite credencial de teste
+  — com `TEST-` o `/preapproval` responde `Resource not found`.
+  Provar com duas contas de teste do mesmo país: credenciais
+  de **produção da conta vendedora de teste** (Access Token e
+  Public Key) em Financeiro e e-mail do aluno igual ao do
+  comprador de teste, cartão de teste com titular `APRO`.
 - **Cartão parcelado**: `POST /v1/payments` com token,
   `installments` de 1 a 12, idempotência determinística.
 - **Boleto híbrido**: boleto (`bolbradesco`, endereço completo

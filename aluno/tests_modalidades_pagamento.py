@@ -10,7 +10,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from aluno.dominios.core.servicos import ContextoOperacao, ErroDominio
@@ -117,6 +117,46 @@ class CartaoRecorrenteTests(ModalidadesBase):
                 self.contexto, 7, {"card_token_id": "tok-x"},
                 transporte=transporte)
         self.assertIn("card_token_id invalid", ctx.exception.mensagem)
+        self.assertFalse(AssinaturaAluno.objects.exists())
+
+    @override_settings(ERP_BASE_URL="https://staging.teste")
+    def test_preapproval_leva_back_url(self):
+        transporte = TransporteFake(
+            {"last_four_digits": "4242"},
+            {"id": "pre-2", "status": "authorized"})
+        servicos_metodos.autorizar_cartao_recorrente(
+            self.contexto, 7, {"card_token_id": "tok-1"},
+            transporte=transporte)
+        corpo = transporte.chamadas[1][2]
+        self.assertEqual(corpo["back_url"], "https://staging.teste/")
+
+    def test_credencial_teste_recusa_com_orientacao(self):
+        # Assinaturas nao emite credencial de teste: TEST- no
+        # /preapproval vira "Resource not found" no provedor.
+        from aluno.dominios.plataforma.dois_fatores import (
+            cifrar_segredo)
+        self.config.access_token_cifrado = cifrar_segredo(
+            "TEST-token")
+        self.config.save()
+        transporte = TransporteFake()
+        with self.assertRaises(ErroDominio) as ctx:
+            servicos_metodos.autorizar_cartao_recorrente(
+                self.contexto, 7, {"card_token_id": "tok-1"},
+                transporte=transporte)
+        self.assertIn("conta vendedora de teste",
+                      ctx.exception.mensagem)
+        self.assertEqual(transporte.chamadas, [])
+        self.assertFalse(AssinaturaAluno.objects.exists())
+
+    def test_resource_not_found_vira_orientacao(self):
+        transporte = TransporteFake(
+            {"last_four_digits": "4242"},
+            {"_status": 404, "message": "Resource not found"})
+        with self.assertRaises(ErroDominio) as ctx:
+            servicos_metodos.autorizar_cartao_recorrente(
+                self.contexto, 7, {"card_token_id": "tok-1"},
+                transporte=transporte)
+        self.assertIn("comprador de teste", ctx.exception.mensagem)
         self.assertFalse(AssinaturaAluno.objects.exists())
 
     def test_sem_conta_conectada_recusa(self):

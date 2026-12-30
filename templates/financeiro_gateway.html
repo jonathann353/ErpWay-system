@@ -83,7 +83,7 @@
         </label>
       {% endfor %}
       </div>
-      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Salve e toque Testar conexão para provar a conta (teste ou produção) sem cobrar nada. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
+      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Salve e toque Testar conexão para provar a conta (teste ou produção) sem cobrar nada. Cartão recorrente em teste não usa credencial TEST- (Assinaturas do Mercado Pago não emite credencial de teste): use as credenciais de produção da conta vendedora de teste e e-mail do aluno comprador de teste. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div><label class="erp-muted" for="psp_url">Pix Automático — URL da API Pix do PSP</label>
           <input id="psp_url" name="pix_automatico_psp_url" class="erp-input" value="{{ resumo.pix_automatico_psp_url }}" placeholder="https://api-pix.seubanco.com.br"></div>
