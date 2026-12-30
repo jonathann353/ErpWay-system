@@ -149,22 +149,111 @@ function Seletor({
   );
 }
 
+/** Dropdown de plano/instrutor: campo fechado com seta, lista
+ * abre embaixo dentro do modal e fecha ao escolher. */
+function Dropdown({
+  rotulo,
+  opcoes,
+  valor,
+  aoMudar,
+  obrigatorio = false,
+  erro = false,
+  placeholder = 'Selecione',
+}: {
+  rotulo: string;
+  opcoes: { id: string; rotulo: string }[];
+  valor: string;
+  aoMudar: (valor: string) => void;
+  obrigatorio?: boolean;
+  erro?: boolean;
+  placeholder?: string;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const selecionada = opcoes.find((opcao) => opcao.id === valor);
+  return (
+    <View style={styles.campo}>
+      <Text style={[styles.campoRotulo, erro && styles.campoErroTexto]}>
+        {rotulo}
+        {obrigatorio ? ' *' : ''}
+      </Text>
+      <Pressable
+        style={[styles.dropdownCampo, erro && styles.entradaErro]}
+        onPress={() => setAberto(!aberto)}
+        accessibilityRole="button"
+        accessibilityLabel={`${rotulo}: ${selecionada?.rotulo ?? placeholder}`}
+      >
+        <Text
+          style={[
+            styles.dropdownTexto,
+            !selecionada && styles.dropdownPlaceholder,
+          ]}
+          numberOfLines={1}
+        >
+          {selecionada?.rotulo ?? placeholder}
+        </Text>
+        <Text style={styles.dropdownSeta}>{aberto ? '▴' : '▾'}</Text>
+      </Pressable>
+      {aberto ? (
+        <View style={styles.dropdownLista}>
+          {opcoes.map((opcao) => {
+            const ativa = opcao.id === valor;
+            return (
+              <Pressable
+                key={opcao.id || 'vazio'}
+                style={[
+                  styles.dropdownOpcao,
+                  ativa && styles.dropdownOpcaoAtiva,
+                ]}
+                onPress={() => {
+                  aoMudar(opcao.id);
+                  setAberto(false);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.dropdownOpcaoTexto,
+                    ativa && styles.dropdownOpcaoTextoAtivo,
+                  ]}
+                >
+                  {opcao.rotulo}
+                </Text>
+                {ativa ? (
+                  <Text style={styles.dropdownCheck}>✓</Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {erro ? (
+        <Text style={styles.campoErroTexto}>Confira este campo.</Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** Modal de gestao centralizado, tambem no celular. */
 function ModalGestao({
   titulo,
+  kicker,
   aberto,
   aoFechar,
   aoSalvar,
   salvando,
   textoSalvar = 'Salvar',
+  textoCancelar = 'Cancelar',
+  semCancelar = false,
   children,
 }: {
   titulo: string;
+  kicker?: string;
   aberto: boolean;
   aoFechar: () => void;
   aoSalvar: () => void;
   salvando: boolean;
   textoSalvar?: string;
+  textoCancelar?: string;
+  semCancelar?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -185,7 +274,12 @@ function ModalGestao({
         />
         <View style={styles.modalCaixa}>
           <View style={styles.modalCabecalho}>
-            <Text style={styles.modalTitulo}>{titulo}</Text>
+            <View style={styles.linhaTexto}>
+              {kicker ? (
+                <Text style={styles.modalKicker}>{kicker}</Text>
+              ) : null}
+              <Text style={styles.modalTitulo}>{titulo}</Text>
+            </View>
             <Pressable
               style={styles.modalFechar}
               onPress={aoFechar}
@@ -202,14 +296,16 @@ function ModalGestao({
             {children}
           </ScrollView>
           <View style={styles.modalAcoes}>
-            <View style={styles.modalAcao}>
-              <Botao
-                texto="Cancelar"
-                variante="secundario"
-                aoTocar={aoFechar}
-                desabilitado={salvando}
-              />
-            </View>
+            {semCancelar ? null : (
+              <View style={styles.modalAcao}>
+                <Botao
+                  texto={textoCancelar}
+                  variante="secundario"
+                  aoTocar={aoFechar}
+                  desabilitado={salvando}
+                />
+              </View>
+            )}
             <View style={styles.modalAcao}>
               <Botao
                 texto={textoSalvar}
@@ -644,7 +740,7 @@ function FormularioAluno({
           { id: 'false', rotulo: 'Inativo' },
         ]}
       />
-      <Seletor
+      <Dropdown
         rotulo="Instrutor"
         valor={form.Cod_instrutor ?? ''}
         aoMudar={mudar('Cod_instrutor')}
@@ -658,7 +754,7 @@ function FormularioAluno({
           })),
         ]}
       />
-      <Seletor
+      <Dropdown
         rotulo="Plano"
         valor={form.plano ?? ''}
         aoMudar={mudar('plano')}
@@ -1228,7 +1324,7 @@ export function AdminFinanceiroScreen() {
             <Secao titulo="Recebimento" />
             <Card>
               <Text style={styles.linhaTitulo}>
-                {financeiro.gateway_rotulo}
+                {financeiro.gateway_rotulo ?? financeiro.gateway ?? ''}
                 {financeiro.ambiente
                   ? ` · ${financeiro.ambiente}`
                   : ''}
@@ -1239,7 +1335,7 @@ export function AdminFinanceiroScreen() {
                   : 'Conta ainda não conectada. A conexão é feita no Financeiro do site, com as credenciais da academia.'}
               </Text>
               <View style={styles.selosLinha}>
-                {financeiro.metodos.map((metodo) => (
+                {(financeiro.metodos ?? []).map((metodo) => (
                   <Selo
                     key={metodo.nome}
                     texto={`${metodo.rotulo}: ${metodo.ativo ? 'ativo' : 'inativo'}`}
@@ -1252,22 +1348,22 @@ export function AdminFinanceiroScreen() {
         ) : null}
         <Entrada atraso={140}>
           <Secao titulo="Cartões recorrentes" />
-          {!financeiro || financeiro.recorrencias.length === 0 ? (
+          {!financeiro || (financeiro.recorrencias ?? []).length === 0 ? (
             <EstadoVazio
               titulo="Nenhum cartão recorrente"
               texto="Quando um aluno autorizar o cartão, ele aparece aqui."
               icone="◆"
             />
           ) : (
-            financeiro.recorrencias.map((recorrencia) => (
+            (financeiro.recorrencias ?? []).map((recorrencia) => (
               <Card
-                key={recorrencia.assinatura_id}
+                key={recorrencia.assinatura_id ?? recorrencia.aluno_nome}
                 style={styles.linhaCard}
               >
-                <Avatar nome={recorrencia.aluno_nome} tamanho={46} />
+                <Avatar nome={recorrencia.aluno_nome ?? 'Aluno'} tamanho={46} />
                 <View style={styles.linhaTexto}>
                   <Text style={styles.linhaTitulo}>
-                    {recorrencia.aluno_nome}
+                    {recorrencia.aluno_nome ?? 'Aluno'}
                   </Text>
                   <Text style={ui.muted}>
                     {comReais(recorrencia.valor_fmt)}
@@ -1279,7 +1375,7 @@ export function AdminFinanceiroScreen() {
                       : ''}
                   </Text>
                 </View>
-                <Selo texto={recorrencia.status_label} tom="neutro" />
+                <Selo texto={recorrencia.status_label ?? recorrencia.status ?? ''} tom="neutro" />
               </Card>
             ))
           )}
@@ -1287,8 +1383,8 @@ export function AdminFinanceiroScreen() {
         <Entrada atraso={210}>
           <Secao titulo="Inadimplência" />
           {!financeiro ||
-          (financeiro.inadimplencia.cobrancas.length === 0 &&
-            financeiro.inadimplencia.assinaturas.length === 0) ? (
+          ((financeiro.inadimplencia?.cobrancas ?? []).length === 0 &&
+            (financeiro.inadimplencia?.assinaturas ?? []).length === 0) ? (
             <EstadoVazio
               titulo="Nada vencido"
               texto="Cobranças e cartões vencidos aparecem aqui."
@@ -1296,12 +1392,12 @@ export function AdminFinanceiroScreen() {
             />
           ) : (
             <>
-              {financeiro.inadimplencia.cobrancas.map((cobranca) => (
+              {(financeiro.inadimplencia?.cobrancas ?? []).map((cobranca) => (
                 <Card key={cobranca.id} style={styles.linhaCard}>
-                  <Avatar nome={cobranca.aluno_nome} tamanho={46} />
+                  <Avatar nome={cobranca.aluno_nome ?? 'Aluno'} tamanho={46} />
                   <View style={styles.linhaTexto}>
                     <Text style={styles.linhaTitulo}>
-                      {cobranca.aluno_nome}
+                      {cobranca.aluno_nome ?? 'Aluno'}
                     </Text>
                     <Text style={ui.muted}>
                       {comReais(cobranca.valor_fmt)}
@@ -1313,22 +1409,22 @@ export function AdminFinanceiroScreen() {
                   <Selo texto="Vencida" tom="vermelho" />
                 </Card>
               ))}
-              {financeiro.inadimplencia.assinaturas.map((assinatura) => (
+              {(financeiro.inadimplencia?.assinaturas ?? []).map((assinatura) => (
                 <Card
-                  key={assinatura.assinatura_id}
+                  key={assinatura.assinatura_id ?? assinatura.aluno_nome}
                   style={styles.linhaCard}
                 >
-                  <Avatar nome={assinatura.aluno_nome} tamanho={46} />
+                  <Avatar nome={assinatura.aluno_nome ?? 'Aluno'} tamanho={46} />
                   <View style={styles.linhaTexto}>
                     <Text style={styles.linhaTitulo}>
-                      {assinatura.aluno_nome}
+                      {assinatura.aluno_nome ?? 'Aluno'}
                     </Text>
                     <Text style={ui.muted}>
                       {comReais(assinatura.valor_fmt)} · cartão
                       recorrente
                     </Text>
                   </View>
-                  <Selo texto={assinatura.status_label} tom="vermelho" />
+                  <Selo texto={assinatura.status_label ?? assinatura.status ?? ''} tom="vermelho" />
                 </Card>
               ))}
             </>
@@ -1345,10 +1441,10 @@ export function AdminFinanceiroScreen() {
           ) : (
             dados.pagamentos_recentes.map((pagamento, i) => (
               <Card key={i} style={styles.linhaCard}>
-                <Avatar nome={pagamento.aluno_nome} tamanho={46} />
+                <Avatar nome={pagamento.aluno_nome ?? 'Aluno'} tamanho={46} />
                 <View style={styles.linhaTexto}>
                   <Text style={styles.linhaTitulo}>
-                    {pagamento.aluno_nome}
+                    {pagamento.aluno_nome ?? 'Aluno'}
                   </Text>
                   <Text style={ui.muted}>
                     {comReais(pagamento.valor_fmt)}
@@ -1695,7 +1791,7 @@ export function AdminAgendaScreen() {
                   form: { ...modalAula.form, email: valor },
                 })}
             />
-            <Seletor
+            <Dropdown
               rotulo="Instrutor"
               obrigatorio
               erro={modalAula.erros.includes('cod_instrutor')}
@@ -1711,7 +1807,7 @@ export function AdminAgendaScreen() {
                   form: { ...modalAula.form, cod_instrutor: valor },
                 })}
             />
-            <Seletor
+            <Dropdown
               rotulo="Plano de interesse"
               valor={modalAula.form.cod_plano_interesse ?? ''}
               opcoes={[
@@ -1825,6 +1921,45 @@ function LinhaMenuAdmin({
   );
 }
 
+type ModalMais =
+  | 'planos'
+  | 'relatorio'
+  | 'importacao'
+  | 'gateway'
+  | 'assinatura'
+  | 'privacidade'
+  | 'configuracao'
+  | null;
+
+function LinhaValor({
+  rotulo,
+  valor,
+  verde = false,
+}: {
+  rotulo: string;
+  valor: string;
+  verde?: boolean;
+}) {
+  return (
+    <View style={styles.linhaValor}>
+      <Text style={ui.muted}>{rotulo}</Text>
+      <Text
+        style={[
+          styles.linhaValorTexto,
+          verde && styles.linhaValorVerde,
+        ]}
+      >
+        {valor}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Aba Mais conforme a previa aprovada: 9 opcoes em 3 grupos
+ * sem titulo de secao, cada uma abrindo modal centralizado
+ * com dados reais da academia.
+ */
 export function AdminMaisScreen({
   aoAbrirMeusDados,
   aoAbrirAvisos,
@@ -1837,13 +1972,20 @@ export function AdminMaisScreen({
   const { sair } = useAuth();
   const { dialogo, setDialogo, executando, executar } =
     useAcaoAdmin(recarregar);
+  const [modal, setModal] = useState<ModalMais>(null);
   const [modalPlano, setModalPlano] = useState<{
     plano: PlanoAdmin | null;
     form: Formulario;
     erros: string[];
   } | null>(null);
+  const [periodo, setPeriodo] = useState('mes');
+  const [arquivo, setArquivo] = useState('');
+  const [erroArquivo, setErroArquivo] = useState(false);
+  const [gatewayEscolhido, setGatewayEscolhido] = useState('');
+  const [ambienteEscolhido, setAmbienteEscolhido] = useState('');
   const [biometria, setBiometria] = useState(false);
-  const [biometriaDisponivel, setBiometriaDisponivel] = useState(false);
+  const [biometriaDisponivel, setBiometriaDisponivel] =
+    useState(false);
   const [push, setPush] = useState(estadoPush());
   const [verificandoPush, setVerificandoPush] = useState(false);
   const [saindo, setSaindo] = useState(false);
@@ -1864,13 +2006,18 @@ export function AdminMaisScreen({
 
   async function alternarBiometria(ativar: boolean) {
     if (ativar) {
-      const resultado = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Confirmar para ativar o desbloqueio por biometria',
-        cancelLabel: 'Cancelar',
-      });
+      const resultado =
+        await LocalAuthentication.authenticateAsync({
+          promptMessage:
+            'Confirmar para ativar o desbloqueio por biometria',
+          cancelLabel: 'Cancelar',
+        });
       if (!resultado.success) return;
     }
-    await SecureStore.setItemAsync(CHAVE_BIOMETRIA, ativar ? '1' : '0');
+    await SecureStore.setItemAsync(
+      CHAVE_BIOMETRIA,
+      ativar ? '1' : '0',
+    );
     setBiometria(ativar);
   }
 
@@ -1886,7 +2033,12 @@ export function AdminMaisScreen({
     );
   }
   const assinatura = dados.assinatura;
+  const financeiro = dados.financeiro;
   const kpis = dados.kpis;
+  const academia = dados.admin.academia_nome || 'Sua academia';
+  const gatewayAtual = gatewayEscolhido || financeiro?.gateway || '';
+  const ambienteAtual =
+    ambienteEscolhido || financeiro?.ambiente || 'teste';
 
   function salvarPlano() {
     if (!modalPlano) return;
@@ -1907,233 +2059,500 @@ export function AdminMaisScreen({
     );
   }
 
+  const grupo1 = (
+    <Card style={styles.menu}>
+      <LinhaMenuAdmin
+        icone="▦"
+        titulo="Planos"
+        detalhe="Mensal, trimestral e anual da academia"
+        aoTocar={() => setModal('planos')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="▤"
+        titulo="Relatório"
+        detalhe="Métricas, carga dos instrutores e presença"
+        aoTocar={() => setModal('relatorio')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="⇩"
+        titulo="Importação"
+        detalhe="Trazer alunos de planilha ou de outro sistema"
+        aoTocar={() => setModal('importacao')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="⌂"
+        titulo="Financeiro · gateway"
+        detalhe={
+          financeiro?.configurado
+            ? `${financeiro.gateway_rotulo ?? financeiro.gateway} conectado à conta da academia`
+            : 'Conectar a conta da academia para receber'
+        }
+        aoTocar={() => setModal('gateway')}
+      />
+    </Card>
+  );
+
+  const grupo2 = (
+    <Card style={styles.menu}>
+      <LinhaMenuAdmin
+        icone="★"
+        titulo="Assinatura WayGym"
+        detalhe={
+          assinatura
+            ? `Plano ${assinatura.plano_saas}${
+                assinatura.periodo_fim
+                  ? ` · renova em ${formatarData(assinatura.periodo_fim)}`
+                  : assinatura.trial_termina_em
+                    ? ` · teste grátis até ${formatarData(assinatura.trial_termina_em)}`
+                    : ''
+              }`
+            : 'Assinatura da academia'
+        }
+        aoTocar={() => setModal('assinatura')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="⛨"
+        titulo="Privacidade"
+        detalhe="Quem vê o quê, por papel"
+        aoTocar={() => setModal('privacidade')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="⚙"
+        titulo="Configuração"
+        detalhe="Conferência, notificações e conta"
+        aoTocar={() => setModal('configuracao')}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="◎"
+        titulo="Meus dados"
+        detalhe="Foto, nome e contato do administrador"
+        aoTocar={aoAbrirMeusDados}
+      />
+    </Card>
+  );
+
   return (
     <>
       <Tela
         titulo="Mais"
-        subtitulo="Planos, assinatura e conta"
         atualizando={atualizando}
         aoAtualizar={() => void recarregar(true)}
       >
-        <Entrada>
-          <Pressionavel aoTocar={aoAbrirMeusDados}>
-            <Card destaque style={styles.perfilLinha}>
-              <Avatar
-                nome={dados.admin.nome}
-                tamanho={56}
-                fotoUrl={dados.admin.foto_url}
-              />
-              <View style={styles.linhaTexto}>
-                <Text style={styles.nome}>{dados.admin.nome}</Text>
-                <Text style={ui.muted}>
-                  Administração · {dados.admin.academia_nome}
-                </Text>
-                <Text style={styles.verDados}>Meus dados ›</Text>
-              </View>
-            </Card>
-          </Pressionavel>
-        </Entrada>
-        <Entrada atraso={70}>
-          <Secao titulo="Relatório rápido" />
-          <Card>
-            <Text style={ui.muted}>
-              {kpis.alunos_ativos} aluno(s) ativo(s) de{' '}
-              {kpis.total_alunos} · faturamento aprovado{' '}
-              {comReais(kpis.faturamento_aprovado_fmt)} ·{' '}
-              {comReais(kpis.mensalidades_pendentes_fmt)} pendente
-              em {kpis.qtd_pendentes} mensalidade(s) ·{' '}
-              {dados.agenda.length} aula(s) experimental(is) na
-              agenda.
-            </Text>
-          </Card>
-        </Entrada>
+        <Entrada>{grupo1}</Entrada>
+        <Entrada atraso={70}>{grupo2}</Entrada>
         <Entrada atraso={140}>
-          <Secao titulo="Planos da academia" />
           <Card style={styles.menu}>
-            {dados.planos.map((plano, i) => (
-              <View key={plano.id}>
-                {i > 0 ? <View style={styles.divisor} /> : null}
-                <LinhaMenuAdmin
-                  icone="◆"
-                  titulo={plano.nome}
-                  detalhe={`${comReais(plano.valor_mensal_fmt)}/mês${
-                    plano.matricula_fmt
-                      ? ` · matrícula ${comReais(plano.matricula_fmt)}`
-                      : ''
-                  }`}
-                  aoTocar={() =>
-                    setModalPlano({
-                      plano,
-                      erros: [],
-                      form: {
-                        nome: plano.nome,
-                        valor_mensal: String(plano.valor_mensal ?? ''),
-                        matricula: String(plano.matricula ?? ''),
-                      },
-                    })}
-                />
-              </View>
-            ))}
-            {dados.planos.length > 0 ? (
-              <View style={styles.divisor} />
-            ) : null}
             <LinhaMenuAdmin
-              icone="+"
-              titulo="Novo plano"
-              detalhe="Nome, mensalidade e matrícula"
+              icone="⇥"
+              titulo="Sair"
+              detalhe="Encerrar a sessão neste aparelho"
               aoTocar={() =>
-                setModalPlano({
-                  plano: null,
-                  erros: [],
-                  form: { nome: '', valor_mensal: '', matricula: '' },
-                })}
-            />
-          </Card>
-        </Entrada>
-        {assinatura ? (
-          <Entrada atraso={210}>
-            <Secao titulo="Assinatura WayGym" />
-            <Card>
-              <Text style={styles.linhaTitulo}>
-                Plano {assinatura.plano_saas}
-                {assinatura.valor_mensal_fmt
-                  ? ` · ${comReais(assinatura.valor_mensal_fmt)}/mês`
-                  : ''}
-              </Text>
-              <Text style={ui.muted}>
-                Status: {assinatura.status}
-                {assinatura.dia_vencimento
-                  ? ` · vence dia ${assinatura.dia_vencimento}`
-                  : ''}
-                {assinatura.periodo_fim
-                  ? ` · período até ${formatarData(assinatura.periodo_fim)}`
-                  : ''}
-                {assinatura.trial_termina_em
-                  ? ` · teste grátis até ${formatarData(assinatura.trial_termina_em)}`
-                  : ''}
-              </Text>
-              {assinatura.cobranca_pendente ? (
-                <Selo texto="Cobrança pendente" tom="vermelho" />
-              ) : null}
-              <Text style={ui.muted}>
-                Pagamento e troca de plano são feitos na área da
-                academia no site.
-              </Text>
-            </Card>
-          </Entrada>
-        ) : null}
-        <Entrada atraso={280}>
-          <Secao titulo="Conta" />
-          <Card style={styles.menu}>
-            <LinhaMenuAdmin
-              icone="◎"
-              titulo="Meus dados"
-              detalhe="Foto e dados da administração"
-              aoTocar={aoAbrirMeusDados}
-            />
-            <View style={styles.divisor} />
-            <LinhaMenuAdmin
-              icone="🔔"
-              titulo="Avisos"
-              detalhe="Pagamentos e avisos da academia"
-              selo={
-                kpis.notificacoes_nao_lidas > 0
-                  ? `${kpis.notificacoes_nao_lidas} novo(s)`
-                  : undefined
+                setConfirmacao({
+                  titulo: 'Sair do app?',
+                  mensagem:
+                    'Você volta para a tela de login neste aparelho.',
+                  icone: '⇥',
+                  textoCancelar: 'Cancelar',
+                  textoConfirmar: 'Sair',
+                  aoConfirmar: () => {
+                    setConfirmacao(null);
+                    setSaindo(true);
+                    void sair().finally(() => setSaindo(false));
+                  },
+                })
               }
-              aoTocar={aoAbrirAvisos}
-            />
-            <View style={styles.divisor} />
-            <LinhaMenuAdmin
-              icone="§"
-              titulo="Privacidade"
-              detalhe="Como seus dados são tratados"
-              aoTocar={() =>
-                void Linking.openURL(`${API_URL}/privacidade/`)}
-            />
-            <View style={styles.divisor} />
-            <LinhaMenuAdmin
-              icone="§"
-              titulo="Termos de uso"
-              detalhe="Regras do WayGym"
-              aoTocar={() => void Linking.openURL(`${API_URL}/termos/`)}
             />
           </Card>
-        </Entrada>
-        <Entrada atraso={350}>
-          <Secao titulo="Segurança" />
-          <Card>
-            <View style={styles.biometriaTopo}>
-              <View style={styles.linhaIcone}>
-                <Text style={styles.linhaIconeTexto}>◎</Text>
-              </View>
-              <View style={styles.linhaTexto}>
-                <Text style={styles.linhaTitulo}>
-                  Desbloqueio por biometria
-                </Text>
-                <Text style={ui.muted}>
-                  {biometriaDisponivel
-                    ? 'Ao abrir o app, pede sua digital/rosto antes de mostrar os dados da academia. Sua senha nunca fica salva no aparelho.'
-                    : 'Este aparelho não tem biometria cadastrada, então o desbloqueio fica indisponível.'}
-                </Text>
-              </View>
-              <Switch
-                value={biometria}
-                disabled={!biometriaDisponivel}
-                onValueChange={(valor) => void alternarBiometria(valor)}
-                trackColor={{ true: colors.accent, false: colors.surfaceAlt }}
-                thumbColor={colors.text}
-              />
-            </View>
-          </Card>
-        </Entrada>
-        <Entrada atraso={420}>
-          <Secao titulo="Notificações" />
-          <Card>
-            <Text style={styles.linhaTitulo}>
-              Notificações neste aparelho
-            </Text>
-            <Text style={ui.muted}>{push.detalhe}</Text>
-            <Botao
-              texto="Verificar notificações"
-              variante="secundario"
-              carregando={verificandoPush}
-              aoTocar={() => {
-                setVerificandoPush(true);
-                void registrarPush()
-                  .then(setPush)
-                  .finally(() => setVerificandoPush(false));
-              }}
-            />
-          </Card>
-        </Entrada>
-        <Entrada atraso={490}>
-          <Botao
-            texto="Sair da conta"
-            variante="perigo"
-            carregando={saindo}
-            aoTocar={() =>
-              setConfirmacao({
-                titulo: 'Sair da conta?',
-                mensagem:
-                  'Você precisará entrar de novo com usuário e senha.',
-                icone: '✕',
-                perigo: true,
-                textoCancelar: 'Cancelar',
-                textoConfirmar: 'Sair',
-                aoConfirmar: () => {
-                  setConfirmacao(null);
-                  setSaindo(true);
-                  void sair().finally(() => setSaindo(false));
-                },
-              })}
-          />
           <Text style={styles.rodape}>
-            WayGym · Gestão Way · v
-            {Constants.expoConfig?.version ?? '1.0.19'}
+            WayGym · app do administrador{'\n'}v
+            {Constants.expoConfig?.version ?? '1.0.20'}
           </Text>
         </Entrada>
       </Tela>
+
+      <ModalGestao
+        kicker={`${academia} · Planos`}
+        titulo="Planos da academia"
+        aberto={modal === 'planos'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => {
+          setModal(null);
+          setModalPlano({
+            plano: null,
+            erros: [],
+            form: { nome: '', valor_mensal: '', matricula: '' },
+          });
+        }}
+        salvando={false}
+        textoSalvar="Novo plano"
+        textoCancelar="Fechar"
+      >
+        <Text style={ui.muted}>
+          Valor mensal e matrícula que alimentam o Pix e o cartão.
+          Toque num plano para editar.
+        </Text>
+        {dados.planos.length === 0 ? (
+          <Text style={ui.muted}>Nenhum plano cadastrado ainda.</Text>
+        ) : (
+          dados.planos.map((plano) => (
+            <Pressable
+              key={plano.id}
+              onPress={() => {
+                setModal(null);
+                setModalPlano({
+                  plano,
+                  erros: [],
+                  form: {
+                    nome: plano.nome,
+                    valor_mensal: String(plano.valor_mensal ?? ''),
+                    matricula: String(plano.matricula ?? ''),
+                  },
+                });
+              }}
+            >
+              <LinhaValor
+                rotulo={plano.nome}
+                valor={`${comReais(plano.valor_mensal_fmt)}/mês${
+                  plano.matricula_fmt
+                    ? ` · matrícula ${comReais(plano.matricula_fmt)}`
+                    : ''
+                }`}
+              />
+            </Pressable>
+          ))
+        )}
+      </ModalGestao>
+
+      <ModalGestao
+        kicker={`${academia} · Relatório`}
+        titulo="Emitir relatório"
+        aberto={modal === 'relatorio'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => {
+          setModal(null);
+          void Linking.openURL(`${API_URL}/relatorio/csv/`);
+        }}
+        salvando={false}
+        textoSalvar="Gerar relatório"
+      >
+        <Text style={ui.muted}>
+          Métricas da academia, carga dos instrutores, mensalidades,
+          avaliação e presença.
+        </Text>
+        <Dropdown
+          rotulo="Período"
+          valor={periodo}
+          aoMudar={setPeriodo}
+          opcoes={[
+            { id: 'mes', rotulo: 'Mês atual' },
+            { id: '30', rotulo: 'Últimos 30 dias' },
+            { id: '90', rotulo: 'Últimos 90 dias' },
+          ]}
+        />
+        <LinhaValor
+          rotulo="Alunos ativos"
+          valor={`${kpis.alunos_ativos} de ${kpis.total_alunos}`}
+        />
+        <LinhaValor
+          rotulo="Faturamento aprovado"
+          valor={comReais(kpis.faturamento_aprovado_fmt)}
+        />
+        <LinhaValor
+          rotulo="Mensalidades pendentes"
+          valor={`${comReais(kpis.mensalidades_pendentes_fmt)} em ${kpis.qtd_pendentes}`}
+        />
+        <LinhaValor
+          rotulo="Aulas experimentais"
+          valor={String(dados.agenda.length)}
+        />
+        <Text style={ui.muted}>
+          O arquivo completo abre na área da academia no site, com a
+          logo da academia.
+        </Text>
+      </ModalGestao>
+
+      <ModalGestao
+        kicker={`${academia} · Importação`}
+        titulo="Importar alunos"
+        aberto={modal === 'importacao'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => {
+          if (!arquivo.trim()) {
+            setErroArquivo(true);
+            return;
+          }
+          setModal(null);
+          void Linking.openURL(`${API_URL}/importacao/`);
+        }}
+        salvando={false}
+        textoSalvar="Conferir importação"
+      >
+        <Text style={ui.muted}>
+          Traga a base de uma planilha ou de outro sistema,
+          conferindo antes de gravar. Nada é gravado antes da sua
+          confirmação.
+        </Text>
+        <Campo
+          rotulo="Arquivo"
+          obrigatorio
+          erro={erroArquivo}
+          valor={arquivo}
+          placeholder="alunos.xlsx"
+          aoMudar={(valor) => {
+            setArquivo(valor);
+            setErroArquivo(false);
+          }}
+        />
+        <Text style={ui.muted}>
+          A conferência do arquivo abre na área da academia no site.
+        </Text>
+      </ModalGestao>
+
+      <ModalGestao
+        kicker={`${academia} · Financeiro`}
+        titulo="Como sua academia recebe"
+        aberto={modal === 'gateway'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() =>
+          void executar(() => api.adminTestarConexaoGateway())
+        }
+        salvando={executando}
+        textoSalvar="Testar conexão"
+        textoCancelar="Fechar"
+      >
+        <Text style={ui.muted}>
+          A mensalidade do aluno cai na conta da sua academia, no
+          gateway que você conectar aqui. Nenhum número de cartão
+          fica guardado no WayGym.
+        </Text>
+        <Dropdown
+          rotulo="Gateway"
+          valor={gatewayAtual}
+          aoMudar={setGatewayEscolhido}
+          opcoes={[
+            { id: 'mercadopago', rotulo: 'Mercado Pago' },
+            { id: 'asaas', rotulo: 'Asaas' },
+            { id: 'pagbank', rotulo: 'PagBank' },
+            { id: 'pagarme', rotulo: 'Pagar.me' },
+            { id: 'stripe', rotulo: 'Stripe' },
+            {
+              id: 'banco_direto',
+              rotulo: 'Banco direto (Pix na sua chave)',
+            },
+          ]}
+        />
+        <Dropdown
+          rotulo="Ambiente"
+          valor={ambienteAtual}
+          aoMudar={setAmbienteEscolhido}
+          opcoes={[
+            { id: 'teste', rotulo: 'Teste' },
+            { id: 'producao', rotulo: 'Produção' },
+          ]}
+        />
+        <LinhaValor
+          rotulo="Status"
+          valor={
+            financeiro?.configurado
+              ? 'Conectado'
+              : 'Conta ainda não conectada'
+          }
+          verde={Boolean(financeiro?.configurado)}
+        />
+        {gatewayAtual !== (financeiro?.gateway ?? '') ||
+        ambienteAtual !== (financeiro?.ambiente ?? 'teste') ? (
+          <Text style={ui.muted}>
+            Trocar gateway ou ambiente e conectar as credenciais é
+            feito no Financeiro do site; aqui você testa a conta já
+            conectada, sem cobrar nada.
+          </Text>
+        ) : null}
+      </ModalGestao>
+
+      <ModalGestao
+        kicker="WayGym · Assinatura"
+        titulo="Assinatura da academia"
+        aberto={modal === 'assinatura'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => setModal(null)}
+        salvando={false}
+        textoSalvar="Fechar"
+        semCancelar
+      >
+        <Text style={ui.muted}>
+          A assinatura do WayGym é separada e não passa pela conta
+          da academia.
+        </Text>
+        {assinatura ? (
+          <>
+            <LinhaValor
+              rotulo="Plano atual"
+              valor={assinatura.plano_saas || '—'}
+            />
+            <LinhaValor
+              rotulo="Valor"
+              valor={
+                assinatura.valor_mensal_fmt
+                  ? `${comReais(assinatura.valor_mensal_fmt)}/mês`
+                  : '—'
+              }
+            />
+            {assinatura.capacidade_alunos ? (
+              <LinhaValor
+                rotulo="Capacidade"
+                valor={`até ${assinatura.capacidade_alunos} alunos`}
+              />
+            ) : null}
+            <LinhaValor
+              rotulo="Status"
+              valor={assinatura.status || '—'}
+            />
+            {assinatura.periodo_fim ? (
+              <LinhaValor
+                rotulo="Renova em"
+                valor={formatarData(assinatura.periodo_fim)}
+              />
+            ) : null}
+            {assinatura.trial_termina_em ? (
+              <LinhaValor
+                rotulo="Teste grátis até"
+                valor={formatarData(assinatura.trial_termina_em)}
+              />
+            ) : null}
+            {assinatura.cobranca_pendente ? (
+              <LinhaValor
+                rotulo="Cobrança pendente"
+                valor={comReais(
+                  assinatura.cobranca_pendente.valor_fmt,
+                )}
+              />
+            ) : null}
+            <Text style={ui.muted}>
+              Pagamento e troca de plano são feitos na área da
+              academia no site.
+            </Text>
+          </>
+        ) : (
+          <Text style={ui.muted}>
+            Assinatura indisponível nesta conta.
+          </Text>
+        )}
+      </ModalGestao>
+
+      <ModalGestao
+        kicker={`${academia} · Privacidade`}
+        titulo="Quem vê o quê"
+        aberto={modal === 'privacidade'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => setModal(null)}
+        salvando={false}
+        textoSalvar="Fechar"
+        semCancelar
+      >
+        <Text style={ui.muted}>Cada papel vê só o que é seu.</Text>
+        <LinhaValor rotulo="Aluno" valor="só os dados dele" />
+        <LinhaValor
+          rotulo="Instrutor"
+          valor="só os alunos dele"
+        />
+        <LinhaValor
+          rotulo="Instrutor vê documento/CPF?"
+          valor="não"
+        />
+        <LinhaValor rotulo="Instrutor vê financeiro?" valor="não" />
+        <LinhaValor
+          rotulo="Pagamento realizado avisa"
+          valor="só você, admin"
+        />
+        <Botao
+          texto="Política de privacidade"
+          variante="secundario"
+          aoTocar={() =>
+            void Linking.openURL(`${API_URL}/privacidade/`)}
+        />
+        <Botao
+          texto="Termos de uso"
+          variante="secundario"
+          aoTocar={() => void Linking.openURL(`${API_URL}/termos/`)}
+        />
+      </ModalGestao>
+
+      <ModalGestao
+        kicker={`${academia} · Configuração`}
+        titulo="Configuração"
+        aberto={modal === 'configuracao'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={() => {
+          setVerificandoPush(true);
+          void registrarPush()
+            .then(setPush)
+            .finally(() => setVerificandoPush(false));
+        }}
+        salvando={verificandoPush}
+        textoSalvar="Verificar notificações"
+        textoCancelar="Fechar"
+      >
+        <Text style={ui.muted}>
+          Conferência nos dois papéis, do mesmo jeito que no app do
+          aluno e do instrutor.
+        </Text>
+        <LinhaValor
+          rotulo="Conferência"
+          valor={`${kpis.alunos_ativos} aluno(s) ativo(s) · ${dados.instrutores.length} instrutor(es) · ${dados.planos.length} plano(s)`}
+        />
+        <LinhaValor
+          rotulo="Notificações push"
+          valor={push.detalhe}
+        />
+        <LinhaValor rotulo="Academia" valor={academia} />
+        <LinhaValor
+          rotulo="Versão do app"
+          valor={`v${Constants.expoConfig?.version ?? '1.0.20'} (admin)`}
+        />
+        <View style={styles.biometriaTopo}>
+          <View style={styles.linhaTexto}>
+            <Text style={styles.linhaTitulo}>
+              Desbloqueio por biometria
+            </Text>
+            <Text style={ui.muted}>
+              {biometriaDisponivel
+                ? 'Ao abrir o app, pede sua digital/rosto antes de mostrar os dados da academia.'
+                : 'Este aparelho não tem biometria cadastrada.'}
+            </Text>
+          </View>
+          <Switch
+            value={biometria}
+            disabled={!biometriaDisponivel}
+            onValueChange={(valor) =>
+              void alternarBiometria(valor)
+            }
+            trackColor={{
+              true: colors.accent,
+              false: colors.surfaceAlt,
+            }}
+            thumbColor={colors.text}
+          />
+        </View>
+        <Botao
+          texto={
+            kpis.notificacoes_nao_lidas > 0
+              ? `Avisos · ${kpis.notificacoes_nao_lidas} novo(s)`
+              : 'Avisos'
+          }
+          variante="secundario"
+          aoTocar={() => {
+            setModal(null);
+            aoAbrirAvisos();
+          }}
+        />
+      </ModalGestao>
+
       <ModalGestao
         titulo={modalPlano?.plano ? 'Editar plano' : 'Novo plano'}
         aberto={modalPlano !== null}
@@ -2189,7 +2608,7 @@ export function AdminMaisScreen({
           setConfirmacao(null);
           setDialogo(null);
         }}
-        carregando={executando}
+        carregando={executando || saindo}
       />
     </>
   );
@@ -2488,6 +2907,42 @@ const styles = StyleSheet.create({
   },
   entradaErro: { borderColor: colors.danger, borderWidth: 2 },
   seletorLinha: { gap: spacing.xs, paddingRight: spacing.md },
+  dropdownCampo: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    minHeight: 54,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  dropdownTexto: { color: colors.text, fontSize: 16, flex: 1 },
+  dropdownPlaceholder: { color: colors.mutedFraco },
+  dropdownSeta: { color: colors.accent, fontSize: 18, fontWeight: '900' },
+  dropdownLista: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  dropdownOpcao: {
+    minHeight: 50,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+  },
+  dropdownOpcaoAtiva: { backgroundColor: colors.surfaceViva },
+  dropdownOpcaoTexto: { color: colors.text, fontSize: 16, flex: 1 },
+  dropdownOpcaoTextoAtivo: { fontWeight: '900' },
+  dropdownCheck: { color: colors.accent, fontSize: 18, fontWeight: '900' },
   modalFundo: {
     flex: 1,
     backgroundColor: 'rgba(5,5,7,0.78)',
@@ -2519,6 +2974,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
+  },
+  linhaValor: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+  },
+  linhaValorTexto: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  linhaValorVerde: { color: colors.success },
+  modalKicker: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
   },
   modalTitulo: { color: colors.text, fontSize: 22, fontWeight: '900' },
   modalFechar: {

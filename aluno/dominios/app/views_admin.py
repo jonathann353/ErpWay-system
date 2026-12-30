@@ -149,10 +149,23 @@ def _aula_json(detalhe, bruta):
     })
 
 
-def _pagamento_json(pagamento):
+def _pagamento_json(pagamento, mapa_alunos):
+    # A tabela pagamentos guarda o aluno em aluno_id/aluno e
+    # nao tem metodo: a tela do app espera aluno_nome/metodo.
+    # Sem aluno_nome o Avatar quebrava e o app fechava ao
+    # abrir o Financeiro com pagamento recente na lista.
+    cod_aluno = (pagamento.get("aluno_id")
+                 or pagamento.get("cod_aluno")
+                 or pagamento.get("aluno"))
     return _serializar({
         "id": pagamento.get("id"),
-        "cod_aluno": pagamento.get("cod_aluno"),
+        "cod_aluno": cod_aluno,
+        "aluno_nome": (
+            mapa_alunos.get(cod_aluno)
+            or mapa_alunos.get(str(cod_aluno))
+            or limpar_none(pagamento.get("aluno_nome"))
+            or "Aluno"),
+        "metodo": limpar_none(pagamento.get("metodo")) or "",
         "valor": pagamento.get("valor"),
         "valor_fmt": formatar_brl(pagamento.get("valor") or 0),
         "status": limpar_none(pagamento.get("status")),
@@ -162,8 +175,14 @@ def _pagamento_json(pagamento):
 
 
 def _recorrencia_json(assinatura, mapa_alunos):
+    rotulo_status = getattr(
+        assinatura, "get_status_display", None)
     return _serializar({
         "id": assinatura.pk,
+        "assinatura_id": assinatura.pk,
+        "status_label": (
+            rotulo_status() if callable(rotulo_status)
+            else assinatura.status),
         "cod_aluno": assinatura.cod_aluno,
         "aluno_nome": mapa_alunos.get(assinatura.cod_aluno)
         or mapa_alunos.get(str(assinatura.cod_aluno)) or "",
@@ -190,8 +209,14 @@ def _financeiro_json(claims, request, mapa_alunos):
         logger.exception("Resumo financeiro ilegivel no app")
         return None
     inadimplencia = servicos_metodos.inadimplencia(academia_id)
+    gateway_atual = resumo.get("gateway") or ""
+    gateway_rotulo = next(
+        (g.get("rotulo") for g in resumo.get("gateways") or []
+         if g.get("nome") == gateway_atual and g.get("rotulo")),
+        gateway_atual)
     return {
-        "gateway": resumo.get("gateway") or "",
+        "gateway": gateway_atual,
+        "gateway_rotulo": gateway_rotulo,
         "ambiente": resumo.get("ambiente") or "",
         "configurado": bool(resumo.get("configurado")),
         "metodos": [{
@@ -248,6 +273,8 @@ def _assinatura_json(claims):
         "periodo_fim": getattr(assinatura, "periodo_fim", None),
         "trial_termina_em": getattr(
             academia, "trial_termina_em", None),
+        "capacidade_alunos": getattr(
+            academia, "limite_alunos_ativos", None),
         "cobranca_pendente": {
             "id": pendente.pk,
             "valor": pendente.valor,
@@ -320,7 +347,7 @@ def inicio(request, claims):
             tela.get("aulas_experimentais_detalhes") or []],
         "agenda_disponivel": bool(tela.get("agenda_disponivel")),
         "pagamentos_recentes": [
-            _pagamento_json(pagamento)
+            _pagamento_json(pagamento, mapa_alunos)
             for pagamento in
             (tela.get("pagamentos_recentes") or [])[:20]
             if isinstance(pagamento, dict)],
@@ -530,6 +557,25 @@ def disparar_cobrancas(request, claims):
         "mensagem": mensagem,
         "resultado": _serializar(resultado),
     })
+
+
+@_com_admin
+def testar_conexao_gateway(request, claims):
+    """Testar conexao do modal Financeiro - gateway (aba Mais):
+    mesma prova do Financeiro web, sem cobrar nada."""
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    academia_id = claims.get("academia_id")
+    if not academia_id:
+        return _erro(
+            "Financeiro disponível só para academia vinculada.",
+            status=403)
+    try:
+        mensagem = gateway_mod.testar_conexao(academia_id)
+    except ErroDominio as erro:
+        return _erro(str(erro), status=erro.status)
+    return _resposta({"ok": True, "mensagem": mensagem})
 
 
 @_com_admin

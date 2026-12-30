@@ -563,7 +563,11 @@ export interface AssinaturaAdmin {
   dia_vencimento: number | null;
   periodo_fim: string | null;
   trial_termina_em: string | null;
-  cobranca_pendente: boolean;
+  cobranca_pendente: {
+    id: number; valor_fmt: string | null;
+    vencimento: string | null;
+  } | null;
+  capacidade_alunos: number | null;
 }
 
 export interface AdminInicio {

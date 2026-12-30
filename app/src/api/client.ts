@@ -939,6 +939,14 @@ export const api = {
   },
 
   // Cobrar agora os vencidos: mesmo ciclo do Financeiro web.
+  adminTestarConexaoGateway: async () => {
+    const resposta = await requisicao<{
+      ok: boolean; mensagem: string;
+    }>('/api/app/v1/admin/financeiro/testar-conexao/', {
+      method: 'POST', body: {},
+    });
+    return resposta;
+  },
   adminDispararCobrancas: async () => {
     const resposta = await requisicao<{
       ok: boolean; mensagem: string;

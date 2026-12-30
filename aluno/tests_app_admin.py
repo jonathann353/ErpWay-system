@@ -119,6 +119,18 @@ class AppAdminDadosTests(AppAdminBase):
             float(dados["kpis"]["faturamento_aprovado"]), 100)
         self.assertIsNotNone(dados["financeiro"])
         self.assertIsNotNone(dados["assinatura"])
+        # Financeiro do app: pagamento recente leva aluno_nome
+        # (sem ele o Avatar quebrava e o app fechava), gateway
+        # leva rotulo e recorrencia leva id/status_label.
+        self.assertTrue(dados["pagamentos_recentes"])
+        for pagamento in dados["pagamentos_recentes"]:
+            self.assertTrue(pagamento["aluno_nome"])
+            self.assertIn("metodo", pagamento)
+        self.assertTrue(dados["financeiro"]["gateway_rotulo"])
+        for recorrencia in dados["financeiro"]["recorrencias"]:
+            self.assertTrue(recorrencia["assinatura_id"])
+            self.assertTrue(recorrencia["status_label"])
+            self.assertTrue(recorrencia["aluno_nome"])
         texto = json.dumps(dados).lower()
         for proibido in ("access_token", "webhook_secret",
                          "segredo", "cifrado"):
@@ -178,6 +190,20 @@ class AppAdminDadosTests(AppAdminBase):
         self.assertIn(
             "1 cobrança(s) de cartão feita(s) agora",
             resposta.json()["mensagem"])
+
+    def test_testar_conexao_gateway_do_modal_mais(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin.gateway_mod, "testar_conexao",
+                    return_value="Mercado Pago: conta da academia "
+                    "respondeu.") as testar:
+            resposta = self.post_token(
+                "app_admin_testar_conexao_gateway", {},
+                par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        testar.assert_called_once_with(self.academia_a.pk)
+        self.assertIn("respondeu", resposta.json()["mensagem"])
 
     def test_push_admin_registra_com_codigo_do_usuario(self):
         par = self.login_admin()

@@ -238,7 +238,7 @@ export function Avatar({
   tamanho?: number;
   fotoUrl?: string | null;
 }) {
-  const iniciais = nome
+  const iniciais = (nome ?? '')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
