@@ -8,9 +8,11 @@ revogado fecha a sessao; segredo de gateway nao sai no
 payload.
 """
 
+import io
 import json
 from unittest.mock import patch
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from aluno.dominios.app import views_admin
@@ -131,6 +133,25 @@ class AppAdminDadosTests(AppAdminBase):
             self.assertTrue(recorrencia["assinatura_id"])
             self.assertTrue(recorrencia["status_label"])
             self.assertTrue(recorrencia["aluno_nome"])
+        # Meus dados do admin: campos de quem esta logado.
+        self.assertEqual(dados["admin"]["usuario"], "admin-a")
+        self.assertIn("email", dados["admin"])
+        self.assertIn("telefone", dados["admin"])
+        self.assertEqual(
+            dados["admin"]["papel_label"],
+            "Administrador da academia")
+        # Financeiro do modal: mesmos campos da tela web.
+        financeiro = dados["financeiro"]
+        for campo in ("public_key", "chave_pix",
+                      "nome_recebedor", "cidade_recebedor",
+                      "pix_automatico_psp_url",
+                      "pix_automatico_chave", "urls_webhook",
+                      "token_configurado",
+                      "assinatura_webhook_configurada"):
+            self.assertIn(campo, financeiro)
+        self.assertTrue(financeiro["urls_webhook"])
+        self.assertTrue(
+            financeiro["metodos"][0]["descricao"])
         texto = json.dumps(dados).lower()
         for proibido in ("access_token", "webhook_secret",
                          "segredo", "cifrado"):
@@ -224,3 +245,86 @@ class AppAdminDadosTests(AppAdminBase):
             self.academia_a.pk, "admin", self.admin_a.pk,
             "android", "t" * 30)
         espiao.assert_called_once()
+
+    def test_salvar_gateway_pelo_mesmo_servico_do_web(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin.gateway_mod, "salvar_configuracao"
+                ) as salvar:
+            resposta = self.post_token(
+                "app_admin_salvar_gateway", {
+                    "gateway": "banco_direto",
+                    "ambiente": "producao",
+                    "chave_pix": "51 99999-0000",
+                    "nome_recebedor": "Academia A",
+                    "cidade_recebedor": "Porto Alegre",
+                    "pix_manual": True,
+                    "cartao_recorrente": False,
+                }, par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        academia, dados, _ator = salvar.call_args.args
+        self.assertEqual(academia.pk, self.academia_a.pk)
+        self.assertEqual(dados["gateway"], "banco_direto")
+        self.assertTrue(dados["pix_manual"])
+        self.assertFalse(dados["cartao_recorrente"])
+        # Campo de segredo vazio mantem o atual no servico.
+        self.assertEqual(dados["access_token"], "")
+
+    def test_importacao_previa_e_confirmar_pelo_servico_do_web(self):
+        from aluno.dominios.core.servicos import Resultado
+        par = self.login_admin()
+        previa = Resultado(dados={
+            "token_previa": "token-teste",
+            "previa": {
+                "resumo": {"linhas": 1, "novos": 1,
+                           "ja_existentes": 0, "erros": 0,
+                           "pendencias": 0},
+                "erros": [], "pendencias": [],
+            },
+        })
+        planilha = SimpleUploadedFile(
+            "alunos.csv", b"tipo;nome\naluno;Maria\n",
+            content_type="text/csv")
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin.servicos_importacao,
+                    "acao_importacao",
+                    return_value=previa) as acao:
+            resposta = self.client.post(
+                reverse("app_admin_importacao_previa"),
+                data={"planilha": planilha},
+                HTTP_AUTHORIZATION=f"Bearer {par['access_token']}")
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(
+            resposta.json()["token_previa"], "token-teste")
+        self.assertEqual(
+            resposta.json()["previa"]["resumo"]["novos"], 1)
+        self.assertEqual(acao.call_args.args[2], "previa")
+        self.assertEqual(
+            acao.call_args.args[4].name, "alunos.csv")
+        confirmada = Resultado(
+            mensagem="Importacao concluida (lote 1).",
+            dados={"redirect": "importacao"})
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin.servicos_importacao,
+                    "acao_importacao",
+                    return_value=confirmada) as acao:
+            resposta = self.post_token(
+                "app_admin_importacao_confirmar",
+                {"token_previa": "token-teste"},
+                par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertIn("concluida", resposta.json()["mensagem"])
+        self.assertEqual(acao.call_args.args[2], "confirmar")
+        self.assertEqual(
+            acao.call_args.args[3]["token_previa"], "token-teste")
+
+    def test_importacao_sem_arquivo_recusa_sem_gravar(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.client.post(
+                reverse("app_admin_importacao_previa"), data={},
+                HTTP_AUTHORIZATION=f"Bearer {par['access_token']}")
+        self.assertEqual(resposta.status_code, 400)

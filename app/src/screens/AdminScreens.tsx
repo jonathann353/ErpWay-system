@@ -12,7 +12,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import Constants from 'expo-constants';
@@ -23,6 +25,7 @@ import type {
   AulaAdmin,
   InstrutorAdmin,
   PlanoAdmin,
+  PreviaImportacaoAdmin,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -76,6 +79,8 @@ function Campo({
   erro = false,
   teclado,
   placeholder,
+  seguro = false,
+  editavel = true,
 }: {
   rotulo: string;
   valor: string;
@@ -84,6 +89,8 @@ function Campo({
   erro?: boolean;
   teclado?: 'default' | 'email-address' | 'phone-pad' | 'numeric';
   placeholder?: string;
+  seguro?: boolean;
+  editavel?: boolean;
 }) {
   return (
     <View style={styles.campo}>
@@ -99,6 +106,8 @@ function Campo({
         placeholder={placeholder}
         placeholderTextColor={colors.mutedFraco}
         autoCapitalize="none"
+        secureTextEntry={seguro}
+        editable={editavel}
       />
       {erro ? (
         <Text style={styles.campoErroTexto}>Confira este campo.</Text>
@@ -1979,10 +1988,16 @@ export function AdminMaisScreen({
     erros: string[];
   } | null>(null);
   const [periodo, setPeriodo] = useState('mes');
-  const [arquivo, setArquivo] = useState('');
+  const [arquivo, setArquivo] = useState<{
+    uri: string; nome: string; tamanho?: number;
+  } | null>(null);
   const [erroArquivo, setErroArquivo] = useState(false);
-  const [gatewayEscolhido, setGatewayEscolhido] = useState('');
-  const [ambienteEscolhido, setAmbienteEscolhido] = useState('');
+  const [previa, setPrevia] =
+    useState<PreviaImportacaoAdmin | null>(null);
+  const [conferindo, setConferindo] = useState(false);
+  const [formGateway, setFormGateway] = useState<Formulario>({});
+  const [metodosGateway, setMetodosGateway] =
+    useState<Record<string, boolean>>({});
   const [biometria, setBiometria] = useState(false);
   const [biometriaDisponivel, setBiometriaDisponivel] =
     useState(false);
@@ -2036,9 +2051,125 @@ export function AdminMaisScreen({
   const financeiro = dados.financeiro;
   const kpis = dados.kpis;
   const academia = dados.admin.academia_nome || 'Sua academia';
-  const gatewayAtual = gatewayEscolhido || financeiro?.gateway || '';
+  const gatewayAtual = formGateway.gateway || financeiro?.gateway || '';
   const ambienteAtual =
-    ambienteEscolhido || financeiro?.ambiente || 'teste';
+    formGateway.ambiente || financeiro?.ambiente || 'teste';
+
+  function abrirGateway() {
+    // Formulario nasce do que esta salvo no servidor; segredo
+    // salvo nunca volta para a tela (campo vazio mantem).
+    setFormGateway({
+      gateway: financeiro?.gateway ?? 'mercadopago',
+      ambiente: financeiro?.ambiente ?? 'teste',
+      access_token: '',
+      public_key: financeiro?.public_key ?? '',
+      webhook_secret: '',
+      chave_pix: financeiro?.chave_pix ?? '',
+      nome_recebedor: financeiro?.nome_recebedor ?? '',
+      cidade_recebedor: financeiro?.cidade_recebedor ?? '',
+      pix_automatico_psp_url:
+        financeiro?.pix_automatico_psp_url ?? '',
+      pix_automatico_chave: financeiro?.pix_automatico_chave ?? '',
+      pix_automatico_token: '',
+    });
+    setMetodosGateway(Object.fromEntries(
+      (financeiro?.metodos ?? []).map(
+        (metodo) => [metodo.nome, metodo.ativo])));
+    setModal('gateway');
+  }
+
+  function gatewayAlterado(): boolean {
+    if (!financeiro) return true;
+    const salvo: Formulario = {
+      gateway: financeiro.gateway,
+      ambiente: financeiro.ambiente,
+      public_key: financeiro.public_key,
+      chave_pix: financeiro.chave_pix,
+      nome_recebedor: financeiro.nome_recebedor,
+      cidade_recebedor: financeiro.cidade_recebedor,
+      pix_automatico_psp_url: financeiro.pix_automatico_psp_url,
+      pix_automatico_chave: financeiro.pix_automatico_chave,
+    };
+    if (Object.entries(salvo).some(
+      ([campo, valor]) => (formGateway[campo] ?? '') !== valor)) {
+      return true;
+    }
+    if (formGateway.access_token || formGateway.webhook_secret
+      || formGateway.pix_automatico_token) return true;
+    return financeiro.metodos.some(
+      (metodo) => Boolean(metodosGateway[metodo.nome]) !== metodo.ativo);
+  }
+
+  function testarGateway() {
+    if (gatewayAlterado()) {
+      setDialogo({
+        titulo: 'Salve primeiro',
+        mensagem:
+          'Você alterou campos ainda não salvos. Toque em ' +
+          'Salvar financeiro e depois em Testar conexão, para ' +
+          'o teste provar a conta que você configurou.',
+        icone: '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+      return;
+    }
+    void executar(() => api.adminTestarConexaoGateway());
+  }
+
+  async function escolherArquivo() {
+    const resultado = await DocumentPicker.getDocumentAsync({
+      type: [
+        'text/csv',
+        'text/comma-separated-values',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel',
+      ],
+      copyToCacheDirectory: true,
+      multiple: false,
+    });
+    const escolhido = resultado.assets?.[0];
+    if (resultado.canceled || !escolhido) return;
+    setArquivo({
+      uri: escolhido.uri,
+      nome: escolhido.name,
+      tamanho: escolhido.size,
+    });
+    setErroArquivo(false);
+    setPrevia(null);
+  }
+
+  async function conferirImportacao() {
+    if (!arquivo) {
+      setErroArquivo(true);
+      return;
+    }
+    if (previa && (previa.previa.resumo.erros ?? 0) === 0) {
+      void executar(
+        () => api.adminImportacaoConfirmar(previa.token_previa),
+        () => {
+          setModal(null);
+          setArquivo(null);
+          setPrevia(null);
+        });
+      return;
+    }
+    setConferindo(true);
+    try {
+      setPrevia(await api.adminImportacaoPrevia(
+        arquivo.uri, arquivo.nome));
+    } catch (e) {
+      setDialogo({
+        titulo: 'Não deu para conferir',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+    } finally {
+      setConferindo(false);
+    }
+  }
 
   function salvarPlano() {
     if (!modalPlano) return;
@@ -2090,7 +2221,7 @@ export function AdminMaisScreen({
             ? `${financeiro.gateway_rotulo ?? financeiro.gateway} conectado à conta da academia`
             : 'Conectar a conta da academia para receber'
         }
-        aoTocar={() => setModal('gateway')}
+        aoTocar={abrirGateway}
       />
     </Card>
   );
@@ -2171,7 +2302,7 @@ export function AdminMaisScreen({
           </Card>
           <Text style={styles.rodape}>
             WayGym · app do administrador{'\n'}v
-            {Constants.expoConfig?.version ?? '1.0.20'}
+            {Constants.expoConfig?.version ?? '1.0.21'}
           </Text>
         </Entrada>
       </Tela>
@@ -2282,36 +2413,113 @@ export function AdminMaisScreen({
         titulo="Importar alunos"
         aberto={modal === 'importacao'}
         aoFechar={() => setModal(null)}
-        aoSalvar={() => {
-          if (!arquivo.trim()) {
-            setErroArquivo(true);
-            return;
-          }
-          setModal(null);
-          void Linking.openURL(`${API_URL}/importacao/`);
-        }}
-        salvando={false}
-        textoSalvar="Conferir importação"
+        aoSalvar={() => void conferirImportacao()}
+        salvando={conferindo || executando}
+        textoSalvar={
+          previa && (previa.previa.resumo.erros ?? 0) === 0
+            ? 'Confirmar importação'
+            : 'Conferir importação'
+        }
       >
         <Text style={ui.muted}>
           Traga a base de uma planilha ou de outro sistema,
           conferindo antes de gravar. Nada é gravado antes da sua
-          confirmação.
+          confirmação. CSV do modelo ou XLSX com abas instrutores,
+          planos e alunos, até 2 MB.
         </Text>
-        <Campo
-          rotulo="Arquivo"
-          obrigatorio
-          erro={erroArquivo}
-          valor={arquivo}
-          placeholder="alunos.xlsx"
-          aoMudar={(valor) => {
-            setArquivo(valor);
-            setErroArquivo(false);
-          }}
-        />
-        <Text style={ui.muted}>
-          A conferência do arquivo abre na área da academia no site.
-        </Text>
+        <View style={styles.campo}>
+          <Text
+            style={[
+              styles.campoRotulo,
+              erroArquivo && styles.campoErroTexto,
+            ]}
+          >
+            Arquivo *
+          </Text>
+          <Pressable
+            style={[
+              styles.dropdownCampo,
+              erroArquivo && styles.entradaErro,
+            ]}
+            onPress={() => void escolherArquivo()}
+            accessibilityRole="button"
+            accessibilityLabel="Escolher arquivo da planilha"
+          >
+            <Text
+              style={[
+                styles.dropdownTexto,
+                !arquivo && styles.dropdownPlaceholder,
+              ]}
+              numberOfLines={1}
+            >
+              {arquivo
+                ? arquivo.nome
+                : 'Toque para escolher a planilha'}
+            </Text>
+            <Text style={styles.dropdownSeta}>⇩</Text>
+          </Pressable>
+          {erroArquivo ? (
+            <Text style={styles.campoErroTexto}>
+              Escolha o arquivo no gerenciador de arquivos.
+            </Text>
+          ) : null}
+          {arquivo?.tamanho ? (
+            <Text style={ui.muted}>
+              {(arquivo.tamanho / 1024).toFixed(0)} KB · toque de
+              novo para trocar o arquivo
+            </Text>
+          ) : null}
+        </View>
+        {previa ? (
+          <>
+            <LinhaValor
+              rotulo="Prévia — nada gravado ainda"
+              valor={`${previa.previa.resumo.linhas ?? 0} linha(s)`}
+            />
+            <LinhaValor
+              rotulo="Novos"
+              valor={String(previa.previa.resumo.novos ?? 0)}
+            />
+            <LinhaValor
+              rotulo="Já existentes"
+              valor={String(previa.previa.resumo.ja_existentes ?? 0)}
+            />
+            <LinhaValor
+              rotulo="Erros"
+              valor={String(previa.previa.resumo.erros ?? 0)}
+            />
+            <LinhaValor
+              rotulo="Pendências (entra e completa depois)"
+              valor={String(previa.previa.resumo.pendencias ?? 0)}
+            />
+            {previa.previa.erros.map((erro, indice) => (
+              <Text
+                key={`erro-${indice}`}
+                style={styles.campoErroTexto}
+              >
+                Linha {erro.linha ?? '—'} · {erro.tipo} ·{' '}
+                {erro.campo}: {erro.mensagem}
+              </Text>
+            ))}
+            {previa.previa.pendencias.map((pendencia, indice) => (
+              <Text key={`pendencia-${indice}`} style={ui.muted}>
+                Linha {pendencia.linha ?? '—'} · {pendencia.tipo} ·{' '}
+                {pendencia.campo}: {pendencia.mensagem}
+              </Text>
+            ))}
+            {(previa.previa.resumo.erros ?? 0) > 0 ? (
+              <Text style={ui.muted}>
+                Corrija a planilha e escolha o arquivo de novo
+                para conferir outra vez.
+              </Text>
+            ) : (
+              <Text style={ui.muted}>
+                Grava em lote: ou entra tudo, ou nada. Acesso dos
+                importados nasce por convite, sem senha migrada.
+              </Text>
+            )}
+          </>
+        ) : null}
       </ModalGestao>
 
       <ModalGestao
@@ -2320,21 +2528,34 @@ export function AdminMaisScreen({
         aberto={modal === 'gateway'}
         aoFechar={() => setModal(null)}
         aoSalvar={() =>
-          void executar(() => api.adminTestarConexaoGateway())
-        }
+          void executar(
+            () => api.adminSalvarGateway({
+              ...formGateway,
+              ...metodosGateway,
+            }),
+            () => setModal(null),
+          )}
         salvando={executando}
-        textoSalvar="Testar conexão"
+        textoSalvar="Salvar financeiro"
         textoCancelar="Fechar"
       >
         <Text style={ui.muted}>
           A mensalidade do aluno cai na conta da sua academia, no
-          gateway que você conectar aqui. Nenhum número de cartão
-          fica guardado no WayGym.
+          gateway que você conectar aqui. A assinatura do WayGym é
+          separada e não passa por esta conta. Nenhum número de
+          cartão fica guardado no WayGym.
         </Text>
+        {financeiro?.oauth_conectado ? (
+          <Text style={ui.muted}>
+            Conta Mercado Pago da academia conectada por
+            autorização. A mensalidade do aluno cai direto nela.
+          </Text>
+        ) : null}
         <Dropdown
           rotulo="Gateway"
           valor={gatewayAtual}
-          aoMudar={setGatewayEscolhido}
+          aoMudar={(valor) =>
+            setFormGateway({ ...formGateway, gateway: valor })}
           opcoes={[
             { id: 'mercadopago', rotulo: 'Mercado Pago' },
             { id: 'asaas', rotulo: 'Asaas' },
@@ -2347,10 +2568,16 @@ export function AdminMaisScreen({
             },
           ]}
         />
+        <Text style={ui.muted}>
+          Mercado Pago e Stripe conectam por autorização no site;
+          Asaas, PagBank e Pagar.me pela chave da conta abaixo;
+          banco direto recebe Pix na sua chave, sem intermediário.
+        </Text>
         <Dropdown
           rotulo="Ambiente"
           valor={ambienteAtual}
-          aoMudar={setAmbienteEscolhido}
+          aoMudar={(valor) =>
+            setFormGateway({ ...formGateway, ambiente: valor })}
           opcoes={[
             { id: 'teste', rotulo: 'Teste' },
             { id: 'producao', rotulo: 'Produção' },
@@ -2359,20 +2586,162 @@ export function AdminMaisScreen({
         <LinhaValor
           rotulo="Status"
           valor={
-            financeiro?.configurado
+            financeiro?.configurado || financeiro?.oauth_conectado
               ? 'Conectado'
               : 'Conta ainda não conectada'
           }
-          verde={Boolean(financeiro?.configurado)}
+          verde={Boolean(
+            financeiro?.configurado || financeiro?.oauth_conectado)}
         />
-        {gatewayAtual !== (financeiro?.gateway ?? '') ||
-        ambienteAtual !== (financeiro?.ambiente ?? 'teste') ? (
-          <Text style={ui.muted}>
-            Trocar gateway ou ambiente e conectar as credenciais é
-            feito no Financeiro do site; aqui você testa a conta já
-            conectada, sem cobrar nada.
-          </Text>
-        ) : null}
+        <Text style={styles.linhaTitulo}>
+          Conectar pela chave da conta / banco direto
+        </Text>
+        <Campo
+          rotulo="Access Token da academia"
+          seguro
+          valor={formGateway.access_token ?? ''}
+          placeholder={
+            financeiro?.token_configurado
+              ? 'Já configurado — cole para trocar'
+              : 'Cole o token da conta da academia'
+          }
+          aoMudar={(valor) =>
+            setFormGateway({ ...formGateway, access_token: valor })}
+        />
+        <Campo
+          rotulo="Public Key"
+          valor={formGateway.public_key ?? ''}
+          placeholder="Public Key da aplicação"
+          aoMudar={(valor) =>
+            setFormGateway({ ...formGateway, public_key: valor })}
+        />
+        <Campo
+          rotulo="Segredo do webhook"
+          seguro
+          valor={formGateway.webhook_secret ?? ''}
+          placeholder={
+            financeiro?.assinatura_webhook_configurada
+              ? 'Já configurado — cole para trocar; vazio mantém'
+              : 'Cole para trocar; vazio mantém'
+          }
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, webhook_secret: valor })}
+        />
+        <Campo
+          rotulo="Banco direto — chave Pix da academia"
+          valor={formGateway.chave_pix ?? ''}
+          placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"
+          aoMudar={(valor) =>
+            setFormGateway({ ...formGateway, chave_pix: valor })}
+        />
+        <Text style={ui.muted}>
+          Celular pode digitar só DDD + número: o +55 entra
+          automático ao salvar.
+        </Text>
+        <Campo
+          rotulo="Banco direto — nome do recebedor"
+          valor={formGateway.nome_recebedor ?? ''}
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, nome_recebedor: valor })}
+        />
+        <Campo
+          rotulo="Banco direto — cidade"
+          valor={formGateway.cidade_recebedor ?? ''}
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, cidade_recebedor: valor })}
+        />
+        <Text style={styles.linhaTitulo}>
+          Formas de pagamento aceitas
+        </Text>
+        {(financeiro?.metodos ?? []).map((metodo) => (
+          <View key={metodo.nome} style={styles.biometriaTopo}>
+            <View style={styles.linhaTexto}>
+              <Text style={styles.linhaTitulo}>{metodo.rotulo}</Text>
+              <Text style={ui.muted}>{metodo.descricao}</Text>
+            </View>
+            <Switch
+              value={Boolean(metodosGateway[metodo.nome])}
+              onValueChange={(valor) =>
+                setMetodosGateway({
+                  ...metodosGateway, [metodo.nome]: valor })}
+              trackColor={{
+                true: colors.accent,
+                false: colors.surfaceAlt,
+              }}
+              thumbColor={colors.text}
+            />
+          </View>
+        ))}
+        <Text style={ui.muted}>
+          Método marcado só cobra com a conta da academia
+          conectada. Salve e toque Testar conexão para provar a
+          conta sem cobrar nada. Pix Automático usa o PSP da
+          academia: preencha URL da API Pix, chave Pix e token do
+          PSP abaixo.
+        </Text>
+        <Campo
+          rotulo="Pix Automático — URL da API Pix do PSP"
+          valor={formGateway.pix_automatico_psp_url ?? ''}
+          placeholder="https://api-pix.seubanco.com.br"
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, pix_automatico_psp_url: valor })}
+        />
+        <Campo
+          rotulo="Pix Automático — chave Pix da academia"
+          valor={formGateway.pix_automatico_chave ?? ''}
+          placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, pix_automatico_chave: valor })}
+        />
+        <Campo
+          rotulo="Pix Automático — token do PSP"
+          seguro
+          valor={formGateway.pix_automatico_token ?? ''}
+          placeholder={
+            financeiro?.pix_automatico_configurado
+              ? 'Já configurado — cole para trocar'
+              : 'Cole o token OAuth do PSP'
+          }
+          aoMudar={(valor) =>
+            setFormGateway({
+              ...formGateway, pix_automatico_token: valor })}
+        />
+        <Botao
+          texto="Testar conexão"
+          variante="secundario"
+          carregando={executando}
+          aoTocar={testarGateway}
+        />
+        <Text style={styles.linhaTitulo}>URL do webhook</Text>
+        <Text style={ui.muted}>
+          Cole a URL do gateway da sua academia no painel dele, em
+          Webhooks, como URL de produção. É por ela que o gateway
+          avisa o WayGym que o aluno pagou e a mensalidade baixa
+          sozinha. A assinatura secreta gerada lá vai no campo
+          Segredo do webhook acima.
+        </Text>
+        {(financeiro?.urls_webhook ?? []).map((item) => (
+          <View key={item.nome} style={styles.campo}>
+            <Text style={styles.campoRotulo}>
+              {item.rotulo}
+              {item.atual ? ' · Atual' : ''}
+            </Text>
+            <Text style={ui.muted} selectable>
+              {item.url}
+            </Text>
+            <Botao
+              texto="Copiar"
+              variante="secundario"
+              aoTocar={() =>
+                void Clipboard.setStringAsync(item.url)}
+            />
+          </View>
+        ))}
       </ModalGestao>
 
       <ModalGestao
@@ -2513,7 +2882,7 @@ export function AdminMaisScreen({
         <LinhaValor rotulo="Academia" valor={academia} />
         <LinhaValor
           rotulo="Versão do app"
-          valor={`v${Constants.expoConfig?.version ?? '1.0.20'} (admin)`}
+          valor={`v${Constants.expoConfig?.version ?? '1.0.21'} (admin)`}
         />
         <View style={styles.biometriaTopo}>
           <View style={styles.linhaTexto}>
@@ -2620,6 +2989,7 @@ export function AdminMeusDadosScreen() {
   const { atualizarFoto } = useAuth();
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [conferenciaAberta, setConferenciaAberta] = useState(false);
 
   async function trocarFoto() {
     const permissao =
@@ -2750,18 +3120,124 @@ export function AdminMeusDadosScreen() {
         </Entrada>
         <Entrada atraso={70}>
           <Card>
-            <Text style={styles.linhaTitulo}>Conferência</Text>
-            <Text style={ui.muted}>
-              {dados.kpis.alunos_ativos} aluno(s) ativo(s) ·{' '}
-              {dados.instrutores.length} instrutor(es) ·{' '}
-              {dados.planos.length} plano(s) · {dados.agenda.length}{' '}
-              aula(s) experimental(is). Cadastros, convites e
-              exclusões são gerenciados nas abas Alunos e Agenda,
-              sempre dentro da sua área.
-            </Text>
+            <Text style={styles.linhaTitulo}>Seus dados</Text>
+            <Campo
+              rotulo="Nome"
+              valor={dados.admin.nome}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Usuário"
+              valor={dados.admin.usuario}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="E-mail"
+              valor={dados.admin.email}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Telefone da academia"
+              valor={dados.admin.telefone}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Papel"
+              valor={dados.admin.papel_label}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Academia"
+              valor={dados.admin.academia_nome}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Plano WayGym"
+              valor={dados.admin.plano_saas ?? ''}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            <Campo
+              rotulo="Status da academia"
+              valor={dados.admin.status_academia_label}
+              editavel={false}
+              aoMudar={() => undefined}
+            />
+            {dados.admin.admin_desde ? (
+              <Campo
+                rotulo="Administrador desde"
+                valor={formatarData(dados.admin.admin_desde)}
+                editavel={false}
+                aoMudar={() => undefined}
+              />
+            ) : null}
+          </Card>
+        </Entrada>
+        <Entrada atraso={140}>
+          <Card style={styles.menu}>
+            <LinhaMenuAdmin
+              icone="✓"
+              titulo="Conferência"
+              detalhe="Métricas da academia em janela própria"
+              aoTocar={() => setConferenciaAberta(true)}
+            />
           </Card>
         </Entrada>
       </Tela>
+      <ModalGestao
+        kicker={`${dados.admin.academia_nome} · Conferência`}
+        titulo="Conferência da academia"
+        aberto={conferenciaAberta}
+        aoFechar={() => setConferenciaAberta(false)}
+        aoSalvar={() => setConferenciaAberta(false)}
+        salvando={false}
+        textoSalvar="Fechar"
+        semCancelar
+      >
+        <Text style={ui.muted}>
+          Métricas da sua academia, só dela. Cadastros, convites e
+          exclusões são gerenciados nas abas Alunos e Agenda,
+          sempre dentro da sua área.
+        </Text>
+        <LinhaValor
+          rotulo="Alunos ativos"
+          valor={`${dados.kpis.alunos_ativos} de ${dados.kpis.total_alunos}`}
+        />
+        <LinhaValor
+          rotulo="Alunos inativos"
+          valor={String(dados.kpis.total_inativos)}
+        />
+        <LinhaValor
+          rotulo="Instrutores"
+          valor={String(dados.instrutores.length)}
+        />
+        <LinhaValor
+          rotulo="Planos"
+          valor={String(dados.planos.length)}
+        />
+        <LinhaValor
+          rotulo="Aulas experimentais"
+          valor={String(dados.agenda.length)}
+        />
+        <LinhaValor
+          rotulo="Faturamento aprovado"
+          valor={comReais(dados.kpis.faturamento_aprovado_fmt)}
+        />
+        <LinhaValor
+          rotulo="Mensalidades pendentes"
+          valor={`${comReais(dados.kpis.mensalidades_pendentes_fmt)} em ${dados.kpis.qtd_pendentes}`}
+        />
+        <LinhaValor
+          rotulo="Avisos não lidos"
+          valor={String(dados.kpis.notificacoes_nao_lidas)}
+        />
+      </ModalGestao>
       <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
     </>
   );

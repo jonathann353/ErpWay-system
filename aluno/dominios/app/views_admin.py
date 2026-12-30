@@ -13,8 +13,12 @@ Uma chamada de abertura (inicio) alimenta as cinco abas da
 previa aprovada (Inicio, Alunos, Financeiro, Agenda, Mais);
 cada acao devolve a mensagem do servico e o app recarrega.
 Segredo de gateway nunca sai daqui: o Financeiro do app
-mostra gateway/metodos/recorrencias e dispara a cobranca,
-configurar credencial continua na tela web.
+mostra os mesmos campos da tela web (gateway, ambiente,
+credenciais como campo vazio para colar/trocar, metodos,
+banco direto, Pix Automatico e URL do webhook), salva pelo
+mesmo servico e dispara a cobranca. Importacao abre o
+gerenciador de arquivos do celular e confere/confirma pelo
+mesmo servico da tela web, sem gravar antes da confirmacao.
 """
 
 import logging
@@ -23,6 +27,7 @@ from django.conf import settings
 from django.http import HttpResponse
 
 from ..academia import servicos as academia_servicos
+from ..academia import servicos_importacao
 from ..contas import servicos as contas_servicos
 from ..core import base, imagens, servicos_notificacoes
 from ..core.base import formatar_brl, limpar_none
@@ -50,17 +55,59 @@ def _foto_admin_url(claims):
     return ""
 
 
+def _usuario_admin(claims):
+    """Conta logada (auth_user) ou None; nunca derruba a tela."""
+    try:
+        from django.contrib.auth import get_user_model
+        return get_user_model().objects.using(
+            gateway_mod._alias()).filter(
+                pk=claims.get("sub")).first()
+    except Exception:
+        logger.exception("Conta do admin ilegivel no app")
+        return None
+
+
 def _admin_json(claims):
     academia = _academia(claims.get("academia_id"))
-    return {
-        "nome": claims.get("nome") or "",
-        "academia_nome": claims.get("academia_nome") or "",
+    usuario = _usuario_admin(claims)
+    vinculo_desde = None
+    if claims.get("academia_id"):
+        try:
+            from ...models_plataforma import VinculoAcademia
+            from ..contas import convites
+            vinculo = VinculoAcademia.ativo_do_usuario(
+                claims.get("sub"), papel="admin",
+                using=convites.alias())
+            vinculo_desde = getattr(vinculo, "criado_em", None)
+        except Exception:
+            logger.exception("Vinculo do admin ilegivel no app")
+    nome_conta = ""
+    if usuario is not None:
+        nome_conta = " ".join(
+            parte for parte in (
+                getattr(usuario, "first_name", ""),
+                getattr(usuario, "last_name", "")) if parte).strip()
+    return _serializar({
+        "nome": claims.get("nome") or nome_conta or "",
+        "usuario": getattr(usuario, "username", "") or "",
+        "email": (getattr(usuario, "email", "")
+                  or getattr(academia, "email_responsavel", "")
+                  or ""),
+        "telefone": getattr(academia, "telefone", "") or "",
+        "papel_label": "Administrador da academia",
+        "admin_desde": vinculo_desde or getattr(
+            usuario, "date_joined", None),
+        "academia_nome": claims.get("academia_nome")
+        or getattr(academia, "nome", "") or "",
         "foto_url": _foto_admin_url(claims),
         "somente_leitura": bool(
             getattr(academia, "somente_leitura", False)),
         "plano_saas": getattr(academia, "plano_saas", "") or "",
         "status_academia": getattr(academia, "status", "") or "",
-    }
+        "status_academia_label": (
+            academia.status_efetivo_rotulo
+            if academia is not None else ""),
+    })
 
 
 def _aluno_json(aluno, mapa_planos):
@@ -214,14 +261,40 @@ def _financeiro_json(claims, request, mapa_alunos):
         (g.get("rotulo") for g in resumo.get("gateways") or []
          if g.get("nome") == gateway_atual and g.get("rotulo")),
         gateway_atual)
+    oauth = resumo.get("oauth") or {}
     return {
         "gateway": gateway_atual,
         "gateway_rotulo": gateway_rotulo,
         "ambiente": resumo.get("ambiente") or "",
         "configurado": bool(resumo.get("configurado")),
+        # Campos da tela web do Financeiro, sem valor de
+        # segredo: credencial salva vira so o aviso de que ja
+        # existe; colar outra troca, vazio mantem.
+        "token_configurado": bool(resumo.get("configurado")),
+        "assinatura_webhook_configurada": bool(
+            resumo.get("webhook_configurado")),
+        "public_key": resumo.get("public_key") or "",
+        "chave_pix": resumo.get("chave_pix") or "",
+        "nome_recebedor": resumo.get("nome_recebedor") or "",
+        "cidade_recebedor": resumo.get("cidade_recebedor") or "",
+        "pix_automatico_psp_url": resumo.get(
+            "pix_automatico_psp_url") or "",
+        "pix_automatico_chave": resumo.get(
+            "pix_automatico_chave") or "",
+        "pix_automatico_configurado": bool(
+            resumo.get("pix_automatico_configurado")),
+        "oauth_conectado": bool(oauth.get("conectado")),
+        "oauth_disponivel": bool(oauth.get("disponivel")),
+        "urls_webhook": [{
+            "nome": item.get("nome") or "",
+            "rotulo": item.get("rotulo") or "",
+            "atual": bool(item.get("atual")),
+            "url": item.get("url") or "",
+        } for item in resumo.get("urls_webhook") or []],
         "metodos": [{
             "nome": metodo.get("nome") or "",
             "rotulo": metodo.get("rotulo") or "",
+            "descricao": metodo.get("descricao") or "",
             "ativo": bool(metodo.get("ativo")),
         } for metodo in resumo.get("metodos") or []],
         "recorrencias": [
@@ -576,6 +649,112 @@ def testar_conexao_gateway(request, claims):
     except ErroDominio as erro:
         return _erro(str(erro), status=erro.status)
     return _resposta({"ok": True, "mensagem": mensagem})
+
+
+@_com_admin
+def salvar_gateway(request, claims):
+    """Salvar financeiro do modal: mesmo servico da tela web.
+
+    Segredo vazio mantem o atual; colado, troca. Metodo so
+    vale com a conta conectada, como no web.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    academia = _academia(claims.get("academia_id"))
+    if academia is None:
+        return _erro(
+            "Financeiro disponível só para academia vinculada.",
+            status=403)
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    _contexto_admin(claims, request).exigir_escrita()
+    campos = (
+        "gateway", "ambiente", "public_key", "access_token",
+        "webhook_secret", "pix_automatico_psp_url",
+        "pix_automatico_chave", "pix_automatico_token",
+        "chave_pix", "nome_recebedor", "cidade_recebedor")
+    formulario = {
+        campo: str(dados.get(campo) or "") for campo in campos}
+    for nome, _rotulo, _ok, _descricao in gateway_mod.METODOS:
+        formulario[nome] = bool(dados.get(nome))
+    try:
+        gateway_mod.salvar_configuracao(
+            academia, formulario, _usuario_admin(claims))
+    except ErroDominio as erro:
+        return _erro(str(erro), status=erro.status)
+    except Exception:
+        logger.exception("Salvar gateway do app falhou")
+        return _erro(
+            "Não foi possível salvar agora. Nada foi salvo "
+            "pela metade; tente de novo.", status=500)
+    return _resposta({
+        "ok": True,
+        "mensagem": "Configuração financeira salva. Toque em "
+                    "Testar conexão para provar a conta, sem "
+                    "cobrar nada.",
+    })
+
+
+def _importacao(request, claims, acao):
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    academia = _academia(claims.get("academia_id"))
+    if academia is None:
+        return _erro(
+            "Importação disponível só para academia vinculada.",
+            status=403)
+    contexto = _contexto_admin(claims, request)
+    if acao == "previa":
+        arquivo = request.FILES.get("planilha")
+        if arquivo is None:
+            return _erro(
+                "Escolha o arquivo da planilha para conferir.")
+        dados_post = {}
+    else:
+        arquivo = None
+        try:
+            dados_post = _corpo(request)
+        except ValueError:
+            return _erro("Dados inválidos.")
+    try:
+        resultado = servicos_importacao.acao_importacao(
+            contexto, academia, acao, dados_post, arquivo,
+            _usuario_admin(claims))
+    except ErroDominio as erro:
+        return _erro(str(erro), status=erro.status)
+    if acao == "previa":
+        previa = resultado.dados.get("previa") or {}
+        return _resposta({
+            "ok": True,
+            "mensagem": "Prévia pronta: nada foi gravado ainda.",
+            "token_previa": resultado.dados.get(
+                "token_previa") or "",
+            "previa": _serializar({
+                "resumo": previa.get("resumo") or {},
+                "erros": (previa.get("erros") or [])[:50],
+                "pendencias": (previa.get("pendencias") or [])[:50],
+            }),
+        })
+    return _resposta({
+        "ok": True,
+        "mensagem": resultado.mensagem or "Importação concluída.",
+    })
+
+
+@_com_admin
+def importacao_previa(request, claims):
+    """Arquivo escolhido no celular: previa, nada gravado."""
+    return _importacao(request, claims, "previa")
+
+
+@_com_admin
+def importacao_confirmar(request, claims):
+    """Confirmacao da previa conferida: grava em lote."""
+    return _importacao(request, claims, "confirmar")
 
 
 @_com_admin

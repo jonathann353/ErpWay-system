@@ -282,6 +282,8 @@ def resumo_para_admin(academia_id, base=""):
         "gateway": config.gateway if config else "mercadopago",
         "ambiente": config.ambiente if config else "teste",
         "configurado": bool(config and config.configurado),
+        "webhook_configurado": bool(
+            config and config.webhook_secret_cifrado),
         "origem": origem,
         "public_key": config.public_key if config else "",
         "pix_automatico_psp_url": (

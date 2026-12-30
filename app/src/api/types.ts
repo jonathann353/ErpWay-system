@@ -545,7 +545,23 @@ export interface FinanceiroAdmin {
   gateway_rotulo: string;
   ambiente: string;
   configurado: boolean;
-  metodos: { nome: string; rotulo: string; ativo: boolean }[];
+  token_configurado: boolean;
+  assinatura_webhook_configurada: boolean;
+  public_key: string;
+  chave_pix: string;
+  nome_recebedor: string;
+  cidade_recebedor: string;
+  pix_automatico_psp_url: string;
+  pix_automatico_chave: string;
+  pix_automatico_configurado: boolean;
+  oauth_conectado: boolean;
+  oauth_disponivel: boolean;
+  urls_webhook: {
+    nome: string; rotulo: string; atual: boolean; url: string;
+  }[];
+  metodos: {
+    nome: string; rotulo: string; descricao: string; ativo: boolean;
+  }[];
   recorrencias: RecorrenciaAdmin[];
   inadimplencia: {
     cobrancas: {
@@ -573,9 +589,15 @@ export interface AssinaturaAdmin {
 export interface AdminInicio {
   papel: PapelApp;
   admin: UsuarioResumo & {
+    usuario: string;
+    email: string;
+    telefone: string;
+    papel_label: string;
+    admin_desde: string | null;
     somente_leitura: boolean;
     plano_saas: string | null;
     status_academia: string | null;
+    status_academia_label: string;
   };
   kpis: {
     alunos_ativos: number;
@@ -620,4 +642,24 @@ export interface AcaoAdminResposta {
   ok: boolean;
   mensagem: string;
   dados: { nivel?: string; convite?: string; aviso_email?: string };
+}
+
+export interface PreviaImportacaoAdmin {
+  ok: boolean;
+  mensagem: string;
+  token_previa: string;
+  previa: {
+    resumo: {
+      linhas?: number; novos?: number; ja_existentes?: number;
+      erros?: number; pendencias?: number;
+    };
+    erros: {
+      linha: number | null; tipo: string; campo: string;
+      mensagem: string; nome?: string;
+    }[];
+    pendencias: {
+      linha: number | null; tipo: string; campo: string;
+      mensagem: string; nome?: string;
+    }[];
+  };
 }

@@ -33,6 +33,7 @@ import type {
   AdminEu,
   AdminInicio,
   AcaoAdminResposta,
+  PreviaImportacaoAdmin,
 } from './types';
 
 // Endereço da API, nesta ordem:
@@ -464,6 +465,70 @@ async function requisicaoFoto(
       (detalhe ? ` (${detalhe})` : ''),
     0,
   );
+}
+
+
+/** Upload de arquivo (planilha da importacao), mesmo cuidado
+ * da foto: File do expo-file-system no FormData do SDK 58,
+ * renova o access token vencido e reenvia uma vez. */
+async function requisicaoArquivo<T>(
+  caminho: string,
+  campo: string,
+  uri: string,
+  nomeArquivo: string,
+): Promise<T> {
+  let jaRenovou = false;
+  let ultimoErro: unknown = null;
+  for (let tentativa = 0; tentativa < 3; tentativa += 1) {
+    if (tentativa > 0) {
+      await new Promise((resolver) =>
+        setTimeout(resolver, tentativa * 2500));
+    }
+    const formulario = new FormData();
+    formulario.append(campo, new File(uri), nomeArquivo);
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), 90000);
+    let resposta: Response;
+    try {
+      resposta = await fetch(`${API_URL}${caminho}`, {
+        method: 'POST',
+        headers: { ...cabecalhoAutorizacao() },
+        body: formulario,
+        signal: controle.signal,
+      });
+    } catch (erro) {
+      ultimoErro = erro;
+      continue;
+    } finally {
+      clearTimeout(relogio);
+    }
+    const dados = (await resposta.json().catch(() => null)) as
+      | (T & { erro?: string })
+      | null;
+    if (resposta.status === 401 && !jaRenovou) {
+      jaRenovou = true;
+      const renovacao = await renovarTokens();
+      if (renovacao === 'ok') continue;
+      if (renovacao === 'temporaria') {
+        throw new ApiError(
+          'Sem conexão para conferir o arquivo. Tente de novo.',
+          503, 'temporario');
+      }
+      await limparTokens();
+      aoExpirarSessao?.();
+      throw new ApiError('Sua sessão expirou. Entre novamente.', 401);
+    }
+    if (!resposta.ok) {
+      throw new ApiError(
+        dados?.erro ?? `Erro ${resposta.status}. Tente de novo.`,
+        resposta.status);
+    }
+    return dados as T;
+  }
+  const detalhe = ultimoErro instanceof Error ? ultimoErro.message : '';
+  throw new ApiError(
+    'Sem conexão para enviar o arquivo. Tente de novo.' +
+      (detalhe ? ` (${detalhe})` : ''), 0);
 }
 
 /** Download autenticado em texto (exportar meus dados). */
@@ -945,6 +1010,30 @@ export const api = {
     }>('/api/app/v1/admin/financeiro/testar-conexao/', {
       method: 'POST', body: {},
     });
+    return resposta;
+  },
+  // Salvar financeiro do modal: mesmos campos da tela web;
+  // segredo vazio mantem o atual no servidor.
+  adminSalvarGateway: async (dados: Record<string, unknown>) => {
+    const resposta = await requisicao<{
+      ok: boolean; mensagem: string;
+    }>('/api/app/v1/admin/financeiro/salvar/', {
+      method: 'POST', body: dados,
+    });
+    invalidarCache('admin-inicio', 'notificacoes');
+    return resposta;
+  },
+  adminImportacaoPrevia: (uri: string, nomeArquivo: string) =>
+    requisicaoArquivo<PreviaImportacaoAdmin>(
+      '/api/app/v1/admin/importacao/previa/',
+      'planilha', uri, nomeArquivo),
+  adminImportacaoConfirmar: async (tokenPrevia: string) => {
+    const resposta = await requisicao<{
+      ok: boolean; mensagem: string;
+    }>('/api/app/v1/admin/importacao/confirmar/', {
+      method: 'POST', body: { token_previa: tokenPrevia },
+    });
+    invalidarCache('admin-inicio', 'notificacoes');
     return resposta;
   },
   adminDispararCobrancas: async () => {
