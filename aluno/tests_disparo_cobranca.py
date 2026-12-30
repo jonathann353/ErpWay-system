@@ -202,6 +202,109 @@ class DisparoAdminTests(DisparoBase):
         self.assertEqual(corpo["token"], "tok-1")
         self.assertEqual(corpo["payer"]["id"], "cust-1")
 
+    def test_disparo_cobra_mesmo_com_ciclo_agendado(self):
+        # Segundo disparo do Jonathan (2026-12-30): o ciclo
+        # agendado no provedor ja estava espelhado pendente e
+        # o disparo voltava zero sem erro, sem cobrar.
+        hoje = timezone.localdate()
+        assinatura = self._cartao(proxima=hoje)
+        agendada = CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=7, metodo="cartao_recorrente",
+            competencia=hoje.strftime("%Y%m"),
+            valor=Decimal("149.90"), vencimento=hoje,
+            status="pendente", provedor_id="auth-1",
+            referencia_externa=(
+                f"erpway-ciclo-{assinatura.pk}-auth-1"))
+        pre = {"id": "pre-1", "status": "authorized",
+               "card_id": "card-1", "payment_method_id": "master"}
+        transporte = TransporteFake(
+            dict(pre),
+            {"results": [{"id": "auth-1", "status": "scheduled",
+                          "payment": {}}]},
+            dict(pre),
+            {"results": [{"id": "cust-1", "cards": [
+                {"id": "card-1", "last_four_digits": "3311",
+                 "payment_method": {"id": "master"}}]}]},
+            {"status": "paused"}, {"id": "tok-1"},
+            {"id": 9003, "status": "approved"},
+            {"status": "authorized"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["erros"], [])
+        self.assertEqual(resultado["cartao_cobradas"], 1)
+        agendada.refresh_from_db()
+        self.assertEqual(agendada.status, "cancelada")
+        manual = CobrancaAluno.objects.get(
+            referencia_externa__startswith=(
+                "erpway-ciclo-manual-"))
+        self.assertEqual(manual.status, "paga")
+        assinatura.refresh_from_db()
+        self.assertGreater(assinatura.proxima_cobranca, hoje)
+
+    def test_ciclo_do_provedor_apos_manual_estorna(self):
+        # Provedor debitou o agendado depois do disparo: o
+        # duplicado e estornado e a proxima nao avanca de novo.
+        hoje = timezone.localdate()
+        assinatura = self._cartao(
+            proxima=hoje + timedelta(days=30))
+        CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=7, metodo="cartao_recorrente",
+            competencia=hoje.strftime("%Y%m"),
+            valor=Decimal("149.90"), vencimento=hoje,
+            status="paga", provedor_id="9003",
+            referencia_externa=(
+                f"erpway-ciclo-manual-{assinatura.pk}-"
+                f"{hoje:%Y%m%d}-1"))
+        transporte = TransporteFake(
+            {"id": "ref-1", "status": "approved"})
+        servicos_metodos._espelhar_ciclo(
+            assinatura,
+            {"id": "auth-1", "payment_id": "pay-dup",
+             "status": "processed",
+             "debit_date": hoje.isoformat(),
+             "payment": {"status": "approved"}},
+            transporte=transporte)
+        duplicada = CobrancaAluno.objects.get(
+            provedor_id="pay-dup")
+        self.assertEqual(duplicada.status, "estornada")
+        self.assertEqual(duplicada.vencimento, hoje)
+        chamadas = [(m, u) for m, u, _j, _h
+                    in transporte.chamadas]
+        self.assertIn(
+            ("POST",
+             "https://api.mercadopago.com/v1/payments/"
+             "pay-dup/refunds"), chamadas)
+        assinatura.refresh_from_db()
+        self.assertEqual(assinatura.proxima_cobranca,
+                         hoje + timedelta(days=30))
+
+    def test_disparo_pendente_manual_avisa_sem_cobrar(self):
+        hoje = timezone.localdate()
+        assinatura = self._cartao(proxima=hoje)
+        CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=7, metodo="cartao_recorrente",
+            competencia=hoje.strftime("%Y%m"),
+            valor=Decimal("149.90"), vencimento=hoje,
+            status="pendente", provedor_id="9004",
+            referencia_externa=(
+                f"erpway-ciclo-manual-{assinatura.pk}-"
+                f"{hoje:%Y%m%d}-1"))
+        transporte = TransporteFake(
+            {"id": "pre-1", "status": "authorized"},
+            {"results": []})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["cartao_cobradas"], 0)
+        self.assertTrue(resultado["avisos"])
+        self.assertFalse(any(
+            m == "POST" for m, _u, _j, _h
+            in transporte.chamadas))
+
     def test_disparo_nao_cobra_ciclo_ja_pago(self):
         assinatura = self._cartao(proxima=timezone.localdate())
         CobrancaAluno.objects.create(

@@ -34,6 +34,8 @@ def financeiro_gateway(request):
             disparar_cobrancas_automaticas(academia.pk)
         for erro in resultado["erros"]:
             messages.error(request, erro)
+        for aviso in resultado.get("avisos", []):
+            messages.info(request, aviso)
         if not resultado["erros"] or \
                 resultado["pix_enviadas"] or \
                 resultado.get("cartao_cobradas") or \

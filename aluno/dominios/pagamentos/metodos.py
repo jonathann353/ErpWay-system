@@ -141,6 +141,13 @@ class MercadoPagoCliente(ClienteHttp):
             "PUT", f"/preapproval/{preapproval_id}",
             {"status": "paused" if pausar else "authorized"})
 
+    def estornar_pagamento(self, payment_id, referencia):
+        """Estorna pagamento aprovado (duplicidade de ciclo)."""
+        return self.chamar(
+            "POST", f"/v1/payments/{payment_id}/refunds", {},
+            idempotencia=str(uuid.uuid5(
+                uuid.NAMESPACE_URL, referencia)))
+
     def cobrancas_da_assinatura(self, preapproval_id):
         dados = self.chamar(
             "GET",

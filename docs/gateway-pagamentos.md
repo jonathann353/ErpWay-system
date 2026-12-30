@@ -71,12 +71,17 @@ forma idempotente.
   cobrança automática agora** roda o mesmo ciclo na hora, sem
   esperar o cron: Pix Automático envia a cobrança da janela; o
   cartão sincroniza os ciclos com o Mercado Pago e cobra na
-  hora, pelo cartão salvo autorizado, o ciclo já vencido que o
-  provedor ainda não gerou (Assinaturas não tem endpoint para
-  gerar a cobrança do ciclo na hora). A assinatura é pausada
-  durante essa cobrança e reativada em seguida, para o mesmo
-  ciclo não ser cobrado duas vezes; ciclo já gerado, pendente
-  ou pago nunca é cobrado de novo. Para mudar o dia dos
+  hora, pelo cartão salvo autorizado, o ciclo já vencido
+  (Assinaturas não tem endpoint para gerar a cobrança do
+  ciclo na hora), mesmo que o provedor já tenha agendado o
+  ciclo e ele esteja espelhado como pendente. A assinatura é
+  pausada durante essa cobrança e reativada em seguida; o
+  ciclo agendado sai do histórico como cancelado e, se o
+  provedor debitar mesmo assim, o duplicado é estornado
+  automaticamente na sincronização. Ciclo já pago ou com
+  cobrança manual em processamento nunca é cobrado de novo,
+  e o disparo avisa o motivo em vez de voltar zero. Para
+  mudar o dia dos
   próximos ciclos, cancelar e reativar o cartão.
 - Ativação: migrations `0019` e `0020` pelo ritual
   (`pronto_0019`/`pronto_0020`, backup conferido, frase digitada),

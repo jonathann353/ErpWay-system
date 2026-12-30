@@ -872,7 +872,9 @@ def sincronizar_assinaturas(academia_id, transporte=None):
                             status_mp, assinatura.status)
                 for cob in cliente.cobrancas_da_assinatura(
                         assinatura.provedor_id):
-                    if _espelhar_ciclo(assinatura, cob):
+                    if _espelhar_ciclo(
+                            assinatura, cob,
+                            transporte=transporte):
                         mudancas += 1
             else:
                 cliente, _chave = gateway_mod.cliente_pix_automatico(
@@ -923,13 +925,16 @@ def _avancar_proxima_cobranca(assinatura, data_ciclo):
     return True
 
 
-def _espelhar_ciclo(assinatura, cob):
+def _espelhar_ciclo(assinatura, cob, transporte=None):
     """Authorized payment do MP vira CobrancaAluno idempotente.
 
     Ciclo concluido (pago/recusado/cancelado) avanca a proxima
     cobranca da assinatura uma unica vez: repetir a
     sincronizacao nao avanca de novo, nao reconta a falha e
-    nao muda o vencimento ja espelhado.
+    nao muda o vencimento ja espelhado. Se o disparo do admin
+    ja cobrou o mesmo ciclo pelo cartao salvo e o provedor
+    debitar o ciclo agendado depois, o duplicado e estornado
+    aqui e nunca avanca a proxima de novo.
     """
     _, CobrancaAluno = _modelos()
     payment_id = str(cob.get("payment_id") or cob.get("id") or "")
@@ -946,12 +951,51 @@ def _espelhar_ciclo(assinatura, cob):
         status = "cancelada"
     else:
         status = "recusada"
-    referencia = f"erpway-ciclo-{assinatura.pk}-{payment_id}"
+    # Agendado nasce sem payment_id (referencia pelo id do
+    # authorized payment) e processado ganha payment_id: os
+    # dois ids sao o mesmo ciclo, nunca duas cobrancas.
+    referencias = [
+        f"erpway-ciclo-{assinatura.pk}-{ident}"
+        for ident in dict.fromkeys(
+            [payment_id, str(cob.get("id") or "")]) if ident]
     existente = (CobrancaAluno.objects.using(_alias())
-                 .filter(referencia_externa=referencia).first())
+                 .filter(referencia_externa__in=referencias)
+                 .first())
+    referencia = (existente.referencia_externa if existente
+                  else referencias[0])
+    debito = str(cob.get("debit_date")
+                 or cob.get("date_created") or "")[:10]
+    try:
+        from datetime import date as _date
+        data_debito = _date.fromisoformat(debito)
+    except ValueError:
+        data_debito = None
     data_ciclo = (existente.vencimento if existente
-                  else assinatura.proxima_cobranca) \
+                  else data_debito
+                  or assinatura.proxima_cobranca) \
         or timezone.localdate()
+    duplicada = status == "paga" and CobrancaAluno.objects \
+        .using(_alias()).filter(
+            assinatura=assinatura,
+            metodo="cartao_recorrente",
+            vencimento=data_ciclo, status="paga",
+            referencia_externa__startswith=(
+                "erpway-ciclo-manual-")).exists()
+    if duplicada:
+        try:
+            cliente = gateway_mod.cliente_mercadopago(
+                assinatura.academia_id, transporte=transporte)
+            cliente.estornar_pagamento(
+                payment_id,
+                f"erpway-estorno-duplicado-{assinatura.pk}-"
+                f"{payment_id}")
+            status = "estornada"
+        except Exception:
+            # Sem estorno confirmado nao finge: fica paga e a
+            # proxima sincronizacao tenta estornar de novo.
+            logger.exception(
+                "Falha ao estornar ciclo duplicado da "
+                "assinatura %s", assinatura.pk)
     cobranca, criada = CobrancaAluno.objects.using(
         _alias()).update_or_create(
         referencia_externa=referencia,
@@ -965,7 +1009,8 @@ def _espelhar_ciclo(assinatura, cob):
             "valor": assinatura.valor,
             "vencimento": data_ciclo,
             "status": status, "provedor_id": payment_id,
-            "pago_em": (existente.pago_em if existente
+            "pago_em": (None if status == "estornada" else
+                        existente.pago_em if existente
                         and existente.pago_em else
                         timezone.now() if status == "paga"
                         else None),
@@ -978,7 +1023,8 @@ def _espelhar_ciclo(assinatura, cob):
         assinatura.tentativas_falha += 1
         assinatura.ultima_falha = "cobrança recusada pelo provedor"
         campos += ["status", "tentativas_falha", "ultima_falha"]
-    if status in ("paga", "recusada", "cancelada") and \
+    if not duplicada and status in (
+            "paga", "recusada", "cancelada") and \
             _avancar_proxima_cobranca(assinatura, data_ciclo):
         campos += ["dia_vencimento", "proxima_cobranca"]
         mudou = True
@@ -1091,16 +1137,24 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
     Assinaturas do Mercado Pago nao gera a cobranca na hora do
     clique: ela nasce na data agendada, as vezes horas depois,
     e o botao so sincronizava (Jonathan, 2026-12-30: disparou
-    e nao foi cobranca nenhuma). Aqui o ciclo vencido e sem
-    cobranca gerada e cobrado pelo cartao salvo autorizado,
+    e nao foi cobranca nenhuma). Aqui o ciclo vencido e
+    cobrado pelo cartao salvo autorizado,
     com a assinatura pausada durante a cobranca para o
     provedor nao gerar o mesmo ciclo em paralelo, e reativada
-    em seguida para os proximos meses. Ciclo ja gerado/pago/
-    pendente no provedor nunca e cobrado de novo.
+    em seguida para os proximos meses. Ciclo ja pago ou com
+    cobranca manual em processamento nunca e cobrado de novo.
+    Ciclo apenas agendado no provedor (pendente espelhada) nao
+    bloqueia: era ele que fazia o disparo voltar zero sem
+    erro (Jonathan, 2026-12-30, segundo disparo). Cobrado na
+    hora, o agendado sai do historico como cancelado e, se o
+    provedor debitar mesmo assim, _espelhar_ciclo estorna o
+    duplicado. Pular ciclo sempre volta aviso nomeado, nunca
+    zero silencioso.
     """
     AssinaturaAluno, CobrancaAluno = _modelos()
     hoje = hoje or timezone.localdate()
-    resultado = {"cobradas": 0, "recusadas": 0, "erros": []}
+    resultado = {"cobradas": 0, "recusadas": 0, "erros": [],
+                 "avisos": []}
     try:
         assinaturas = list(
             AssinaturaAluno.objects.using(_alias())
@@ -1118,12 +1172,24 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
         academia_id, transporte=transporte)
     for assinatura in assinaturas:
         vencimento = assinatura.proxima_cobranca
-        ja_existe = CobrancaAluno.objects.using(_alias()).filter(
-            assinatura=assinatura, metodo="cartao_recorrente",
-            vencimento=vencimento,
-            status__in=["paga", "pendente"]).exists()
-        if ja_existe:
+        existentes = list(
+            CobrancaAluno.objects.using(_alias()).filter(
+                assinatura=assinatura,
+                metodo="cartao_recorrente",
+                vencimento=vencimento,
+                status__in=["paga", "pendente"]))
+        bloqueia = any(
+            c.status == "paga" or c.referencia_externa
+            .startswith("erpway-ciclo-manual-")
+            for c in existentes)
+        if bloqueia:
+            resultado["avisos"].append(
+                "Cartão: ciclo de "
+                f"{vencimento:%d/%m/%Y} já pago ou em "
+                "processamento; nada foi cobrado de novo.")
             continue
+        agendadas = [c for c in existentes
+                     if c.status == "pendente"]
         tentativas = CobrancaAluno.objects.using(_alias()).filter(
             assinatura=assinatura, metodo="cartao_recorrente",
             vencimento=vencimento, status="recusada").count()
@@ -1210,6 +1276,15 @@ def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
                 "ultimo_erro": "" if status != "recusada" else
                 str(resposta.get("status_detail") or "")[:300],
             })
+        if status in ("paga", "pendente"):
+            for agendada in agendadas:
+                agendada.status = "cancelada"
+                agendada.ultimo_erro = (
+                    "Ciclo cobrado pelo disparo do admin; "
+                    "se o provedor debitar o agendado, o "
+                    "duplicado é estornado.")
+                agendada.save(using=_alias(), update_fields=[
+                    "status", "ultimo_erro", "atualizado_em"])
         campos = ["status", "atualizado_em"]
         if status == "paga":
             assinatura.status = "ativa"
@@ -1245,7 +1320,7 @@ def disparar_cobrancas_automaticas(academia_id, transporte=None,
     """
     resultado = {"pix_enviadas": 0, "assinaturas_atualizadas": 0,
                  "cartao_cobradas": 0, "cartao_recusadas": 0,
-                 "erros": []}
+                 "erros": [], "avisos": []}
     try:
         resultado["pix_enviadas"] = \
             gerar_cobrancas_pix_automatico(
@@ -1279,6 +1354,7 @@ def disparar_cobrancas_automaticas(academia_id, transporte=None,
         resultado["cartao_cobradas"] = cartao["cobradas"]
         resultado["cartao_recusadas"] = cartao["recusadas"]
         resultado["erros"].extend(cartao["erros"])
+        resultado["avisos"].extend(cartao.get("avisos", []))
     except ErroDominio as erro:
         resultado["erros"].append(erro.mensagem)
     except Exception:
