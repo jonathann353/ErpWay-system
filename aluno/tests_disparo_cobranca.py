@@ -58,6 +58,7 @@ class DisparoBase(TestCase):
             metodo="cartao_recorrente", status="ativa",
             valor=Decimal("149.90"), dia_vencimento=dia,
             provedor_id="pre-1", referencia_externa="ref-cartao",
+            email_pagador="ana@teste.com",
             cartao_bandeira="master", cartao_final="3311",
             proxima_cobranca=proxima)
 
@@ -154,6 +155,87 @@ class DisparoAdminTests(DisparoBase):
                            timezone.localdate())
         self.assertTrue(CobrancaAluno.objects.filter(
             metodo="cartao_recorrente", status="paga").exists())
+
+    def _transporte_cobranca_agora(self, pagamento):
+        pre = {"id": "pre-1", "status": "authorized",
+                "card_id": "card-1", "payment_method_id": "master"}
+        return TransporteFake(
+            dict(pre), {"results": []}, dict(pre),
+            {"results": [{"id": "cust-1", "cards": [
+                {"id": "card-1", "last_four_digits": "3311",
+                 "payment_method": {"id": "master"}}]}]},
+            {"status": "paused"}, {"id": "tok-1"}, pagamento,
+            {"status": "authorized"})
+
+    def test_disparo_cobra_cartao_vencido_na_hora(self):
+        # Jonathan disparou com vencimento hoje e nao foi
+        # cobranca nenhuma: o provedor ainda nao tinha gerado
+        # o ciclo e o botao so sincronizava.
+        assinatura = self._cartao(proxima=timezone.localdate())
+        transporte = self._transporte_cobranca_agora(
+            {"id": 9001, "status": "approved"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["erros"], [])
+        self.assertEqual(resultado["cartao_cobradas"], 1)
+        assinatura.refresh_from_db()
+        self.assertGreater(assinatura.proxima_cobranca,
+                           timezone.localdate())
+        cobranca = CobrancaAluno.objects.get(
+            metodo="cartao_recorrente")
+        self.assertEqual(
+            (cobranca.status, cobranca.provedor_id),
+            ("paga", "9001"))
+        chamadas = [(m, u) for m, u, _j, _h in transporte.chamadas]
+        self.assertIn(
+            ("POST", "https://api.mercadopago.com/v1/payments"),
+            chamadas)
+        # Pausa antes de cobrar e reativa depois: o mesmo
+        # ciclo nao nasce duas vezes no provedor.
+        puts = [j for m, _u, j, _h in transporte.chamadas
+                if m == "PUT"]
+        self.assertEqual(puts, [{"status": "paused"},
+                                {"status": "authorized"}])
+        corpo = [j for m, u, j, _h in transporte.chamadas
+                 if m == "POST" and u.endswith("/v1/payments")][0]
+        self.assertEqual(corpo["token"], "tok-1")
+        self.assertEqual(corpo["payer"]["id"], "cust-1")
+
+    def test_disparo_nao_cobra_ciclo_ja_pago(self):
+        assinatura = self._cartao(proxima=timezone.localdate())
+        CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=7, metodo="cartao_recorrente",
+            competencia=timezone.localdate().strftime("%Y%m"),
+            valor=Decimal("149.90"),
+            vencimento=timezone.localdate(), status="paga",
+            provedor_id="pay-ja", referencia_externa="ref-ja")
+        transporte = TransporteFake(
+            {"id": "pre-1", "status": "authorized"},
+            {"results": []})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["cartao_cobradas"], 0)
+        self.assertFalse(any(
+            m == "POST" for m, _u, _j, _h in transporte.chamadas))
+
+    def test_disparo_cartao_recusado_marca_inadimplente(self):
+        assinatura = self._cartao(proxima=timezone.localdate())
+        transporte = self._transporte_cobranca_agora(
+            {"id": 9002, "status": "rejected",
+             "status_detail": "cc_rejected_other_reason"})
+        resultado = servicos_metodos. \
+            disparar_cobrancas_automaticas(
+                self.academia.pk, transporte=transporte)
+        self.assertEqual(resultado["cartao_recusadas"], 1)
+        assinatura.refresh_from_db()
+        self.assertEqual(assinatura.status, "inadimplente")
+        self.assertEqual(assinatura.proxima_cobranca,
+                         timezone.localdate())
+        self.assertTrue(CobrancaAluno.objects.filter(
+            metodo="cartao_recorrente", status="recusada").exists())
 
     def test_disparo_envia_pix_automatico_na_janela(self):
         AssinaturaAluno.objects.create(

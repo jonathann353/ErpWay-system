@@ -84,7 +84,7 @@ class ClienteHttp:
                     dados, f"erro {resposta.status_code}"),
                 status=502,
                 dados={"provedor_status": resposta.status_code})
-        return dados if isinstance(dados, dict) else {}
+        return dados if isinstance(dados, (dict, list)) else {}
 
 
 class MercadoPagoCliente(ClienteHttp):
@@ -148,6 +148,65 @@ class MercadoPagoCliente(ClienteHttp):
             f"{preapproval_id}")
         resultados = dados.get("results")
         return resultados if isinstance(resultados, list) else []
+
+    # -- Cartao salvo: cobrar o ciclo vencido na hora ------------
+    # Assinaturas nao tem endpoint para antecipar/gerar a
+    # cobranca do ciclo: o Mercado Pago gera na data agendada,
+    # as vezes horas depois. O botao do admin cobra o ciclo ja
+    # vencido pelo cartao salvo do cliente (token novo a partir
+    # do card_id, sem CVV e sem numero passar pelo WayGym).
+    def buscar_clientes(self, email):
+        from urllib.parse import quote
+        dados = self.chamar(
+            "GET", "/v1/customers/search?email="
+            + quote(email or "", safe=""))
+        resultados = dados.get("results") \
+            if isinstance(dados, dict) else []
+        return resultados if isinstance(resultados, list) else []
+
+    def cartoes_do_cliente(self, customer_id):
+        dados = self.chamar(
+            "GET", f"/v1/customers/{customer_id}/cards")
+        return dados if isinstance(dados, list) else []
+
+    def token_cartao_salvo(self, card_id):
+        return self.chamar(
+            "POST", "/v1/card_tokens", {"card_id": str(card_id)})
+
+    def cobrar_cartao_salvo(self, *, valor, token,
+                            payment_method_id, customer_id, email,
+                            referencia, descricao, assinatura_id,
+                            vencimento_iso, notification_url=""):
+        corpo = {
+            "transaction_amount": float(Decimal(str(valor))),
+            "installments": 1,
+            "token": token,
+            "payment_method_id": payment_method_id,
+            "description": descricao[:200],
+            "external_reference": referencia,
+            "capture": True,
+            "payer": {"id": str(customer_id),
+                      "type": "customer", "email": email},
+            "point_of_interaction": {
+                "type": "CREDENTIAL_ON_FILE",
+                "sub_type": "recurring",
+                "transaction_data": {
+                    "first_transaction": False,
+                    "storage": "stored",
+                    "transaction_initiator": "merchant",
+                    "subscription_id": str(assinatura_id),
+                    "invoice_period": {"period": 1,
+                                       "type": "monthly"},
+                    "billing_date": vencimento_iso,
+                },
+            },
+        }
+        if notification_url:
+            corpo["notification_url"] = notification_url
+        return self.chamar(
+            "POST", "/v1/payments", corpo,
+            idempotencia=str(uuid.uuid5(
+                uuid.NAMESPACE_URL, referencia)))
 
     # -- Pagamento avulso: parcelado e boleto --------------------
     def pagar_cartao(self, *, valor, parcelas, token, payment_method_id,

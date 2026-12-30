@@ -28,7 +28,7 @@ def financeiro_gateway(request):
     if request.method == "POST" and \
             request.POST.get("acao") == "disparar_cobrancas":
         # So admin (trava acima): roda o ciclo automatico agora
-        # -- Pix Automatico envia, cartao sincroniza a baixa.
+        # -- Pix Automatico envia, cartao vencido cobra na hora.
         from . import servicos_metodos
         resultado = servicos_metodos. \
             disparar_cobrancas_automaticas(academia.pk)
@@ -36,16 +36,21 @@ def financeiro_gateway(request):
             messages.error(request, erro)
         if not resultado["erros"] or \
                 resultado["pix_enviadas"] or \
+                resultado.get("cartao_cobradas") or \
                 resultado["assinaturas_atualizadas"]:
             messages.success(
                 request,
                 "Cobrança automática disparada: "
                 f"{resultado['pix_enviadas']} cobrança(s) Pix "
-                "Automático enviada(s) e "
-                f"{resultado['assinaturas_atualizadas']} "
+                "Automático enviada(s), "
+                f"{resultado.get('cartao_cobradas', 0)} "
+                "cobrança(s) de cartão feita(s) agora"
+                + (f", {resultado['cartao_recusadas']} "
+                   "recusada(s)"
+                   if resultado.get("cartao_recusadas") else "")
+                + f" e {resultado['assinaturas_atualizadas']} "
                 "assinatura(s) sincronizada(s) com o provedor. "
-                "O cartão cobra na data já agendada; a baixa "
-                "aparece aqui e no histórico do aluno.")
+                "A baixa aparece aqui e no histórico do aluno.")
         return redirect("financeiro_gateway")
     if request.method == "POST" \
             and request.POST.get("acao") == "testar":

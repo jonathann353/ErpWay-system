@@ -818,6 +818,18 @@ def processar_evento_cobranca(resposta_mp, payment_id,
         cobranca.pago_em = timezone.now()
     cobranca.save(using=_alias(), update_fields=[
         "status", "tentativas", "pago_em", "atualizado_em"])
+    if novo == "paga" and cobranca.assinatura_id:
+        # Ciclo cobrado pelo botao que baixou depois, pelo
+        # webhook: proxima cobranca avanca uma vez.
+        assinatura = cobranca.assinatura
+        if assinatura.proxima_cobranca and \
+                assinatura.proxima_cobranca <= cobranca.vencimento:
+            assinatura.status = "ativa"
+            assinatura.proxima_cobranca = _proximo_vencimento(
+                assinatura.dia_vencimento,
+                hoje=cobranca.vencimento, incluir_hoje=False)
+            assinatura.save(using=_alias(), update_fields=[
+                "status", "proxima_cobranca", "atualizado_em"])
     if novo == "paga" and cobranca.metodo == "boleto_hibrido":
         gemeo = (cobranca.provedor_id_secundario
                  if str(payment_id) == cobranca.provedor_id
@@ -1031,19 +1043,208 @@ def assinaturas_automaticas(academia_id):
         return []
 
 
+def _cartao_salvo_do_pagador(cliente, assinatura, dados_assinatura):
+    """(customer_id, card_id, bandeira) do cartao autorizado.
+
+    A assinatura guarda card_id/payer_id no provedor; o cliente
+    (customer) que guarda o cartao e achado pelo e-mail do
+    pagador. Sem localizar o mesmo cartao, nao cobra: cobrar
+    outro cartao do cliente seria cobrar sem autorizacao.
+    """
+    card_id = str(dados_assinatura.get("card_id") or "")
+    bandeira = str(dados_assinatura.get("payment_method_id")
+                   or assinatura.cartao_bandeira or "")
+    email = (assinatura.email_pagador or "").strip().lower()
+    if not email:
+        raise ErroDominio(
+            "Cartão: assinatura sem e-mail do pagador para "
+            "localizar o cartão salvo. Nada foi cobrado.")
+    for customer in cliente.buscar_clientes(email):
+        customer_id = str(customer.get("id") or "")
+        if not customer_id:
+            continue
+        cartoes = customer.get("cards")
+        if not isinstance(cartoes, list) or not cartoes:
+            cartoes = cliente.cartoes_do_cliente(customer_id)
+        for cartao in cartoes:
+            if not isinstance(cartao, dict):
+                continue
+            mesmo = card_id and str(cartao.get("id") or "") == card_id
+            final = str(cartao.get("last_four_digits") or "")[-4:]
+            if mesmo or (not card_id and assinatura.cartao_final
+                         and final == assinatura.cartao_final):
+                return (customer_id, str(cartao.get("id") or ""),
+                        bandeira or str(
+                            (cartao.get("payment_method") or {})
+                            .get("id") or ""))
+    raise ErroDominio(
+        "Cartão: não foi possível localizar o cartão salvo do "
+        "aluno no Mercado Pago para cobrar agora. A cobrança "
+        "agendada do provedor segue valendo; nada foi cobrado "
+        "por este disparo.")
+
+
+def cobrar_ciclos_cartao_vencidos(academia_id, transporte=None,
+                                  hoje=None):
+    """Cobra na hora o ciclo de cartao ja vencido, sem duplicar.
+
+    Assinaturas do Mercado Pago nao gera a cobranca na hora do
+    clique: ela nasce na data agendada, as vezes horas depois,
+    e o botao so sincronizava (Jonathan, 2026-12-30: disparou
+    e nao foi cobranca nenhuma). Aqui o ciclo vencido e sem
+    cobranca gerada e cobrado pelo cartao salvo autorizado,
+    com a assinatura pausada durante a cobranca para o
+    provedor nao gerar o mesmo ciclo em paralelo, e reativada
+    em seguida para os proximos meses. Ciclo ja gerado/pago/
+    pendente no provedor nunca e cobrado de novo.
+    """
+    AssinaturaAluno, CobrancaAluno = _modelos()
+    hoje = hoje or timezone.localdate()
+    resultado = {"cobradas": 0, "recusadas": 0, "erros": []}
+    try:
+        assinaturas = list(
+            AssinaturaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id,
+                    metodo="cartao_recorrente",
+                    status__in=["ativa", "inadimplente"],
+                    proxima_cobranca__isnull=False,
+                    proxima_cobranca__lte=hoje)
+            .exclude(provedor_id=""))
+    except DatabaseError:
+        raise ErroDominio(MSG_0020, status=503)
+    if not assinaturas:
+        return resultado
+    cliente = gateway_mod.cliente_mercadopago(
+        academia_id, transporte=transporte)
+    for assinatura in assinaturas:
+        vencimento = assinatura.proxima_cobranca
+        ja_existe = CobrancaAluno.objects.using(_alias()).filter(
+            assinatura=assinatura, metodo="cartao_recorrente",
+            vencimento=vencimento,
+            status__in=["paga", "pendente"]).exists()
+        if ja_existe:
+            continue
+        tentativas = CobrancaAluno.objects.using(_alias()).filter(
+            assinatura=assinatura, metodo="cartao_recorrente",
+            vencimento=vencimento, status="recusada").count()
+        referencia = (f"erpway-ciclo-manual-{assinatura.pk}-"
+                      f"{vencimento:%Y%m%d}-{tentativas + 1}")
+        pausou = False
+        try:
+            dados = cliente.consultar_assinatura(
+                assinatura.provedor_id)
+            status_mp = str(dados.get("status") or "").lower()
+            if status_mp in ("cancelled", "canceled"):
+                raise ErroDominio(
+                    "Cartão: assinatura cancelada no provedor; "
+                    "nada foi cobrado.")
+            customer_id, card_id, bandeira = \
+                _cartao_salvo_do_pagador(
+                    cliente, assinatura, dados)
+            if status_mp == "authorized":
+                cliente.pausar_assinatura(
+                    assinatura.provedor_id, pausar=True)
+                pausou = True
+            try:
+                token = str(cliente.token_cartao_salvo(
+                    card_id).get("id") or "")
+                if not token:
+                    raise ErroDominio(
+                        "Cartão: o provedor não gerou o código "
+                        "do cartão salvo. Nada foi cobrado.")
+                resposta = cliente.cobrar_cartao_salvo(
+                    valor=assinatura.valor, token=token,
+                    payment_method_id=bandeira,
+                    customer_id=customer_id,
+                    email=assinatura.email_pagador,
+                    referencia=referencia,
+                    descricao="Mensalidade academia",
+                    assinatura_id=assinatura.provedor_id,
+                    vencimento_iso=vencimento.isoformat(),
+                    notification_url=metodos_mod.url_notificacao())
+            finally:
+                if pausou:
+                    try:
+                        cliente.pausar_assinatura(
+                            assinatura.provedor_id, pausar=False)
+                    except Exception:
+                        logger.exception(
+                            "Falha ao reativar assinatura %s",
+                            assinatura.pk)
+                        resultado["erros"].append(
+                            "Cartão: cobrança feita, mas a "
+                            "assinatura ficou pausada no "
+                            "provedor; reative no Mercado Pago "
+                            "para os próximos meses.")
+        except ErroDominio as erro:
+            resultado["erros"].append(erro.mensagem)
+            continue
+        except Exception:
+            logger.exception(
+                "Falha ao cobrar ciclo vencido da assinatura %s",
+                assinatura.pk)
+            resultado["erros"].append(
+                "Cartão: falha ao cobrar o ciclo vencido. "
+                "Tente de novo.")
+            continue
+        status_pag = str(resposta.get("status") or "").lower()
+        status = ("paga" if status_pag == "approved" else
+                  "pendente" if status_pag in (
+                      "pending", "in_process", "authorized")
+                  else "recusada")
+        CobrancaAluno.objects.using(_alias()).update_or_create(
+            referencia_externa=referencia,
+            defaults={
+                "academia_id": academia_id,
+                "assinatura": assinatura,
+                "cod_aluno": assinatura.cod_aluno,
+                "metodo": "cartao_recorrente",
+                "competencia": vencimento.strftime("%Y%m"),
+                "valor": assinatura.valor,
+                "vencimento": vencimento,
+                "status": status,
+                "provedor_id": str(resposta.get("id") or "")
+                or None,
+                "pago_em": timezone.now()
+                if status == "paga" else None,
+                "ultimo_erro": "" if status != "recusada" else
+                str(resposta.get("status_detail") or "")[:300],
+            })
+        campos = ["status", "atualizado_em"]
+        if status == "paga":
+            assinatura.status = "ativa"
+            assinatura.ultima_falha = ""
+            assinatura.proxima_cobranca = _proximo_vencimento(
+                assinatura.dia_vencimento, hoje=vencimento,
+                incluir_hoje=False)
+            campos += ["ultima_falha", "proxima_cobranca"]
+            resultado["cobradas"] += 1
+        elif status == "recusada":
+            assinatura.status = "inadimplente"
+            assinatura.tentativas_falha += 1
+            assinatura.ultima_falha = \
+                "cobrança recusada pelo provedor"
+            campos += ["tentativas_falha", "ultima_falha"]
+            resultado["recusadas"] += 1
+        else:
+            resultado["cobradas"] += 1
+        assinatura.save(using=_alias(), update_fields=campos)
+    return resultado
+
+
 def disparar_cobrancas_automaticas(academia_id, transporte=None,
                                    hoje=None):
     """Botao do admin: roda o ciclo automatico agora.
 
     Pix Automatico: envia a cobranca do ciclo que vence na
-    janela do PSP. Cartao recorrente: o Mercado Pago cobra na
-    data ja agendada da assinatura autorizada (nao existe
-    antecipar pela API); o disparo sincroniza os ciclos,
-    baixa o que foi pago, marca recusa/inadimplencia e avanca
-    a proxima cobranca. Uma frente falhando nao derruba a
-    outra, e o erro volta nomeado, sem fingir cobranca feita.
+    janela do PSP. Cartao recorrente: sincroniza os ciclos do
+    provedor e cobra na hora, pelo cartao salvo, o ciclo ja
+    vencido que o provedor ainda nao gerou. Uma frente
+    falhando nao derruba a outra, e o erro volta nomeado, sem
+    fingir cobranca feita.
     """
     resultado = {"pix_enviadas": 0, "assinaturas_atualizadas": 0,
+                 "cartao_cobradas": 0, "cartao_recusadas": 0,
                  "erros": []}
     try:
         resultado["pix_enviadas"] = \
@@ -1071,6 +1272,21 @@ def disparar_cobrancas_automaticas(academia_id, transporte=None,
             academia_id)
         resultado["erros"].append(
             "Cartão: falha ao sincronizar com o provedor. "
+            "Tente de novo.")
+    try:
+        cartao = cobrar_ciclos_cartao_vencidos(
+            academia_id, transporte=transporte, hoje=hoje)
+        resultado["cartao_cobradas"] = cartao["cobradas"]
+        resultado["cartao_recusadas"] = cartao["recusadas"]
+        resultado["erros"].extend(cartao["erros"])
+    except ErroDominio as erro:
+        resultado["erros"].append(erro.mensagem)
+    except Exception:
+        logger.exception(
+            "Falha ao cobrar ciclos vencidos da academia %s",
+            academia_id)
+        resultado["erros"].append(
+            "Cartão: falha ao cobrar o ciclo vencido. "
             "Tente de novo.")
     return resultado
 
