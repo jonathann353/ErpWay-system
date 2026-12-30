@@ -87,7 +87,10 @@ forma idempotente.
   tabela de pagamentos como aprovado, então o saldo aparece
   no KPI Faturamento aprovado do admin (pendente entra nas
   mensalidades em aberto; estornado sai da conta), sem somar
-  duas vezes ao repetir sincronização ou webhook. Para mudar
+  duas vezes ao repetir sincronização ou webhook. Ciclo pago
+  antes desse espelho reconcilia ao abrir a dashboard do
+  admin ou disparar a cobrança, sem cobrar nem somar de novo.
+  Para mudar
   o dia dos próximos ciclos, cancelar e reativar o cartão.
 - Ativação: migrations `0019` e `0020` pelo ritual
   (`pronto_0019`/`pronto_0020`, backup conferido, frase digitada),

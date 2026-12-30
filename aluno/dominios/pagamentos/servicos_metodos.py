@@ -115,6 +115,77 @@ def _espelhar_pagamento_kpi(PagamentoEspelho, cobranca, status,
     return True
 
 
+def reconciliar_kpi_cobrancas(academia_id):
+    """Espelha no KPI cobrancas que nasceram antes do espelho.
+
+    Ciclo pago antes da correcao do KPI (Jonathan, 2026-12-30,
+    cobranca das 15h08) vivia so em CobrancaAluno: sincronizar
+    de novo nao mudava o ciclo e o Faturamento aprovado ficava
+    zerado. Reconciliar e idempotente pelo id do provedor e so
+    grava o que falta ou diverge, entao pode rodar ao abrir a
+    dashboard e no disparo sem somar duas vezes. Ciclo apenas
+    agendado (pendente de assinatura, id de authorized payment,
+    nao de pagamento) fica fora: entra quando virar pagamento
+    real. Sem a tabela (pre-0020) nao quebra a tela.
+    """
+    if not academia_id:
+        return 0
+    _, CobrancaAluno = _modelos()
+    try:
+        cobrancas = list(
+            CobrancaAluno.objects.using(_alias())
+            .filter(academia_id=academia_id,
+                    status__in=list(_STATUS_KPI))
+            .exclude(provedor_id__isnull=True)
+            .exclude(provedor_id="")
+            .select_related("assinatura")
+            .order_by("vencimento", "pk")[:1000])
+    except DatabaseError:
+        return 0
+    cobrancas = [
+        cobranca for cobranca in cobrancas
+        if not (cobranca.status == "pendente"
+                and cobranca.metodo == "cartao_recorrente"
+                and str(cobranca.referencia_externa or "")
+                .startswith("erpway-ciclo-")
+                and not str(cobranca.referencia_externa or "")
+                .startswith("erpway-ciclo-manual-"))]
+    if not cobrancas:
+        return 0
+    try:
+        from ...models_espelho import PagamentoEspelho
+        existentes = {
+            str(pag.mp_payment_id): pag
+            for pag in PagamentoEspelho.objects.using(_alias())
+            .filter(mp_payment_id__in=[
+                str(cobranca.provedor_id)
+                for cobranca in cobrancas])}
+    except DatabaseError:
+        # Tabela de pagamentos ainda nao existe neste banco:
+        # dashboard/disparo seguem sem reconciliar.
+        return 0
+    except Exception:
+        logger.exception(
+            "Falha ao ler pagamentos para reconciliar o KPI "
+            "da academia %s", academia_id)
+        return 0
+    espelhadas = 0
+    for cobranca in cobrancas:
+        status = _STATUS_KPI[cobranca.status]
+        atual = existentes.get(str(cobranca.provedor_id))
+        if atual is not None and atual.status == status \
+                and Decimal(str(atual.valor or 0)) == \
+                Decimal(str(cobranca.valor or 0)) \
+                and atual.academia_id == cobranca.academia_id \
+                and atual.aluno_id == cobranca.cod_aluno:
+            continue
+        email = (cobranca.assinatura.email_pagador
+                 if cobranca.assinatura_id else "")
+        if _registrar_pagamento_kpi(cobranca, email=email):
+            espelhadas += 1
+    return espelhadas
+
+
 def _dados_aluno(cod_aluno):
     linha = base._linha("aluno", "cod_aluno", cod_aluno) or {}
     plano = plano_atual_do_aluno(cod_aluno)
@@ -881,8 +952,18 @@ def processar_evento_cobranca(resposta_mp, payment_id,
         return Resultado(dados={"status": "divergent"})
     novo = _status_cobranca(resposta_mp.get("status"))
     if cobranca.status == "paga" and novo != "estornada":
+        # Webhook repetido de ciclo pago antes do espelho do
+        # KPI: reconcilia sem baixar de novo.
+        _registrar_pagamento_kpi(
+            cobranca,
+            email=(cobranca.assinatura.email_pagador
+                   if cobranca.assinatura_id else ""))
         return Resultado(dados={"status": "updated"})
     if novo == cobranca.status:
+        _registrar_pagamento_kpi(
+            cobranca,
+            email=(cobranca.assinatura.email_pagador
+                   if cobranca.assinatura_id else ""))
         return Resultado(dados={"status": "updated"})
     cobranca.status = novo
     cobranca.tentativas += 1
@@ -1112,10 +1193,12 @@ def _espelhar_ciclo(assinatura, cob, transporte=None):
     if campos:
         assinatura.save(using=_alias(), update_fields=list(
             dict.fromkeys(campos + ["atualizado_em"])))
-    if mudou and cob.get("payment_id") and status_cob not in (
+    if cob.get("payment_id") and status_cob not in (
             "scheduled", "recycling"):
         # So pagamento real entra no KPI: ciclo agendado tem
-        # id de authorized payment, nao de pagamento.
+        # id de authorized payment, nao de pagamento. Espelha
+        # mesmo sem mudanca: ciclo pago antes do espelho do
+        # KPI reconcilia na sincronizacao, sem somar de novo.
         _registrar_pagamento_kpi(
             cobranca, email=assinatura.email_pagador)
     return mudou
@@ -1491,6 +1574,9 @@ def disparar_cobrancas_automaticas(academia_id, transporte=None,
         resultado["erros"].append(
             "Cartão: falha ao cobrar o ciclo vencido. "
             "Tente de novo.")
+    # Ciclo pago antes do espelho do KPI entra no Faturamento
+    # aprovado neste disparo, sem cobrar nem somar de novo.
+    reconciliar_kpi_cobrancas(academia_id)
     return resultado
 
 

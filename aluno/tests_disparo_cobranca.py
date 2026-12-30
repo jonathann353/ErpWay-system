@@ -562,3 +562,65 @@ class DisparoKpiTests(DisparoBase, TransactionTestCase):
                 "WHERE mp_payment_id = %s", ["9001"])
             self.assertEqual(cursor.fetchone()[0], 1)
 
+    def test_ciclo_pago_antes_do_espelho_reconcilia_no_kpi(self):
+        # Caso do Jonathan (2026-12-30): ciclo pago as 15h08,
+        # antes da correcao do KPI, sem linha em pagamentos.
+        # Abrir a dashboard/disparar reconcilia uma vez so.
+        # Tabelas espelho nao truncam entre testes: ids
+        # proprios para nao colidir com o teste vizinho.
+        instrutor = InstrutorEspelho.objects.create(
+            nome="Instrutor KPI", num_confef="2", telefone="2",
+            funcao="Instrutor", academia_id=self.academia.pk)
+        AlunoEspelho.objects.create(
+            cod_aluno=8, nome="Bia", email="bia@teste.com",
+            cod_instrutor=instrutor,
+            academia_id=self.academia.pk)
+        assinatura = self._cartao(proxima=date(2027, 1, 30))
+        CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=8, metodo="cartao_recorrente",
+            competencia="202612", valor=Decimal("89.90"),
+            vencimento=date(2026, 12, 30), status="paga",
+            provedor_id="pay-antigo",
+            referencia_externa=(
+                f"erpway-ciclo-{assinatura.pk}-pay-antigo"),
+            pago_em=timezone.now())
+        # Ciclo so agendado nao entra no KPI como pendente.
+        CobrancaAluno.objects.create(
+            academia=self.academia, assinatura=assinatura,
+            cod_aluno=8, metodo="cartao_recorrente",
+            competencia="202701", valor=Decimal("89.90"),
+            vencimento=date(2027, 1, 30), status="pendente",
+            provedor_id="auth-agendado",
+            referencia_externa=(
+                f"erpway-ciclo-{assinatura.pk}-auth-agendado"))
+        self.assertEqual(
+            servicos_metodos.reconciliar_kpi_cobrancas(
+                self.academia.pk), 1)
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT mp_payment_id, status, valor "
+                "FROM pagamentos ORDER BY mp_payment_id")
+            linhas = cursor.fetchall()
+        self.assertEqual(len(linhas), 1)
+        self.assertEqual(linhas[0][0], "pay-antigo")
+        self.assertEqual(linhas[0][1], "approved")
+        self.assertEqual(Decimal(str(linhas[0][2])),
+                         Decimal("89.90"))
+        # Repetir nao soma de novo nem grava o agendado.
+        self.assertEqual(
+            servicos_metodos.reconciliar_kpi_cobrancas(
+                self.academia.pk), 0)
+        # Sincronizar o mesmo ciclo sem mudanca tambem
+        # reconcilia (caminho do disparo), sem duplicar.
+        cob = {"payment_id": "pay-antigo",
+               "status": "processed",
+               "payment": {"status": "approved"}}
+        self.assertFalse(
+            servicos_metodos._espelhar_ciclo(assinatura, cob))
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) FROM pagamentos "
+                "WHERE mp_payment_id = %s", ["pay-antigo"])
+            self.assertEqual(cursor.fetchone()[0], 1)

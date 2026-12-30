@@ -902,6 +902,18 @@ def dados_dashboard():
     dados_api = []
     mapa_instrutores = {}
 
+    # Ciclo pago antes do espelho do KPI reconcilia antes da
+    # leitura, senao o Faturamento aprovado fica zerado com a
+    # mensalidade ja paga no historico do aluno. Idempotente:
+    # so grava o que falta ou diverge, nunca soma de novo.
+    try:
+        from ..pagamentos.servicos_metodos import (
+            reconciliar_kpi_cobrancas)
+        reconciliar_kpi_cobrancas(tenant.academia_id())
+    except Exception:
+        logger.exception(
+            "Falha ao reconciliar KPI de cobrancas")
+
     # Buscas independentes em paralelo pelo ORM; Supabase direto
     # so como fallback sem ORM ou em erro de leitura.
     _buscas = base._paralelo(
