@@ -93,7 +93,7 @@
           <input id="psp_token" name="pix_automatico_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.pix_automatico_configurado %}Já configurado — cole para trocar{% else %}Cole o token OAuth do PSP{% endif %}"></div>
       </div>
     </fieldset>
-    <div class="flex gap-4 md:col-span-2">
+    <div class="flex flex-wrap gap-3 md:col-span-2">
       <button type="submit" class="erp-btn">Salvar financeiro</button>
       <button type="submit" name="acao" value="testar" class="erp-btn erp-btn-ghost">Testar conexão</button>
       <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>

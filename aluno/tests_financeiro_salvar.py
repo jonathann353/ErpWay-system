@@ -149,6 +149,8 @@ class ChavePixCelularTests(TestCase):
         self.assertIn('{% include "feedback.html" %}', texto)
         self.assertIn("+55 51 99999-9999", texto)
         self.assertIn("CPF/CNPJ, e-mail ou chave aleatória", texto)
+        self.assertIn("Testar conexão", texto)
+        self.assertIn("flex flex-wrap", texto)
 
 
 class AtorAliasTests(TestCase):
