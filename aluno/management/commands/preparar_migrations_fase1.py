@@ -51,6 +51,8 @@ Cenarios liberados por esta pre-checagem:
   ``plataforma_*`` e so a ``0022`` (aparelhos de push) pendente.
 - ``pronto_0023``: 0001-0022 aplicadas, 21 de 21 tabelas e so
   a ``0023`` (dia de vencimento do aluno) pendente.
+- ``pronto_0024``: 0001-0023 aplicadas, 21 de 21 tabelas e so
+  a ``0024`` (push do admin) pendente.
 - ``ja_aplicadas``: tudo registrado e tabelas/colunas presentes.
 
 Qualquer outro estado (registros parciais/inconsistentes, tabelas da
@@ -89,6 +91,7 @@ MIGRATIONS_ALUNO = (
     "0021_oauth_mercadopago",
     "0022_aparelho_push",
     "0023_dia_vencimento_aluno",
+    "0024_push_admin",
 )
 MIGRATIONS_ATE_0003 = MIGRATIONS_ALUNO[:3]
 MIGRATIONS_ATE_0004 = MIGRATIONS_ALUNO[:4]
@@ -110,6 +113,7 @@ MIGRATIONS_ATE_0019 = MIGRATIONS_ALUNO[:19]
 MIGRATIONS_ATE_0020 = MIGRATIONS_ALUNO[:20]
 MIGRATIONS_ATE_0021 = MIGRATIONS_ALUNO[:21]
 MIGRATIONS_ATE_0022 = MIGRATIONS_ALUNO[:22]
+MIGRATIONS_ATE_0023 = MIGRATIONS_ALUNO[:23]
 TABELAS_VIVAS = (
     "aluno", "instrutor", "treino", "exercicio", "avaliacao_fisica",
     "planos", "pagamentos", "auth_user", "aulas_experimentais",
@@ -240,7 +244,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "tabelas plataforma_* pela metade: "
             + ", ".join(sorted(base_existentes)))
     if aluno_registradas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0022),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0023),
+            set(MIGRATIONS_ATE_0022),
             set(MIGRATIONS_ATE_0021),
             set(MIGRATIONS_ATE_0020),
             set(MIGRATIONS_ATE_0019),
@@ -263,7 +268,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
         return "parar", motivos
 
     if TABELA_IMAGEM in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0022),
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0023),
+            set(MIGRATIONS_ATE_0022),
             set(MIGRATIONS_ATE_0021),
             set(MIGRATIONS_ATE_0020),
             set(MIGRATIONS_ATE_0019),
@@ -277,7 +283,8 @@ def classificar(registros, tabelas, colunas, migrations_internas):
             "revisao manual antes de aplicar"]
 
     if TABELA_APARELHO_PUSH in tabelas and aluno_registradas not in (
-            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0022)):
+            set(MIGRATIONS_ALUNO), set(MIGRATIONS_ATE_0023),
+            set(MIGRATIONS_ATE_0022)):
         return "parar", [
             "plataforma_aparelho_push ja existe sem a 0022 "
             "registrada; revisao manual antes de aplicar"]
@@ -350,6 +357,20 @@ def classificar(registros, tabelas, colunas, migrations_internas):
                 "0016 registrada, mas plataforma_dispositivo_"
                 "confiavel sem familia_hash"]
         return "ja_aplicadas", []
+
+    if aluno_registradas == set(MIGRATIONS_ATE_0023):
+        if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
+            return "parar", [
+                "0001-0023 registradas, mas tabelas plataforma_* "
+                "divergentes do esperado para aplicar a 0024"]
+        if "dia_vencimento" not in colunas.get("aluno", {}):
+            return "parar", [
+                "0023 registrada, mas aluno sem dia_vencimento"]
+        if internas_registradas != migrations_internas:
+            return "parar", [
+                "0001-0023 aplicadas, mas registros internos "
+                "incompletos"]
+        return "pronto_0024", []
 
     if aluno_registradas == set(MIGRATIONS_ATE_0022):
         if len(plataforma_existentes) != len(TABELAS_PLATAFORMA):
@@ -781,7 +802,7 @@ class Command(BaseCommand):
                          "pronto_0016", "pronto_0017",
                          "pronto_0018", "pronto_0019",
                          "pronto_0020", "pronto_0021", "pronto_0022",
-                         "pronto_0023"):
+                         "pronto_0023", "pronto_0024"):
             self.stdout.write(self.style.SUCCESS(
                 "Registros internos completos. Apos backup conferido "
                 "e plano conferido, o comando de aplicacao e: "

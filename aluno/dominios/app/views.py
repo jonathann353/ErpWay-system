@@ -1,4 +1,4 @@
-"""API /api/app/v1/ do aplicativo WayGym (aluno e instrutor).
+"""API /api/app/v1/ do aplicativo WayGym (aluno, instrutor e admin).
 
 Mesmas regras do web, sem sessao de navegador: login reaproveita
 contas.servicos.autenticar (rate limit, mensagem unica, dono
@@ -160,6 +160,51 @@ def _contexto_instrutor(claims, request):
     return contexto
 
 
+def _contexto_admin(claims, request):
+    academia = _academia(claims.get("academia_id"))
+    nome = claims.get("nome") or "Administração"
+    contexto = ContextoOperacao(
+        academia=academia,
+        ator=("admin", None, nome),
+        usuario_id=claims["sub"],
+        username="",
+        tenant_vinculado=bool(claims.get("academia_id")),
+        base_url=request.build_absolute_uri("/").rstrip("/"),
+    )
+    contexto.notificar = lambda *a, **k: servicos_notificacoes.gravar(
+        contexto, base.supabase, *a, **k)
+    if academia is not None:
+        contexto.modulos = {
+            modulo: academia.modulo_ativo(modulo)
+            for modulo in ("aulas_experimentais", "notificacoes")
+        }
+    return contexto
+
+
+def _vinculo_admin_valido(claims):
+    """Admin vinculado: vinculo ativo da academia do token.
+
+    Sem academia no token e o admin legado (superusuario), sem
+    vinculo para conferir. Com academia, vinculo revogado ou de
+    outra academia fecha a sessao do app na hora, sem esperar o
+    refresh expirar. Erro de leitura fecha (fail-closed): dado
+    de gestao nao abre no escuro.
+    """
+    academia_id = claims.get("academia_id")
+    if not academia_id:
+        return True
+    from ...models_plataforma import VinculoAcademia
+    from ..contas import convites
+    try:
+        vinculo = VinculoAcademia.ativo_do_usuario(
+            claims.get("sub"), papel="admin",
+            using=convites.alias())
+    except Exception:
+        logger.exception("Vinculo do admin ilegivel no app")
+        return False
+    return bool(vinculo and vinculo.academia_id == academia_id)
+
+
 def _com_papel(view, papel):
     """Autentica, confere o papel do token e revalida o registro.
 
@@ -188,12 +233,18 @@ def _com_papel(view, papel):
                 status=403, codigo="papel_sem_app")
         codigo = claims.get(
             "cod_aluno" if papel == "aluno" else "cod_instrutor")
-        if not codigo:
+        if papel != "admin" and not codigo:
             return _erro(
                 "Sessão expirada. Entre novamente.",
                 status=401, codigo="sessao_expirada")
         with tenant.escopo(claims.get("academia_id")):
-            linha = base._linha(papel, f"cod_{papel}", codigo)
+            if papel == "admin" and not _vinculo_admin_valido(claims):
+                tokens.revogar_familia(claims.get("familia"))
+                return _erro(
+                    "Sessão expirada. Entre novamente.",
+                    status=401, codigo="sessao_expirada")
+            linha = (base._linha(papel, f"cod_{papel}", codigo)
+                     if papel != "admin" else {})
             if linha and status_bool(linha.get("status")) is False:
                 tokens.revogar_familia(claims.get("familia"))
                 return _erro(
@@ -227,6 +278,10 @@ def _com_aluno(view):
 
 def _com_instrutor(view):
     return _com_papel(view, "instrutor")
+
+
+def _com_admin(view):
+    return _com_papel(view, "admin")
 
 
 def _serializar(valor):
@@ -527,7 +582,8 @@ def _usuario_json(sessao):
         "academia_nome": sessao.get("academia_nome") or "",
     }
     return {"papel": papel, "usuario": usuario,
-            "aluno": usuario, "instrutor": usuario}
+            "aluno": usuario, "instrutor": usuario,
+            "admin": usuario}
 
 
 # ---------------------------------------------------------------- login
@@ -557,9 +613,9 @@ def login(request):
         return _erro(erro.mensagem, status=status,
                      codigo="login_recusado")
     sessao = resultado.dados.get("sessao") or {}
-    if sessao.get("papel") not in ("aluno", "instrutor"):
+    if sessao.get("papel") not in ("aluno", "instrutor", "admin"):
         return _erro(
-            "Este aplicativo é do aluno e do instrutor. "
+            "Este acesso não é do aplicativo da academia. "
             "Use o sistema web para o seu acesso.",
             status=403, codigo="papel_sem_app")
     try:
@@ -1350,7 +1406,8 @@ def _push_aparelho(request, claims, papel):
         dados = _corpo(request)
     except ValueError:
         return _erro("Dados inválidos.")
-    codigo = claims.get(f"cod_{papel}")
+    codigo = (claims.get("sub") if papel == "admin"
+              else claims.get(f"cod_{papel}"))
     if dados.get("remover"):
         ok = push.remover(dados.get("token"))
     else:

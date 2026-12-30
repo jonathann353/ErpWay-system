@@ -347,11 +347,12 @@ export interface InicioResposta {
 }
 
 /** Identidade do app por papel: aluno ou instrutor. */
-export type PapelApp = 'aluno' | 'instrutor';
+export type PapelApp = 'aluno' | 'instrutor' | 'admin';
 export interface UsuarioResumo {
   papel: PapelApp;
   cod_aluno: number | null;
   cod_instrutor: number | null;
+  cod_admin?: number | null;
   nome: string;
   academia_nome: string;
   foto_url?: string | null;
@@ -469,4 +470,150 @@ export interface ExercicioMontado {
   repeticoes: number;
   intervalo: string;
   carga: number | null;
+}
+
+
+/** Aluno na visao do admin (gestao da propria academia). */
+export interface AlunoAdmin {
+  cod_aluno: number;
+  nome: string;
+  sobrenome: string;
+  nome_completo: string;
+  email: string | null;
+  telefone: string | null;
+  documento: string | null;
+  status: string;
+  Cod_instrutor: number | null;
+  nome_instrutor: string | null;
+  Cod_plano: number | null;
+  plano_nome: string | null;
+  dia_vencimento: number | null;
+  dia_vencimento_efetivo: number | null;
+  data_nascimento: string | null;
+  sexo: string | null;
+  foto_url: string | null;
+  convite_status: string;
+}
+
+export interface InstrutorAdmin {
+  cod_instrutor: number;
+  nome: string;
+  sobrenome: string;
+  nome_completo: string;
+  email: string | null;
+  telefone: string | null;
+  num_confef: string | null;
+  funcao: string | null;
+  /** null = desconhecido, nunca conta como ativo. */
+  status: boolean | null;
+  total_alunos: number;
+  total_avaliacoes: number;
+  foto_url: string | null;
+  convite_status: string;
+}
+
+export interface PlanoAdmin {
+  id: number;
+  nome: string;
+  valor_mensal: number | string | null;
+  valor_mensal_fmt: string | null;
+  matricula: number | string | null;
+  matricula_fmt: string | null;
+}
+
+export interface AulaAdmin extends AulaExperimental {
+  data_aula: string;
+  nome_instrutor: string;
+  cod_instrutor: number | null;
+  cod_plano_interesse: number | null;
+  cod_aluno_convertido: number | null;
+  pode_converter: boolean;
+}
+
+export interface RecorrenciaAdmin {
+  assinatura_id: number;
+  aluno_nome: string;
+  status: string;
+  status_label: string;
+  valor_fmt: string | null;
+  proxima_cobranca: string | null;
+  dia_vencimento: number | null;
+}
+
+export interface FinanceiroAdmin {
+  gateway: string;
+  gateway_rotulo: string;
+  ambiente: string;
+  configurado: boolean;
+  metodos: { nome: string; rotulo: string; ativo: boolean }[];
+  recorrencias: RecorrenciaAdmin[];
+  inadimplencia: {
+    cobrancas: {
+      id: number; aluno_nome: string; valor_fmt: string | null;
+      vencimento: string | null; status: string;
+    }[];
+    assinaturas: RecorrenciaAdmin[];
+  };
+}
+
+export interface AssinaturaAdmin {
+  plano_saas: string;
+  status: string;
+  valor_mensal_fmt: string | null;
+  dia_vencimento: number | null;
+  periodo_fim: string | null;
+  trial_termina_em: string | null;
+  cobranca_pendente: boolean;
+}
+
+export interface AdminInicio {
+  papel: PapelApp;
+  admin: UsuarioResumo & {
+    somente_leitura: boolean;
+    plano_saas: string | null;
+    status_academia: string | null;
+  };
+  kpis: {
+    alunos_ativos: number;
+    total_alunos: number;
+    total_inativos: number;
+    instrutores: number;
+    faturamento_aprovado: number | string;
+    faturamento_aprovado_fmt: string;
+    qtd_aprovados: number;
+    mensalidades_pendentes: number | string;
+    mensalidades_pendentes_fmt: string;
+    qtd_pendentes: number;
+    kpi_aulas: Record<string, number | null>;
+    kpi_validade: {
+      treinos: ContagemValidade;
+      avaliacoes: ContagemValidade;
+    };
+    notificacoes_nao_lidas: number;
+  };
+  alunos: AlunoAdmin[];
+  instrutores: InstrutorAdmin[];
+  planos: PlanoAdmin[];
+  agenda: AulaAdmin[];
+  agenda_disponivel: boolean;
+  pagamentos_recentes: {
+    aluno_nome: string; valor_fmt: string | null;
+    status: string; criado_em: string | null; metodo: string;
+  }[];
+  financeiro: FinanceiroAdmin | null;
+  assinatura: AssinaturaAdmin | null;
+  vencimento_padrao_dia: number | null;
+  notificacoes: NotificacoesResposta;
+  erros: Record<string, string>;
+}
+
+export interface AdminEu {
+  papel: PapelApp;
+  admin: UsuarioResumo & { somente_leitura: boolean };
+}
+
+export interface AcaoAdminResposta {
+  ok: boolean;
+  mensagem: string;
+  dados: { nivel?: string; convite?: string; aviso_email?: string };
 }

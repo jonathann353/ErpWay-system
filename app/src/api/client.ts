@@ -30,6 +30,9 @@ import type {
   ConferenciaResposta,
   PendenciaAluno,
   SolicitacaoExclusao,
+  AdminEu,
+  AdminInicio,
+  AcaoAdminResposta,
 } from './types';
 
 // Endereço da API, nesta ordem:
@@ -93,8 +96,15 @@ let accessToken: string | null = null;
 let refreshToken: string | null = null;
 let papelAtual: PapelApp = 'aluno';
 export function papelDoApp(): PapelApp { return papelAtual; }
+
+/** Prefixo das rotas compartilhadas: avisos, push e foto. */
+function rotaPapel(sufixo: string): string {
+  if (papelAtual === 'admin') return `/api/app/v1/admin/${sufixo}`;
+  if (papelAtual === 'instrutor') return `/api/app/v1/instrutor/${sufixo}`;
+  return `/api/app/v1/${sufixo}`;
+}
 async function guardarPapel(papel?: string | null): Promise<void> {
-  papelAtual = papel === 'instrutor' ? 'instrutor' : 'aluno';
+  papelAtual = papel === 'instrutor' || papel === 'admin' ? papel : 'aluno';
   await SecureStore.setItemAsync(CHAVE_PAPEL, papelAtual);
 }
 let aoExpirarSessao: (() => void) | null = null;
@@ -108,8 +118,9 @@ export function registrarExpiracaoSessao(fn: () => void): void {
 export async function carregarTokens(): Promise<boolean> {
   accessToken = await SecureStore.getItemAsync(CHAVE_ACCESS);
   refreshToken = await SecureStore.getItemAsync(CHAVE_REFRESH);
-  papelAtual = (await SecureStore.getItemAsync(CHAVE_PAPEL)) === 'instrutor'
-    ? 'instrutor' : 'aluno';
+  const papelGuardado = await SecureStore.getItemAsync(CHAVE_PAPEL);
+  papelAtual = papelGuardado === 'instrutor' || papelGuardado === 'admin'
+    ? papelGuardado : 'aluno';
   return Boolean(accessToken && refreshToken);
 }
 
@@ -378,9 +389,7 @@ async function requisicaoFoto(
       0,
     );
   }
-  const caminho = papelAtual === 'instrutor'
-    ? '/api/app/v1/instrutor/eu/foto/'
-    : '/api/app/v1/eu/foto/';
+  const caminho = rotaPapel('eu/foto/');
   // Servidor gratuito pode estar acordando: falha de rede
   // tenta de novo com formulario novo, em vez de desistir
   // na primeira e mostrar "Sem conexao".
@@ -572,9 +581,7 @@ export const api = {
       async () =>
         (
           await requisicao<{ exercicios: CatalogoExercicio[] }>(
-            papelAtual === 'instrutor'
-              ? '/api/app/v1/instrutor/catalogo/'
-              : '/api/app/v1/catalogo/',
+            rotaPapel('catalogo/'),
           )
         ).exercicios ?? [],
       forcar,
@@ -593,18 +600,14 @@ export const api = {
       'notificacoes',
       () =>
         requisicao<NotificacoesResposta>(
-          papelAtual === 'instrutor'
-            ? '/api/app/v1/instrutor/notificacoes/'
-            : '/api/app/v1/notificacoes/'),
+          rotaPapel('notificacoes/')),
       forcar,
       10_000,
     ),
 
   marcarLidas: async (ids?: number[]) => {
     const resposta = await requisicao<{ nao_lidas?: number }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/notificacoes/lidas/'
-        : '/api/app/v1/notificacoes/lidas/',
+      rotaPapel('notificacoes/lidas/'),
       {
         method: 'POST',
         body: ids && ids.length > 0 ? { ids } : {},
@@ -616,17 +619,13 @@ export const api = {
 
   registrarPush: async (plataforma: string, token: string) =>
     requisicao<{ ok: boolean }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/push/aparelho/'
-        : '/api/app/v1/push/aparelho/',
+      rotaPapel('push/aparelho/'),
       { method: 'POST', body: { plataforma, token } },
     ),
 
   removerPush: async (token: string) =>
     requisicao<{ ok: boolean }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/push/aparelho/'
-        : '/api/app/v1/push/aparelho/',
+      rotaPapel('push/aparelho/'),
       { method: 'POST', body: { token, remover: true } },
     ),
 
@@ -729,15 +728,13 @@ export const api = {
       email: string;
       telefone: string;
     }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/eu/contato/'
-        : '/api/app/v1/eu/contato/',
+      rotaPapel('eu/contato/'),
       {
         method: 'POST',
         body: { email, telefone },
       },
     );
-    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu', 'admin-inicio', 'admin-eu');
     return resposta;
   },
 
@@ -750,9 +747,7 @@ export const api = {
       nivel: string;
       cadastro: Cadastro;
     }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/eu/cadastro/'
-        : '/api/app/v1/eu/cadastro/',
+      rotaPapel('eu/cadastro/'),
       { method: 'POST', body: dados },
     );
     invalidarCache(
@@ -766,9 +761,7 @@ export const api = {
     leituraComCache<ConferenciaResposta>(
       'conferencia',
       () => requisicao<ConferenciaResposta>(
-        papelAtual === 'instrutor'
-          ? '/api/app/v1/instrutor/conferencia/'
-          : '/api/app/v1/conferencia/'),
+        rotaPapel('conferencia/')),
       forcar,
     ),
 
@@ -796,9 +789,7 @@ export const api = {
       mensagem: string;
       solicitacoes: SolicitacaoExclusao[];
     }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/conferencia/exclusao/'
-        : '/api/app/v1/conferencia/exclusao/',
+      rotaPapel('conferencia/exclusao/'),
       { method: 'POST', body: { motivo } },
     );
     invalidarCache('conferencia', 'notificacoes');
@@ -807,24 +798,20 @@ export const api = {
 
   exportarMeusDados: (formato: 'json' | 'csv') =>
     requisicaoTexto(
-      `${papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/conferencia/exportar/'
-        : '/api/app/v1/conferencia/exportar/'}?formato=${formato}`),
+      `${rotaPapel('conferencia/exportar/')}?formato=${formato}`),
 
   enviarFoto: async (uri: string, largura?: number, altura?: number) => {
     const resposta = await requisicaoFoto(uri, largura, altura);
-    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu', 'admin-inicio', 'admin-eu');
     return resposta;
   },
 
   removerFoto: async () => {
     const resposta = await requisicao<{ ok: boolean; mensagem: string; foto_url: string }>(
-      papelAtual === 'instrutor'
-        ? '/api/app/v1/instrutor/eu/foto/remover/'
-        : '/api/app/v1/eu/foto/remover/',
+      rotaPapel('eu/foto/remover/'),
       { method: 'POST', body: {} },
     );
-    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu');
+    invalidarCache('inicio', 'eu', 'instrutor-inicio', 'instrutor-eu', 'admin-inicio', 'admin-eu');
     return resposta;
   },
 
@@ -917,6 +904,49 @@ export const api = {
       method: 'POST', body: { resultado },
     });
     invalidarCache('instrutor-inicio', 'notificacoes');
+    return resposta;
+  },
+
+  // ---- App do admin (gestao da propria academia) ----
+  adminEu: (forcar = false) =>
+    leituraComCache<AdminEu>(
+      'admin-eu',
+      () => requisicao<AdminEu>('/api/app/v1/admin/eu/'),
+      forcar,
+    ),
+
+  adminInicio: (forcar = false) =>
+    leituraComCache<AdminInicio>(
+      'admin-inicio',
+      async () => {
+        const dados = await requisicao<AdminInicio>(
+          '/api/app/v1/admin/inicio/');
+        guardarCache('notificacoes', dados.notificacoes);
+        return dados;
+      },
+      forcar,
+    ),
+
+  adminAcao: async (
+    caminho: string,
+    dados: Record<string, unknown>,
+  ): Promise<AcaoAdminResposta> => {
+    const resposta = await requisicao<AcaoAdminResposta>(
+      `/api/app/v1/admin/${caminho}`,
+      { method: 'POST', body: dados });
+    invalidarCache('admin-inicio', 'notificacoes');
+    return resposta;
+  },
+
+  // Cobrar agora os vencidos: mesmo ciclo do Financeiro web.
+  adminDispararCobrancas: async () => {
+    const resposta = await requisicao<{
+      ok: boolean; mensagem: string;
+      resultado: Record<string, unknown>;
+    }>('/api/app/v1/admin/financeiro/disparar/', {
+      method: 'POST', body: {},
+    });
+    invalidarCache('admin-inicio', 'notificacoes');
     return resposta;
   },
 };

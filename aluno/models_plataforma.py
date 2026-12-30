@@ -1526,7 +1526,7 @@ class AparelhoPush(models.Model):
         ]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(papel__in=["aluno", "instrutor"]),
+                condition=models.Q(papel__in=["aluno", "instrutor", "admin"]),
                 name="push_papel_check"),
             models.CheckConstraint(
                 condition=models.Q(

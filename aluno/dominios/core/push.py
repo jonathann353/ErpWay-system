@@ -34,7 +34,7 @@ def _modelo():
 def registrar(academia_id, papel, codigo, plataforma, token):
     """Registra/atualiza o aparelho do dono da sessao."""
     token = (token or "").strip()
-    if papel not in ("aluno", "instrutor") or not codigo:
+    if papel not in ("aluno", "instrutor", "admin") or not codigo:
         return False
     if plataforma not in ("android", "ios"):
         return False
@@ -162,10 +162,13 @@ def _token_acesso(conta):
 
 
 def enviar_linhas(academia_id, linhas):
-    """Envia push das notificacoes recem-gravadas (aluno/instrutor).
+    """Envia push das notificacoes recem-gravadas.
 
-    Admin nao tem app nesta fase: pagamento continua so no sino
-    web. Falha de push nunca derruba a operacao ja gravada.
+    Aluno/instrutor: aparelho do codigo destinatario. Admin:
+    destinatario unico (codigo None na notificacao), entao vai
+    para os aparelhos de admin da academia -- pagamento avisa
+    o admin com o app fechado, nunca o instrutor. Falha de
+    push nunca derruba a operacao ja gravada.
     """
     # Log de entrada sempre: sem ele, "nenhuma linha Push" nao
     # distingue credencial ausente de notificacao nao gerada.
@@ -179,13 +182,18 @@ def enviar_linhas(academia_id, linhas):
     for linha in linhas or []:
         papel = linha.get("destinatario_papel")
         codigo = linha.get("destinatario_codigo")
-        if papel not in ("aluno", "instrutor") or not codigo:
+        if papel not in ("aluno", "instrutor", "admin"):
+            continue
+        if papel != "admin" and not codigo:
             continue
         try:
-            aparelhos = list(_modelo().objects.filter(
-                academia_id=academia_id, papel=papel,
-                codigo=codigo, ativo=True,
-                plataforma="android"))
+            filtro = {
+                "academia_id": academia_id, "papel": papel,
+                "ativo": True, "plataforma": "android",
+            }
+            if papel != "admin":
+                filtro["codigo"] = codigo
+            aparelhos = list(_modelo().objects.filter(**filtro))
         except DatabaseError:
             logger.exception("Push sem tabela de aparelhos")
             return enviados

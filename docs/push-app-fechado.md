@@ -1,9 +1,11 @@
 # Push com o app fechado (gratuito)
 
 Codigo pronto: app pede permissao, registra o aparelho
-(aluno/instrutor) e tocar no aviso abre Avisos. O servidor
-envia pelo FCM quando nasce notificacao para aluno/instrutor.
-Admin nao tem app nesta fase.
+(aluno/instrutor/admin) e tocar no aviso abre Avisos. O
+servidor envia pelo FCM quando nasce notificacao; aviso do
+admin (ex.: pagamento realizado) vai para os aparelhos da
+administracao da academia, nunca para o instrutor. O push
+do admin exige a migration `0024` aplicada pelo ritual.
 
 ## Passos gratuitos do Jonathan (paineis dele, nunca no chat)
 

@@ -186,6 +186,10 @@ class SessoesBancoTests(TestCase):
         registros |= {("aluno", MIGRATIONS_ALUNO[22])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("pronto_0024", []))
+        registros |= {("aluno", MIGRATIONS_ALUNO[23])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("ja_aplicadas", []))
 
 

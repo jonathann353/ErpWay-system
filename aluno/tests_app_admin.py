@@ -1,0 +1,200 @@
+"""App do admin: papel, isolamento e gestao sem impersonacao.
+
+Admin entra com a mesma conta do web, so ve a academia dele,
+gerencia aluno/instrutor/plano/agenda pelos mesmos servicos
+da dashboard e dispara a cobranca do Financeiro. Token de
+aluno/instrutor nao abre rota de admin e vice-versa; vinculo
+revogado fecha a sessao; segredo de gateway nao sai no
+payload.
+"""
+
+import json
+from unittest.mock import patch
+
+from django.urls import reverse
+
+from aluno.dominios.app import views_admin
+from aluno.dominios.core import base
+from aluno.models_plataforma import VinculoAcademia
+
+from .tests_app_api import AppApiBase
+
+
+class AppAdminBase(AppApiBase):
+    def setUp(self):
+        super().setUp()
+        self.admin_a.set_password("senha-admin-1")
+        self.admin_a.save(update_fields=["password"])
+
+    def fake(self):
+        fake = super().fake()
+        fake.dados_por_tabela["auth_user"].append({
+            "id": self.admin_a.pk, "username": "admin-a",
+            "password": self.admin_a.password,
+            "is_active": True, "is_superuser": False,
+        })
+        return fake
+
+    def login_admin(self):
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.post_json("app_login", {
+                "username": "admin-a",
+                "password": "senha-admin-1",
+                "dispositivo": "Celular de teste",
+            })
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        return resposta.json()
+
+    def post_token(self, nome, dados, token, args=None):
+        return self.client.post(
+            reverse(nome, args=args or []),
+            data=json.dumps(dados),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {token}")
+
+
+class AppAdminLoginTests(AppAdminBase):
+    def test_admin_entra_com_papel_admin(self):
+        dados = self.login_admin()
+        self.assertEqual(dados["papel"], "admin")
+        self.assertEqual(
+            dados["usuario"]["academia_nome"], "Academia A")
+        self.assertTrue(dados["access_token"])
+
+    def test_token_de_outro_papel_nao_abre_admin_e_vice_versa(self):
+        admin = self.login_admin()
+        aluno = self.login()
+        with patch.object(base, "supabase", self.fake()):
+            self.assertEqual(
+                self.get_token(
+                    "app_admin_inicio",
+                    aluno["access_token"]).status_code, 403)
+            self.assertEqual(
+                self.get_token(
+                    "app_inicio",
+                    admin["access_token"]).status_code, 403)
+            self.assertEqual(
+                self.get_token(
+                    "app_instrutor_inicio",
+                    admin["access_token"]).status_code, 403)
+            self.assertEqual(
+                self.get_token(
+                    "app_admin_inicio",
+                    admin["access_token"]).status_code, 200)
+
+    def test_refresh_admin_mantem_papel(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()):
+            rotacao = self.post_json("app_refresh", {
+                "refresh_token": par["refresh_token"]})
+        self.assertEqual(rotacao.status_code, 200, rotacao.content)
+        self.assertEqual(rotacao.json()["papel"], "admin")
+
+    def test_vinculo_revogado_fecha_sessao(self):
+        par = self.login_admin()
+        VinculoAcademia.objects.filter(
+            usuario=self.admin_a).update(ativo=False)
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.get_token(
+                "app_admin_inicio", par["access_token"])
+        self.assertEqual(resposta.status_code, 401)
+
+
+class AppAdminDadosTests(AppAdminBase):
+    def test_inicio_so_academia_dele_com_kpis_e_sem_segredo(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.get_token(
+                "app_admin_inicio", par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        dados = resposta.json()
+        codigos = [a["cod_aluno"] for a in dados["alunos"]]
+        self.assertIn(self.aluno_a.cod_aluno, codigos)
+        self.assertNotIn(
+            self.dados["b"]["aluno"].cod_aluno, codigos)
+        planos = [p["nome"] for p in dados["planos"]]
+        self.assertIn("Plano a", planos)
+        self.assertNotIn("Plano b", planos)
+        self.assertEqual(
+            float(dados["kpis"]["faturamento_aprovado"]), 100)
+        self.assertIsNotNone(dados["financeiro"])
+        self.assertIsNotNone(dados["assinatura"])
+        texto = json.dumps(dados).lower()
+        for proibido in ("access_token", "webhook_secret",
+                         "segredo", "cifrado"):
+            self.assertNotIn(proibido, texto)
+
+    def test_cadastrar_e_editar_aluno_pelos_servicos_do_web(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()):
+            resposta = self.post_token("app_admin_cadastrar_aluno", {
+                "nome": "Novo", "sobrenome": "Aluno",
+                "cpf": "11122233344",
+                "email": "novo@exemplo.com",
+                "telefone": "51 99999-1111",
+                "Cod_instrutor": self.dados["a"]["instrutor"]
+                .cod_instrutor,
+                "status": "true",
+                "data_nascimento": "2000-01-10",
+                "sexo": "M",
+                "plano": self.dados["a"]["plano"].pk,
+                "dia_vencimento": 10,
+            }, par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertTrue(resposta.json()["ok"])
+        self.assertIn("cadastrado", resposta.json()["mensagem"].lower())
+        with patch.object(base, "supabase", self.fake()):
+            edicao = self.post_token(
+                "app_admin_editar_aluno", {
+                    "nome": self.aluno_a.nome, "sobrenome": "Silva",
+                    "cpf": "12345678901",
+                    "email": self.aluno_a.email,
+                    "telefone": "51 99999-2222",
+                    "Cod_instrutor": self.dados["a"]["instrutor"]
+                    .cod_instrutor,
+                    "status": "true",
+                    "plano": self.dados["a"]["plano"].pk,
+                    "dia_vencimento": 15,
+                }, par["access_token"], args=[self.aluno_a.cod_aluno])
+        self.assertEqual(edicao.status_code, 200, edicao.content)
+
+    def test_disparar_cobrancas_chama_o_ciclo_do_financeiro(self):
+        par = self.login_admin()
+        resultado = {
+            "pix_enviadas": 0, "assinaturas_atualizadas": 1,
+            "cartao_cobradas": 1, "cartao_recusadas": 0,
+            "erros": [], "avisos": [],
+        }
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin.servicos_metodos,
+                    "disparar_cobrancas_automaticas",
+                    return_value=resultado) as disparar:
+            resposta = self.post_token(
+                "app_admin_disparar_cobrancas", {},
+                par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        disparar.assert_called_once_with(self.academia_a.pk)
+        self.assertIn(
+            "1 cobrança(s) de cartão feita(s) agora",
+            resposta.json()["mensagem"])
+
+    def test_push_admin_registra_com_codigo_do_usuario(self):
+        par = self.login_admin()
+        with patch.object(base, "supabase", self.fake()), \
+                patch.object(
+                    views_admin, "_push_aparelho",
+                    wraps=views_admin._push_aparelho) as espiao, \
+                patch(
+                    "aluno.dominios.app.views.push.registrar",
+                    return_value=True) as registrar:
+            resposta = self.post_token(
+                "app_admin_push_aparelho", {
+                    "plataforma": "android", "token": "t" * 30,
+                }, par["access_token"])
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertTrue(resposta.json()["ok"])
+        registrar.assert_called_once_with(
+            self.academia_a.pk, "admin", self.admin_a.pk,
+            "android", "t" * 30)
+        espiao.assert_called_once()

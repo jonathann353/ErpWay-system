@@ -43,6 +43,14 @@ import {
   InstrutorInicioScreen,
   InstrutorMeusDadosScreen,
 } from './src/screens/InstrutorScreens';
+import {
+  AdminAgendaScreen,
+  AdminAlunosScreen,
+  AdminFinanceiroScreen,
+  AdminInicioScreen,
+  AdminMaisScreen,
+  AdminMeusDadosScreen,
+} from './src/screens/AdminScreens';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 import { aoTocarPush } from './src/lib/push';
 
@@ -55,6 +63,8 @@ type Aba =
   | 'pagar'
   | 'alunos'
   | 'agenda'
+  | 'financeiro'
+  | 'mais'
   | 'configuracao';
 type TelaExtra =
   | 'catalogo'
@@ -74,6 +84,15 @@ const ABAS_ALUNO: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'treino', rotulo: 'Treino', icone: '🏋' },
   { id: 'pagar', rotulo: 'Pagar', icone: '◆' },
   { id: 'configuracao', rotulo: 'Configuração', icone: '⚙' },
+];
+// Admin (previa aprovada): Inicio, Alunos, Financeiro,
+// Agenda, Mais. Sino fixo no cabecalho, sem trofeu.
+const ABAS_ADMIN: { id: Aba; rotulo: string; icone: string }[] = [
+  { id: 'inicio', rotulo: 'Início', icone: '⌂' },
+  { id: 'alunos', rotulo: 'Alunos', icone: '👥' },
+  { id: 'financeiro', rotulo: 'Financeiro', icone: '◆' },
+  { id: 'agenda', rotulo: 'Agenda', icone: '📅' },
+  { id: 'mais', rotulo: 'Mais', icone: '▦' },
 ];
 const ABAS_INSTRUTOR: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'inicio', rotulo: 'Início', icone: '⌂' },
@@ -128,7 +147,8 @@ function TelaBloqueio() {
 function Conteudo() {
   const { aluno, usuario, restaurando, bloqueado } = useAuth();
   const ehInstrutor = usuario?.papel === 'instrutor';
-  const ABAS = ehInstrutor ? ABAS_INSTRUTOR : ABAS_ALUNO;
+  const ehAdmin = usuario?.papel === 'admin';
+  const ABAS = ehAdmin ? ABAS_ADMIN : ehInstrutor ? ABAS_INSTRUTOR : ABAS_ALUNO;
   const [aba, setAba] = useState<Aba>('inicio');
   const [extra, setExtra] = useState<TelaExtra>(null);
   const [naoLidas, setNaoLidas] = useState(0);
@@ -280,6 +300,21 @@ function Conteudo() {
   // leitura em cache da abertura, sem chamada extra pesada.
   useEffect(() => {
     if (!aluno || bloqueado) return;
+    if (ehAdmin) {
+      let ativoAdmin = true;
+      api.adminInicio().then((dados) => {
+        if (!ativoAdmin) return;
+        setResumo({
+          planoNome: null, planoValor: null, status: '',
+          instrutor: '', fotoUrl: dados.admin.foto_url ?? null,
+        });
+        naoLidasRef.current = dados.kpis.notificacoes_nao_lidas;
+        setNaoLidas(dados.kpis.notificacoes_nao_lidas);
+      }).catch(() => null).finally(() => {
+        if (ativoAdmin) setDadosProntos(true);
+      });
+      return () => { ativoAdmin = false; };
+    }
     if (ehInstrutor) {
       let ativoInstrutor = true;
       api.instrutorEu().then((dados) => {
@@ -313,17 +348,17 @@ function Conteudo() {
     return () => {
       ativo = false;
     };
-  }, [aluno, bloqueado, ehInstrutor]);
+  }, [aluno, bloqueado, ehInstrutor, ehAdmin]);
 
   // Pre-carrega o catalogo em segundo plano: abrir o catalogo
   // depois e instantaneo (cache de 10 min no cliente).
   useEffect(() => {
-    if (!aluno || bloqueado) return;
+    if (!aluno || bloqueado || ehAdmin) return;
     const relogio = setTimeout(() => {
       void api.catalogo().catch(() => null);
     }, 2500);
     return () => clearTimeout(relogio);
-  }, [aluno, bloqueado]);
+  }, [aluno, bloqueado, ehAdmin]);
 
   useEffect(() => {
     if (!avisoNovo) return;
@@ -342,7 +377,7 @@ function Conteudo() {
   const duracaoFase =
     faseAbertura === 'inicial'
       ? DURACAO_ABERTURA_MS
-      : DURACAO_POS_LOGIN_MS[ehInstrutor ? 'instrutor' : 'aluno'] ?? 2600;
+      : DURACAO_POS_LOGIN_MS[ehAdmin ? 'admin' : ehInstrutor ? 'instrutor' : 'aluno'] ?? 2600;
   const decorridoFase = Math.max(0, agoraAbertura - inicioFase);
   const prontoFase =
     faseAbertura === 'inicial'
@@ -437,9 +472,11 @@ function Conteudo() {
         papel={
           faseAbertura === 'inicial'
             ? 'abertura'
-            : ehInstrutor
-              ? 'instrutor'
-              : 'aluno'
+            : ehAdmin
+              ? 'admin'
+              : ehInstrutor
+                ? 'instrutor'
+                : 'aluno'
         }
         nome={usuario?.nome ?? null}
         academia={usuario?.academia_nome ?? null}
@@ -498,7 +535,7 @@ function Conteudo() {
             </Text>
           </View>
         </Pressable>
-        {!ehInstrutor ? (
+        {!ehInstrutor && !ehAdmin ? (
         <Pressable
           style={[
             styles.sino,
@@ -617,6 +654,8 @@ function Conteudo() {
                 papel={ehInstrutor ? 'instrutor' : 'aluno'}
                 aoAbrirMeusDados={() => setExtra('meusdados')}
               />
+            ) : ehAdmin ? (
+              <AdminMeusDadosScreen />
             ) : ehInstrutor ? (
               <InstrutorMeusDadosScreen />
             ) : (
@@ -627,6 +666,24 @@ function Conteudo() {
           <InstrutorAlunoScreen
             codAluno={codAlunoInstrutor}
             aoVoltar={() => setExtra(null)}
+          />
+        ) : ehAdmin && aba === 'inicio' ? (
+          <AdminInicioScreen
+            aoAbrirAlunos={() => trocarAba('alunos')}
+            aoAbrirFinanceiro={() => trocarAba('financeiro')}
+            aoAbrirAgenda={() => trocarAba('agenda')}
+            aoAbrirMais={() => trocarAba('mais')}
+          />
+        ) : ehAdmin && aba === 'alunos' ? (
+          <AdminAlunosScreen />
+        ) : ehAdmin && aba === 'financeiro' ? (
+          <AdminFinanceiroScreen />
+        ) : ehAdmin && aba === 'agenda' ? (
+          <AdminAgendaScreen />
+        ) : ehAdmin ? (
+          <AdminMaisScreen
+            aoAbrirMeusDados={() => setExtra('meusdados')}
+            aoAbrirAvisos={() => setExtra('avisos')}
           />
         ) : ehInstrutor && aba === 'inicio' ? (
           <InstrutorInicioScreen
@@ -706,18 +763,19 @@ function Conteudo() {
                 {aluno.academia_nome || 'WayGym'}
               </Text>
               <View style={styles.perfilSelos}>
+                {ehAdmin ? <Selo texto="Administração" tom="amarelo" /> : null}
                 {ehInstrutor ? <Selo texto="Instrutor" tom="amarelo" /> : null}
-                {!ehInstrutor && resumo?.status ? (
+                {!ehInstrutor && !ehAdmin && resumo?.status ? (
                   <Selo texto={resumo.status} tom="neutro" />
                 ) : null}
-                {!ehInstrutor && resumo?.planoNome ? (
+                {!ehInstrutor && !ehAdmin && resumo?.planoNome ? (
                   <Selo
                     texto={`Plano ${resumo.planoNome}${resumo.planoValor ? ` · R$ ${resumo.planoValor.replace(/^R\$\s*/, '')}` : ''}`}
                     tom="amarelo"
                   />
                 ) : null}
               </View>
-              {!ehInstrutor && resumo?.instrutor ? (
+              {!ehInstrutor && !ehAdmin && resumo?.instrutor ? (
                 <Text style={styles.perfilAcademia}>
                   Instrutor: {resumo.instrutor}
                 </Text>

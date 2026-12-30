@@ -1,0 +1,2572 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as LocalAuthentication from 'expo-local-authentication';
+import * as SecureStore from 'expo-secure-store';
+import Constants from 'expo-constants';
+import { api, API_URL, CHAVE_BIOMETRIA } from '../api/client';
+import type {
+  AdminInicio,
+  AlunoAdmin,
+  AulaAdmin,
+  InstrutorAdmin,
+  PlanoAdmin,
+} from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import {
+  Avatar,
+  Botao,
+  Card,
+  Carregando,
+  Chip,
+  Dialogo,
+  type DialogoDados,
+  Entrada,
+  EstadoErro,
+  EstadoVazio,
+  Pressionavel,
+  Secao,
+  Segmentado,
+  Selo,
+  Tela,
+  formatarData,
+  formatarDataHora,
+  styles as ui,
+  useDados,
+} from '../components/ui';
+import { colors, glowAmarelo, radius, sombra, spacing } from '../theme';
+import { comReais } from './HomeScreen';
+import { estadoPush, registrarPush } from '../lib/push';
+
+/**
+ * App do admin (previa aprovada): Início, Alunos, Financeiro,
+ * Agenda e Mais, no mesmo padrao nativo do app do aluno.
+ * Gestao em modal centralizado, sem entrar no perfil de
+ * ninguem; campo obrigatorio vazio com contorno e texto
+ * vermelhos; sucesso fecha com popup; erro mantem o digitado.
+ */
+
+function useAdminInicio() {
+  const buscar = useCallback(
+    (forcar: boolean) => api.adminInicio(forcar),
+    [],
+  );
+  return useDados(buscar);
+}
+
+type Formulario = Record<string, string>;
+
+function Campo({
+  rotulo,
+  valor,
+  aoMudar,
+  obrigatorio = false,
+  erro = false,
+  teclado,
+  placeholder,
+}: {
+  rotulo: string;
+  valor: string;
+  aoMudar: (valor: string) => void;
+  obrigatorio?: boolean;
+  erro?: boolean;
+  teclado?: 'default' | 'email-address' | 'phone-pad' | 'numeric';
+  placeholder?: string;
+}) {
+  return (
+    <View style={styles.campo}>
+      <Text style={[styles.campoRotulo, erro && styles.campoErroTexto]}>
+        {rotulo}
+        {obrigatorio ? ' *' : ''}
+      </Text>
+      <TextInput
+        style={[styles.entrada, erro && styles.entradaErro]}
+        value={valor}
+        onChangeText={aoMudar}
+        keyboardType={teclado ?? 'default'}
+        placeholder={placeholder}
+        placeholderTextColor={colors.mutedFraco}
+        autoCapitalize="none"
+      />
+      {erro ? (
+        <Text style={styles.campoErroTexto}>Confira este campo.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Seletor({
+  rotulo,
+  opcoes,
+  valor,
+  aoMudar,
+  obrigatorio = false,
+  erro = false,
+}: {
+  rotulo: string;
+  opcoes: { id: string; rotulo: string }[];
+  valor: string;
+  aoMudar: (valor: string) => void;
+  obrigatorio?: boolean;
+  erro?: boolean;
+}) {
+  return (
+    <View style={styles.campo}>
+      <Text style={[styles.campoRotulo, erro && styles.campoErroTexto]}>
+        {rotulo}
+        {obrigatorio ? ' *' : ''}
+      </Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.seletorLinha}
+      >
+        {opcoes.map((opcao) => (
+          <Chip
+            key={opcao.id || 'vazio'}
+            texto={opcao.rotulo}
+            ativo={valor === opcao.id}
+            aoTocar={() => aoMudar(opcao.id)}
+          />
+        ))}
+      </ScrollView>
+      {erro ? (
+        <Text style={styles.campoErroTexto}>Confira este campo.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** Modal de gestao centralizado, tambem no celular. */
+function ModalGestao({
+  titulo,
+  aberto,
+  aoFechar,
+  aoSalvar,
+  salvando,
+  textoSalvar = 'Salvar',
+  children,
+}: {
+  titulo: string;
+  aberto: boolean;
+  aoFechar: () => void;
+  aoSalvar: () => void;
+  salvando: boolean;
+  textoSalvar?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Modal
+      visible={aberto}
+      transparent
+      animationType="fade"
+      onRequestClose={aoFechar}
+    >
+      <KeyboardAvoidingView
+        style={styles.modalFundo}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable
+          style={styles.modalToqueFundo}
+          onPress={aoFechar}
+          accessibilityLabel="Fechar"
+        />
+        <View style={styles.modalCaixa}>
+          <View style={styles.modalCabecalho}>
+            <Text style={styles.modalTitulo}>{titulo}</Text>
+            <Pressable
+              style={styles.modalFechar}
+              onPress={aoFechar}
+              accessibilityLabel="Fechar"
+            >
+              <Text style={styles.modalFecharTexto}>✕</Text>
+            </Pressable>
+          </View>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.modalConteudo}
+          >
+            {children}
+          </ScrollView>
+          <View style={styles.modalAcoes}>
+            <View style={styles.modalAcao}>
+              <Botao
+                texto="Cancelar"
+                variante="secundario"
+                aoTocar={aoFechar}
+                desabilitado={salvando}
+              />
+            </View>
+            <View style={styles.modalAcao}>
+              <Botao
+                texto={textoSalvar}
+                aoTocar={aoSalvar}
+                carregando={salvando}
+              />
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/** Acao de gestao: sucesso fecha + popup; erro mantem o modal. */
+function useAcaoAdmin(recarregar: (forcar?: boolean) => Promise<void>) {
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  const [executando, setExecutando] = useState(false);
+
+  const executar = useCallback(
+    async (
+      acao: () => Promise<{ mensagem: string }>,
+      aoSucesso?: () => void,
+    ): Promise<boolean> => {
+      setExecutando(true);
+      try {
+        const resposta = await acao();
+        aoSucesso?.();
+        await recarregar(true);
+        setDialogo({
+          titulo: 'Pronto!',
+          mensagem: resposta.mensagem || 'Salvo.',
+          icone: '✓',
+          somenteOk: true,
+          textoConfirmar: 'OK',
+        });
+        return true;
+      } catch (e) {
+        setDialogo({
+          titulo: 'Não deu para salvar',
+          mensagem:
+            e instanceof Error ? e.message : 'Tente de novo.',
+          icone: '⚠',
+          somenteOk: true,
+          textoConfirmar: 'Entendi',
+        });
+        return false;
+      } finally {
+        setExecutando(false);
+      }
+    },
+    [recarregar],
+  );
+
+  return { dialogo, setDialogo, executando, executar };
+}
+
+function alunoAtivo(aluno: AlunoAdmin): boolean {
+  const status = String(aluno.status ?? '').toLowerCase();
+  return status === 'true' || status === 'ativo' || status === '1';
+}
+
+function KpiAdmin({
+  rotulo,
+  valor,
+  detalhe,
+}: {
+  rotulo: string;
+  valor: string;
+  detalhe?: string;
+}) {
+  return (
+    <Card style={styles.kpi}>
+      <Text style={styles.kpiRotulo}>{rotulo}</Text>
+      <Text style={styles.kpiValor} numberOfLines={1} adjustsFontSizeToFit>
+        {valor}
+      </Text>
+      {detalhe ? <Text style={styles.kpiDetalhe}>{detalhe}</Text> : null}
+    </Card>
+  );
+}
+
+/** KPIs 2x2 com swipe e pontinhos, como na previa aprovada. */
+function GradeKpisAdmin({ paginas }: { paginas: React.ReactNode[][] }) {
+  const [largura, setLargura] = useState(0);
+  const [pagina, setPagina] = useState(0);
+  const rolagem = useRef<React.ElementRef<typeof ScrollView>>(null);
+  return (
+    <View onLayout={(e) => setLargura(e.nativeEvent.layout.width)}>
+      {largura > 0 ? (
+        <ScrollView
+          ref={rolagem}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={(e) =>
+            setPagina(Math.round(e.nativeEvent.contentOffset.x / largura))}
+        >
+          {paginas.map((cards, i) => (
+            <View
+              key={i}
+              style={[styles.paginaKpi, { width: largura - 18 }]}
+            >
+              {cards}
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      {paginas.length > 1 ? (
+        <View style={styles.pontinhos}>
+          {paginas.map((_, i) => (
+            <Pressable
+              key={i}
+              hitSlop={10}
+              accessibilityLabel={`Página ${i + 1} dos KPIs`}
+              onPress={() => {
+                setPagina(i);
+                rolagem.current?.scrollTo({ x: i * largura, animated: true });
+              }}
+            >
+              <View
+                style={[
+                  styles.pontinho,
+                  i === pagina && styles.pontinhoAtivo,
+                ]}
+              />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Atalho({
+  icone,
+  rotulo,
+  aoTocar,
+}: {
+  icone: string;
+  rotulo: string;
+  aoTocar: () => void;
+}) {
+  return (
+    <Pressionavel aoTocar={aoTocar} rotulo={rotulo}>
+      <View style={styles.atalho}>
+        <View style={styles.atalhoCirculo}>
+          <Text style={styles.atalhoIcone}>{icone}</Text>
+        </View>
+        <Text style={styles.atalhoRotulo}>{rotulo}</Text>
+      </View>
+    </Pressionavel>
+  );
+}
+
+export function AdminInicioScreen({
+  aoAbrirAlunos,
+  aoAbrirFinanceiro,
+  aoAbrirAgenda,
+  aoAbrirMais,
+}: {
+  aoAbrirAlunos: () => void;
+  aoAbrirFinanceiro: () => void;
+  aoAbrirAgenda: () => void;
+  aoAbrirMais: () => void;
+}) {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { dialogo, setDialogo, executando, executar } =
+    useAcaoAdmin(recarregar);
+  const [confirmando, setConfirmando] = useState(false);
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Início">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+  const kpis = dados.kpis;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const aulasHoje = dados.agenda.filter((a) => a.data_aula === hoje);
+
+  return (
+    <>
+      <Tela
+        titulo="Início"
+        subtitulo={dados.admin.academia_nome || 'Sua academia'}
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        {dados.admin.somente_leitura ? (
+          <Entrada>
+            <Card destaque>
+              <Text style={styles.avisoTitulo}>Somente leitura</Text>
+              <Text style={ui.muted}>
+                O período da assinatura venceu: você vê tudo, mas
+                não opera até regularizar em Mais › Assinatura.
+              </Text>
+            </Card>
+          </Entrada>
+        ) : null}
+        <Entrada>
+          <Card destaque style={styles.faturamento}>
+            <Text style={styles.faturamentoRotulo}>
+              Faturamento aprovado
+            </Text>
+            <Text style={styles.faturamentoValor}>
+              {comReais(kpis.faturamento_aprovado_fmt)}
+            </Text>
+            <Text style={ui.muted}>
+              {kpis.qtd_aprovados} pagamento(s) aprovado(s) ·{' '}
+              {comReais(kpis.mensalidades_pendentes_fmt)} pendente
+              em {kpis.qtd_pendentes} mensalidade(s)
+            </Text>
+            <Botao
+              texto="Cobrar agora os vencidos"
+              carregando={executando}
+              aoTocar={() => setConfirmando(true)}
+            />
+          </Card>
+        </Entrada>
+        <Entrada atraso={70}>
+          <GradeKpisAdmin
+            paginas={[
+              [
+                <KpiAdmin
+                  key="ativos"
+                  rotulo="Alunos ativos"
+                  valor={String(kpis.alunos_ativos)}
+                  detalhe={`${kpis.total_alunos} no total · ${kpis.total_inativos} inativo(s)`}
+                />,
+                <KpiAdmin
+                  key="instrutores"
+                  rotulo="Instrutores"
+                  valor={String(kpis.instrutores)}
+                  detalhe="equipe da academia"
+                />,
+                <KpiAdmin
+                  key="pendentes"
+                  rotulo="Mensalidades pendentes"
+                  valor={comReais(kpis.mensalidades_pendentes_fmt)}
+                  detalhe={`${kpis.qtd_pendentes} aguardando pagamento`}
+                />,
+                <KpiAdmin
+                  key="avisos"
+                  rotulo="Avisos novos"
+                  valor={String(kpis.notificacoes_nao_lidas)}
+                  detalhe="toque no sino para abrir"
+                />,
+              ],
+              [
+                <KpiAdmin
+                  key="treinos"
+                  rotulo="Treinos vigentes"
+                  valor={String(kpis.kpi_validade.treinos.vigente)}
+                  detalhe={`${kpis.kpi_validade.treinos.vencendo} vencendo · ${kpis.kpi_validade.treinos.vencido} vencido(s)`}
+                />,
+                <KpiAdmin
+                  key="avaliacoes"
+                  rotulo="Avaliações vigentes"
+                  valor={String(kpis.kpi_validade.avaliacoes.vigente)}
+                  detalhe={`${kpis.kpi_validade.avaliacoes.vencendo} vencendo · ${kpis.kpi_validade.avaliacoes.vencido} vencida(s)`}
+                />,
+                <KpiAdmin
+                  key="aulas"
+                  rotulo="Aulas experimentais"
+                  valor={String(dados.agenda.length)}
+                  detalhe={`${aulasHoje.length} hoje`}
+                />,
+                <KpiAdmin
+                  key="planos"
+                  rotulo="Planos"
+                  valor={String(dados.planos.length)}
+                  detalhe="planos da academia"
+                />,
+              ],
+            ]}
+          />
+        </Entrada>
+        <Entrada atraso={140}>
+          <View style={styles.atalhos}>
+            <Atalho icone="👥" rotulo="Alunos" aoTocar={aoAbrirAlunos} />
+            <Atalho
+              icone="◆"
+              rotulo="Financeiro"
+              aoTocar={aoAbrirFinanceiro}
+            />
+            <Atalho icone="📅" rotulo="Agenda" aoTocar={aoAbrirAgenda} />
+            <Atalho icone="▦" rotulo="Mais" aoTocar={aoAbrirMais} />
+          </View>
+        </Entrada>
+        <Entrada atraso={210}>
+          <Secao
+            titulo="Aulas de hoje"
+            acao="Agenda"
+            aoTocarAcao={aoAbrirAgenda}
+          />
+          {aulasHoje.length === 0 ? (
+            <EstadoVazio
+              titulo="Nenhuma aula hoje"
+              texto="Aulas experimentais de hoje aparecem aqui."
+              icone="📅"
+            />
+          ) : (
+            aulasHoje.map((aula) => (
+              <Card key={aula.id} style={styles.linhaCard}>
+                <Avatar nome={aula.nome} tamanho={46} />
+                <View style={styles.linhaTexto}>
+                  <Text style={styles.linhaTitulo}>{aula.nome}</Text>
+                  <Text style={ui.muted}>
+                    {aula.hora_curta} · {aula.nome_instrutor}
+                  </Text>
+                </View>
+                <Selo texto={aula.status_label} tom="neutro" />
+              </Card>
+            ))
+          )}
+        </Entrada>
+      </Tela>
+      <Dialogo
+        dados={
+          confirmando
+            ? {
+                titulo: 'Cobrar agora os vencidos?',
+                mensagem:
+                  'Dispara o ciclo de cobrança automática: Pix ' +
+                  'vencidos são enviados, cartões recorrentes ' +
+                  'vencidos são cobrados no cartão salvo e as ' +
+                  'assinaturas são sincronizadas. O que entrar ' +
+                  'soma no faturamento.',
+                icone: '◆',
+                textoConfirmar: 'Cobrar agora',
+                aoConfirmar: () => {
+                  setConfirmando(false);
+                  void executar(() => api.adminDispararCobrancas());
+                },
+              }
+            : dialogo
+        }
+        aoFechar={() => {
+          setConfirmando(false);
+          setDialogo(null);
+        }}
+        carregando={executando}
+      />
+    </>
+  );
+}
+
+function formularioAluno(
+  aluno: AlunoAdmin | null,
+  vencimentoPadrao: number | null,
+): Formulario {
+  return {
+    nome: aluno?.nome ?? '',
+    sobrenome: aluno?.sobrenome ?? '',
+    cpf: aluno?.documento ?? '',
+    email: aluno?.email ?? '',
+    telefone: aluno?.telefone ?? '',
+    Cod_instrutor: aluno?.Cod_instrutor
+      ? String(aluno.Cod_instrutor)
+      : '',
+    status: aluno ? (alunoAtivo(aluno) ? 'true' : 'false') : 'true',
+    plano: aluno?.Cod_plano ? String(aluno.Cod_plano) : '',
+    dia_vencimento: String(
+      aluno?.dia_vencimento ?? vencimentoPadrao ?? '',
+    ),
+    data_nascimento: aluno?.data_nascimento ?? '',
+    sexo: aluno?.sexo ?? '',
+    motivo_status: '',
+  };
+}
+
+function FormularioAluno({
+  dados,
+  form,
+  setForm,
+  erros,
+}: {
+  dados: AdminInicio;
+  form: Formulario;
+  setForm: (form: Formulario) => void;
+  erros: string[];
+}) {
+  const mudar = (campo: string) => (valor: string) =>
+    setForm({ ...form, [campo]: valor });
+  const ativo = form.status === 'true';
+  return (
+    <>
+      <Campo
+        rotulo="Nome"
+        valor={form.nome ?? ''}
+        aoMudar={mudar('nome')}
+        obrigatorio
+        erro={erros.includes('nome')}
+      />
+      <Campo
+        rotulo="Sobrenome"
+        valor={form.sobrenome ?? ''}
+        aoMudar={mudar('sobrenome')}
+      />
+      <Campo
+        rotulo="CPF"
+        valor={form.cpf ?? ''}
+        aoMudar={mudar('cpf')}
+        teclado="numeric"
+        placeholder="Somente números"
+      />
+      <Campo
+        rotulo="E-mail"
+        valor={form.email ?? ''}
+        aoMudar={mudar('email')}
+        teclado="email-address"
+      />
+      <Campo
+        rotulo="Telefone"
+        valor={form.telefone ?? ''}
+        aoMudar={mudar('telefone')}
+        teclado="phone-pad"
+      />
+      <Seletor
+        rotulo="Status"
+        valor={form.status ?? 'true'}
+        aoMudar={mudar('status')}
+        opcoes={[
+          { id: 'true', rotulo: 'Ativo' },
+          { id: 'false', rotulo: 'Inativo' },
+        ]}
+      />
+      <Seletor
+        rotulo="Instrutor"
+        valor={form.Cod_instrutor ?? ''}
+        aoMudar={mudar('Cod_instrutor')}
+        obrigatorio={ativo}
+        erro={erros.includes('Cod_instrutor')}
+        opcoes={[
+          { id: '', rotulo: 'Sem instrutor' },
+          ...dados.instrutores.map((i) => ({
+            id: String(i.cod_instrutor),
+            rotulo: i.nome_completo,
+          })),
+        ]}
+      />
+      <Seletor
+        rotulo="Plano"
+        valor={form.plano ?? ''}
+        aoMudar={mudar('plano')}
+        obrigatorio={ativo}
+        erro={erros.includes('plano')}
+        opcoes={[
+          { id: '', rotulo: 'Sem plano' },
+          ...dados.planos.map((p) => ({
+            id: String(p.id),
+            rotulo: `${p.nome} · ${comReais(p.valor_mensal_fmt)}`,
+          })),
+        ]}
+      />
+      <Campo
+        rotulo="Dia de vencimento (1 a 31)"
+        valor={form.dia_vencimento ?? ''}
+        aoMudar={mudar('dia_vencimento')}
+        teclado="numeric"
+        placeholder="Vazio usa o padrão da academia"
+      />
+      <Campo
+        rotulo="Data de nascimento (aaaa-mm-dd)"
+        valor={form.data_nascimento ?? ''}
+        aoMudar={mudar('data_nascimento')}
+        placeholder="2000-01-10"
+      />
+      <Seletor
+        rotulo="Sexo"
+        valor={form.sexo ?? ''}
+        aoMudar={mudar('sexo')}
+        opcoes={[
+          { id: '', rotulo: 'Não informar' },
+          { id: 'M', rotulo: 'Masculino' },
+          { id: 'F', rotulo: 'Feminino' },
+        ]}
+      />
+    </>
+  );
+}
+
+function obrigatoriosAluno(form: Formulario): string[] {
+  const faltando: string[] = [];
+  if (!form.nome?.trim()) faltando.push('nome');
+  if (form.status === 'true') {
+    if (!form.Cod_instrutor) faltando.push('Cod_instrutor');
+    if (!form.plano) faltando.push('plano');
+  }
+  return faltando;
+}
+
+function formularioInstrutor(
+  instrutor: InstrutorAdmin | null,
+): Formulario {
+  return {
+    nome: instrutor?.nome ?? '',
+    sobrenome: instrutor?.sobrenome ?? '',
+    num_confef: instrutor?.num_confef ?? '',
+    telefone: instrutor?.telefone ?? '',
+    email: instrutor?.email ?? '',
+    funcao: instrutor?.funcao ?? '',
+    status:
+      instrutor?.status === true
+        ? 'true'
+        : instrutor?.status === false
+          ? 'false'
+          : '',
+    motivo_status: '',
+  };
+}
+
+export function AdminAlunosScreen() {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { dialogo, setDialogo, executando, executar } =
+    useAcaoAdmin(recarregar);
+  const [segmento, setSegmento] = useState<'alunos' | 'instrutores'>(
+    'alunos',
+  );
+  const [busca, setBusca] = useState('');
+  const [filtroStatus, setFiltroStatus] = useState('todos');
+  const [modalAluno, setModalAluno] = useState<{
+    aluno: AlunoAdmin | null;
+    form: Formulario;
+    erros: string[];
+  } | null>(null);
+  const [modalInstrutor, setModalInstrutor] = useState<{
+    instrutor: InstrutorAdmin | null;
+    form: Formulario;
+    erros: string[];
+  } | null>(null);
+  const [confirmacao, setConfirmacao] =
+    useState<DialogoDados | null>(null);
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Alunos">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+
+  const termo = busca.trim().toLowerCase();
+  const alunos = dados.alunos.filter((aluno) => {
+    if (
+      termo &&
+      !`${aluno.nome_completo} ${aluno.email ?? ''}`
+        .toLowerCase()
+        .includes(termo)
+    ) {
+      return false;
+    }
+    if (filtroStatus === 'ativos' && !alunoAtivo(aluno)) return false;
+    if (filtroStatus === 'inativos' && alunoAtivo(aluno)) return false;
+    return true;
+  });
+  const instrutores = dados.instrutores.filter(
+    (instrutor) =>
+      !termo ||
+      `${instrutor.nome_completo} ${instrutor.email ?? ''}`
+        .toLowerCase()
+        .includes(termo),
+  );
+
+  function salvarAluno() {
+    if (!modalAluno || !dados) return;
+    const faltando = obrigatoriosAluno(modalAluno.form);
+    if (faltando.length > 0) {
+      setModalAluno({ ...modalAluno, erros: faltando });
+      return;
+    }
+    const caminho = modalAluno.aluno
+      ? `alunos/${modalAluno.aluno.cod_aluno}/editar/`
+      : 'alunos/';
+    void executar(
+      () => api.adminAcao(caminho, modalAluno.form),
+      () => setModalAluno(null),
+    );
+  }
+
+  function salvarInstrutor() {
+    if (!modalInstrutor) return;
+    if (!modalInstrutor.form.nome?.trim()) {
+      setModalInstrutor({ ...modalInstrutor, erros: ['nome'] });
+      return;
+    }
+    const caminho = modalInstrutor.instrutor
+      ? `instrutores/${modalInstrutor.instrutor.cod_instrutor}/editar/`
+      : 'instrutores/';
+    void executar(
+      () => api.adminAcao(caminho, modalInstrutor.form),
+      () => setModalInstrutor(null),
+    );
+  }
+
+  return (
+    <View style={styles.area}>
+      <Tela
+        titulo="Alunos"
+        subtitulo={`${dados.kpis.alunos_ativos} ativo(s) · ${dados.instrutores.length} instrutor(es)`}
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        <Segmentado
+          valor={segmento}
+          aoTrocar={setSegmento}
+          opcoes={[
+            { id: 'alunos', rotulo: 'Alunos' },
+            { id: 'instrutores', rotulo: 'Instrutores' },
+          ]}
+        />
+        <TextInput
+          style={styles.busca}
+          value={busca}
+          onChangeText={setBusca}
+          placeholder="Buscar por nome ou e-mail"
+          placeholderTextColor={colors.mutedFraco}
+          autoCapitalize="none"
+        />
+        {segmento === 'alunos' ? (
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.seletorLinha}
+            >
+              {[
+                { id: 'todos', rotulo: 'Todos' },
+                { id: 'ativos', rotulo: 'Ativos' },
+                { id: 'inativos', rotulo: 'Inativos' },
+              ].map((opcao) => (
+                <Chip
+                  key={opcao.id}
+                  texto={opcao.rotulo}
+                  ativo={filtroStatus === opcao.id}
+                  aoTocar={() => setFiltroStatus(opcao.id)}
+                />
+              ))}
+            </ScrollView>
+            {alunos.length === 0 ? (
+              <EstadoVazio
+                titulo="Nenhum aluno aqui"
+                texto="Toque em + Novo aluno para cadastrar o primeiro."
+                icone="👥"
+              />
+            ) : (
+              alunos.map((aluno) => (
+                <Entrada key={aluno.cod_aluno}>
+                  <Card style={styles.linhaCard}>
+                    <Avatar
+                      nome={aluno.nome_completo}
+                      tamanho={50}
+                      fotoUrl={aluno.foto_url}
+                    />
+                    <View style={styles.linhaTexto}>
+                      <Text style={styles.linhaTitulo}>
+                        {aluno.nome_completo}
+                      </Text>
+                      <Text style={ui.muted} numberOfLines={2}>
+                        {[
+                          aluno.plano_nome
+                            ? `Plano ${aluno.plano_nome}`
+                            : null,
+                          aluno.nome_instrutor,
+                          aluno.dia_vencimento_efetivo
+                            ? `vence dia ${aluno.dia_vencimento_efetivo}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Sem plano/instrutor'}
+                      </Text>
+                      <View style={styles.selosLinha}>
+                        <Selo
+                          texto={alunoAtivo(aluno) ? 'Ativo' : 'Inativo'}
+                          tom={alunoAtivo(aluno) ? 'verde' : 'neutro'}
+                        />
+                        {aluno.convite_status ? (
+                          <Selo
+                            texto={aluno.convite_status}
+                            tom="neutro"
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  </Card>
+                  <View style={styles.acoesLinha}>
+                    <View style={styles.modalAcao}>
+                      <Botao
+                        texto="Editar"
+                        variante="secundario"
+                        aoTocar={() =>
+                          setModalAluno({
+                            aluno,
+                            form: formularioAluno(
+                              aluno,
+                              dados.vencimento_padrao_dia,
+                            ),
+                            erros: [],
+                          })}
+                      />
+                    </View>
+                    <View style={styles.modalAcao}>
+                      <Botao
+                        texto="Convite"
+                        variante="secundario"
+                        aoTocar={() =>
+                          void executar(() =>
+                            api.adminAcao(
+                              `convite/aluno/${aluno.cod_aluno}/`,
+                              {},
+                            ))}
+                      />
+                    </View>
+                    <View style={styles.modalAcao}>
+                      <Botao
+                        texto="Excluir"
+                        variante="perigo"
+                        aoTocar={() =>
+                          setConfirmacao({
+                            titulo: 'Excluir aluno?',
+                            mensagem: `${aluno.nome_completo} sai da academia. Essa ação não tem volta.`,
+                            icone: '⚠',
+                            perigo: true,
+                            textoConfirmar: 'Excluir',
+                            aoConfirmar: () => {
+                              setConfirmacao(null);
+                              void executar(() =>
+                                api.adminAcao(
+                                  `alunos/${aluno.cod_aluno}/excluir/`,
+                                  {},
+                                ));
+                            },
+                          })}
+                      />
+                    </View>
+                  </View>
+                </Entrada>
+              ))
+            )}
+          </>
+        ) : instrutores.length === 0 ? (
+          <EstadoVazio
+            titulo="Nenhum instrutor aqui"
+            texto="Toque em + Novo instrutor para cadastrar."
+            icone="🏋"
+          />
+        ) : (
+          instrutores.map((instrutor) => (
+            <Entrada key={instrutor.cod_instrutor}>
+              <Card style={styles.linhaCard}>
+                <Avatar
+                  nome={instrutor.nome_completo}
+                  tamanho={50}
+                  fotoUrl={instrutor.foto_url}
+                />
+                <View style={styles.linhaTexto}>
+                  <Text style={styles.linhaTitulo}>
+                    {instrutor.nome_completo}
+                  </Text>
+                  <Text style={ui.muted} numberOfLines={2}>
+                    {[
+                      instrutor.funcao,
+                      `${instrutor.total_alunos} aluno(s)`,
+                      `${instrutor.total_avaliacoes} avaliação(ões)`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  <View style={styles.selosLinha}>
+                    <Selo
+                      texto={
+                        instrutor.status === true
+                          ? 'Ativo'
+                          : instrutor.status === false
+                            ? 'Inativo'
+                            : 'Status não informado'
+                      }
+                      tom={instrutor.status === true ? 'verde' : 'neutro'}
+                    />
+                    {instrutor.convite_status ? (
+                      <Selo texto={instrutor.convite_status} tom="neutro" />
+                    ) : null}
+                  </View>
+                </View>
+              </Card>
+              <View style={styles.acoesLinha}>
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Editar"
+                    variante="secundario"
+                    aoTocar={() =>
+                      setModalInstrutor({
+                        instrutor,
+                        form: formularioInstrutor(instrutor),
+                        erros: [],
+                      })}
+                  />
+                </View>
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Convite"
+                    variante="secundario"
+                    aoTocar={() =>
+                      void executar(() =>
+                        api.adminAcao(
+                          `convite/instrutor/${instrutor.cod_instrutor}/`,
+                          {},
+                        ))}
+                  />
+                </View>
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Excluir"
+                    variante="perigo"
+                    aoTocar={() =>
+                      setConfirmacao({
+                        titulo: 'Excluir instrutor?',
+                        mensagem: `${instrutor.nome_completo} sai da academia. Essa ação não tem volta.`,
+                        icone: '⚠',
+                        perigo: true,
+                        textoConfirmar: 'Excluir',
+                        aoConfirmar: () => {
+                          setConfirmacao(null);
+                          void executar(() =>
+                            api.adminAcao(
+                              `instrutores/${instrutor.cod_instrutor}/excluir/`,
+                              {},
+                            ));
+                        },
+                      })}
+                  />
+                </View>
+              </View>
+            </Entrada>
+          ))
+        )}
+      </Tela>
+      <Pressable
+        style={styles.flutuante}
+        accessibilityLabel={
+          segmento === 'alunos' ? 'Novo aluno' : 'Novo instrutor'
+        }
+        onPress={() => {
+          if (segmento === 'alunos') {
+            setModalAluno({
+              aluno: null,
+              form: formularioAluno(null, dados.vencimento_padrao_dia),
+              erros: [],
+            });
+          } else {
+            setModalInstrutor({
+              instrutor: null,
+              form: formularioInstrutor(null),
+              erros: [],
+            });
+          }
+        }}
+      >
+        <Text style={styles.flutuanteTexto}>
+          {segmento === 'alunos' ? '+ Novo aluno' : '+ Novo instrutor'}
+        </Text>
+      </Pressable>
+      <ModalGestao
+        titulo={modalAluno?.aluno ? 'Editar aluno' : 'Novo aluno'}
+        aberto={modalAluno !== null}
+        aoFechar={() => setModalAluno(null)}
+        aoSalvar={salvarAluno}
+        salvando={executando}
+      >
+        {modalAluno ? (
+          <FormularioAluno
+            dados={dados}
+            form={modalAluno.form}
+            erros={modalAluno.erros}
+            setForm={(form) =>
+              setModalAluno({ ...modalAluno, form, erros: [] })}
+          />
+        ) : null}
+      </ModalGestao>
+      <ModalGestao
+        titulo={
+          modalInstrutor?.instrutor ? 'Editar instrutor' : 'Novo instrutor'
+        }
+        aberto={modalInstrutor !== null}
+        aoFechar={() => setModalInstrutor(null)}
+        aoSalvar={salvarInstrutor}
+        salvando={executando}
+      >
+        {modalInstrutor ? (
+          <>
+            <Campo
+              rotulo="Nome"
+              valor={modalInstrutor.form.nome ?? ''}
+              obrigatorio
+              erro={modalInstrutor.erros.includes('nome')}
+              aoMudar={(valor) =>
+                setModalInstrutor({
+                  ...modalInstrutor,
+                  erros: [],
+                  form: { ...modalInstrutor.form, nome: valor },
+                })}
+            />
+            {(
+              [
+                ['sobrenome', 'Sobrenome', 'default'],
+                ['num_confef', 'CREF/CONFEF', 'default'],
+                ['telefone', 'Telefone', 'phone-pad'],
+                ['email', 'E-mail', 'email-address'],
+                ['funcao', 'Função', 'default'],
+              ] as const
+            ).map(([campo, rotulo, teclado]) => (
+              <Campo
+                key={campo}
+                rotulo={rotulo}
+                teclado={teclado}
+                valor={modalInstrutor.form[campo] ?? ''}
+                aoMudar={(valor) =>
+                  setModalInstrutor({
+                    ...modalInstrutor,
+                    form: { ...modalInstrutor.form, [campo]: valor },
+                  })}
+              />
+            ))}
+            <Seletor
+              rotulo="Status"
+              valor={modalInstrutor.form.status ?? ''}
+              opcoes={[
+                { id: '', rotulo: 'Manter atual' },
+                { id: 'true', rotulo: 'Ativo' },
+                { id: 'false', rotulo: 'Inativo' },
+              ]}
+              aoMudar={(valor) =>
+                setModalInstrutor({
+                  ...modalInstrutor,
+                  form: { ...modalInstrutor.form, status: valor },
+                })}
+            />
+          </>
+        ) : null}
+      </ModalGestao>
+      <Dialogo
+        dados={confirmacao ?? dialogo}
+        aoFechar={() => {
+          setConfirmacao(null);
+          setDialogo(null);
+        }}
+        carregando={executando}
+      />
+    </View>
+  );
+}
+
+export function AdminFinanceiroScreen() {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { dialogo, setDialogo, executando, executar } =
+    useAcaoAdmin(recarregar);
+  const [confirmando, setConfirmando] = useState(false);
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Financeiro">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+  const financeiro = dados.financeiro;
+  const kpis = dados.kpis;
+
+  return (
+    <>
+      <Tela
+        titulo="Financeiro"
+        subtitulo="Recebimentos da sua academia"
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        <Entrada>
+          <Card destaque style={styles.faturamento}>
+            <Text style={styles.faturamentoRotulo}>
+              Faturamento aprovado
+            </Text>
+            <Text style={styles.faturamentoValor}>
+              {comReais(kpis.faturamento_aprovado_fmt)}
+            </Text>
+            <Text style={ui.muted}>
+              {kpis.qtd_aprovados} pagamento(s) aprovado(s) ·{' '}
+              {comReais(kpis.mensalidades_pendentes_fmt)} pendente
+              em {kpis.qtd_pendentes} mensalidade(s)
+            </Text>
+            <Botao
+              texto="Cobrar agora os vencidos"
+              carregando={executando}
+              aoTocar={() => setConfirmando(true)}
+            />
+          </Card>
+        </Entrada>
+        {financeiro ? (
+          <Entrada atraso={70}>
+            <Secao titulo="Recebimento" />
+            <Card>
+              <Text style={styles.linhaTitulo}>
+                {financeiro.gateway_rotulo}
+                {financeiro.ambiente
+                  ? ` · ${financeiro.ambiente}`
+                  : ''}
+              </Text>
+              <Text style={ui.muted}>
+                {financeiro.configurado
+                  ? 'Conta conectada: o dinheiro cai na conta da academia.'
+                  : 'Conta ainda não conectada. A conexão é feita no Financeiro do site, com as credenciais da academia.'}
+              </Text>
+              <View style={styles.selosLinha}>
+                {financeiro.metodos.map((metodo) => (
+                  <Selo
+                    key={metodo.nome}
+                    texto={`${metodo.rotulo}: ${metodo.ativo ? 'ativo' : 'inativo'}`}
+                    tom={metodo.ativo ? 'verde' : 'neutro'}
+                  />
+                ))}
+              </View>
+            </Card>
+          </Entrada>
+        ) : null}
+        <Entrada atraso={140}>
+          <Secao titulo="Cartões recorrentes" />
+          {!financeiro || financeiro.recorrencias.length === 0 ? (
+            <EstadoVazio
+              titulo="Nenhum cartão recorrente"
+              texto="Quando um aluno autorizar o cartão, ele aparece aqui."
+              icone="◆"
+            />
+          ) : (
+            financeiro.recorrencias.map((recorrencia) => (
+              <Card
+                key={recorrencia.assinatura_id}
+                style={styles.linhaCard}
+              >
+                <Avatar nome={recorrencia.aluno_nome} tamanho={46} />
+                <View style={styles.linhaTexto}>
+                  <Text style={styles.linhaTitulo}>
+                    {recorrencia.aluno_nome}
+                  </Text>
+                  <Text style={ui.muted}>
+                    {comReais(recorrencia.valor_fmt)}
+                    {recorrencia.proxima_cobranca
+                      ? ` · próxima ${formatarData(recorrencia.proxima_cobranca)}`
+                      : ''}
+                    {recorrencia.dia_vencimento
+                      ? ` · vence dia ${recorrencia.dia_vencimento}`
+                      : ''}
+                  </Text>
+                </View>
+                <Selo texto={recorrencia.status_label} tom="neutro" />
+              </Card>
+            ))
+          )}
+        </Entrada>
+        <Entrada atraso={210}>
+          <Secao titulo="Inadimplência" />
+          {!financeiro ||
+          (financeiro.inadimplencia.cobrancas.length === 0 &&
+            financeiro.inadimplencia.assinaturas.length === 0) ? (
+            <EstadoVazio
+              titulo="Nada vencido"
+              texto="Cobranças e cartões vencidos aparecem aqui."
+              icone="✓"
+            />
+          ) : (
+            <>
+              {financeiro.inadimplencia.cobrancas.map((cobranca) => (
+                <Card key={cobranca.id} style={styles.linhaCard}>
+                  <Avatar nome={cobranca.aluno_nome} tamanho={46} />
+                  <View style={styles.linhaTexto}>
+                    <Text style={styles.linhaTitulo}>
+                      {cobranca.aluno_nome}
+                    </Text>
+                    <Text style={ui.muted}>
+                      {comReais(cobranca.valor_fmt)}
+                      {cobranca.vencimento
+                        ? ` · venceu ${formatarData(cobranca.vencimento)}`
+                        : ''}
+                    </Text>
+                  </View>
+                  <Selo texto="Vencida" tom="vermelho" />
+                </Card>
+              ))}
+              {financeiro.inadimplencia.assinaturas.map((assinatura) => (
+                <Card
+                  key={assinatura.assinatura_id}
+                  style={styles.linhaCard}
+                >
+                  <Avatar nome={assinatura.aluno_nome} tamanho={46} />
+                  <View style={styles.linhaTexto}>
+                    <Text style={styles.linhaTitulo}>
+                      {assinatura.aluno_nome}
+                    </Text>
+                    <Text style={ui.muted}>
+                      {comReais(assinatura.valor_fmt)} · cartão
+                      recorrente
+                    </Text>
+                  </View>
+                  <Selo texto={assinatura.status_label} tom="vermelho" />
+                </Card>
+              ))}
+            </>
+          )}
+        </Entrada>
+        <Entrada atraso={280}>
+          <Secao titulo="Pagamentos recentes" />
+          {dados.pagamentos_recentes.length === 0 ? (
+            <EstadoVazio
+              titulo="Nenhum pagamento ainda"
+              texto="Pagamentos aprovados e pendentes aparecem aqui."
+              icone="◆"
+            />
+          ) : (
+            dados.pagamentos_recentes.map((pagamento, i) => (
+              <Card key={i} style={styles.linhaCard}>
+                <Avatar nome={pagamento.aluno_nome} tamanho={46} />
+                <View style={styles.linhaTexto}>
+                  <Text style={styles.linhaTitulo}>
+                    {pagamento.aluno_nome}
+                  </Text>
+                  <Text style={ui.muted}>
+                    {comReais(pagamento.valor_fmt)}
+                    {pagamento.metodo ? ` · ${pagamento.metodo}` : ''}
+                    {pagamento.criado_em
+                      ? ` · ${formatarDataHora(pagamento.criado_em)}`
+                      : ''}
+                  </Text>
+                </View>
+                <Selo
+                  texto={
+                    pagamento.status === 'approved'
+                      ? 'Aprovado'
+                      : pagamento.status
+                  }
+                  tom={
+                    pagamento.status === 'approved' ? 'verde' : 'neutro'
+                  }
+                />
+              </Card>
+            ))
+          )}
+        </Entrada>
+      </Tela>
+      <Dialogo
+        dados={
+          confirmando
+            ? {
+                titulo: 'Cobrar agora os vencidos?',
+                mensagem:
+                  'Dispara o ciclo de cobrança automática: Pix ' +
+                  'vencidos são enviados, cartões recorrentes ' +
+                  'vencidos são cobrados no cartão salvo e as ' +
+                  'assinaturas são sincronizadas. O que entrar ' +
+                  'soma no faturamento.',
+                icone: '◆',
+                textoConfirmar: 'Cobrar agora',
+                aoConfirmar: () => {
+                  setConfirmando(false);
+                  void executar(() => api.adminDispararCobrancas());
+                },
+              }
+            : dialogo
+        }
+        aoFechar={() => {
+          setConfirmando(false);
+          setDialogo(null);
+        }}
+        carregando={executando}
+      />
+    </>
+  );
+}
+
+const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function diasDaSemana(): { iso: string; rotulo: string; dia: number }[] {
+  const hoje = new Date();
+  const domingo = new Date(hoje);
+  domingo.setDate(hoje.getDate() - hoje.getDay());
+  return DIAS_SEMANA.map((rotulo, i) => {
+    const data = new Date(domingo);
+    data.setDate(domingo.getDate() + i);
+    return {
+      iso: data.toISOString().slice(0, 10),
+      rotulo,
+      dia: data.getDate(),
+    };
+  });
+}
+
+export function AdminAgendaScreen() {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { dialogo, setDialogo, executando, executar } =
+    useAcaoAdmin(recarregar);
+  const hojeIso = new Date().toISOString().slice(0, 10);
+  const [diaSelecionado, setDiaSelecionado] = useState<string | null>(
+    hojeIso,
+  );
+  const [modalAula, setModalAula] = useState<{
+    form: Formulario;
+    erros: string[];
+  } | null>(null);
+  const [modalConverter, setModalConverter] = useState<{
+    aula: AulaAdmin;
+    form: Formulario;
+    erros: string[];
+  } | null>(null);
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Agenda">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+
+  const aulas = diaSelecionado
+    ? dados.agenda.filter((aula) => aula.data_aula === diaSelecionado)
+    : dados.agenda;
+
+  function salvarAula() {
+    if (!modalAula) return;
+    const faltando = ['nome', 'telefone', 'cod_instrutor', 'data_aula']
+      .filter((campo) => !modalAula.form[campo]?.trim());
+    if (faltando.length > 0) {
+      setModalAula({ ...modalAula, erros: faltando });
+      return;
+    }
+    void executar(
+      () => api.adminAcao('agenda/', modalAula.form),
+      () => setModalAula(null),
+    );
+  }
+
+  function salvarConversao() {
+    if (!modalConverter) return;
+    const faltando = obrigatoriosAluno(modalConverter.form);
+    if (faltando.length > 0) {
+      setModalConverter({ ...modalConverter, erros: faltando });
+      return;
+    }
+    void executar(
+      () =>
+        api.adminAcao(
+          `agenda/${modalConverter.aula.id}/converter/`,
+          modalConverter.form,
+        ),
+      () => setModalConverter(null),
+    );
+  }
+
+  return (
+    <View style={styles.area}>
+      <Tela
+        titulo="Agenda"
+        subtitulo="Aulas experimentais"
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        <Entrada>
+          <View style={styles.semana}>
+            {diasDaSemana().map((dia) => {
+              const ativo = diaSelecionado === dia.iso;
+              return (
+                <Pressable
+                  key={dia.iso}
+                  style={[
+                    styles.diaSemana,
+                    ativo && styles.diaSemanaAtivo,
+                    dia.iso === hojeIso && styles.diaSemanaHoje,
+                  ]}
+                  accessibilityLabel={`${dia.rotulo} ${dia.dia}`}
+                  onPress={() =>
+                    setDiaSelecionado(ativo ? null : dia.iso)}
+                >
+                  <Text
+                    style={[
+                      styles.diaSemanaRotulo,
+                      ativo && styles.diaSemanaTextoAtivo,
+                    ]}
+                  >
+                    {dia.rotulo}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.diaSemanaNumero,
+                      ativo && styles.diaSemanaTextoAtivo,
+                    ]}
+                  >
+                    {dia.dia}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={ui.muted}>
+            {diaSelecionado
+              ? 'Mostrando o dia escolhido. Toque de novo para ver todas.'
+              : 'Mostrando todas as aulas.'}
+          </Text>
+        </Entrada>
+        {!dados.agenda_disponivel ? (
+          <EstadoVazio
+            titulo="Agenda indisponível"
+            texto="O módulo de aulas experimentais não está ativo nesta academia."
+            icone="📅"
+          />
+        ) : aulas.length === 0 ? (
+          <EstadoVazio
+            titulo="Nenhuma aula aqui"
+            texto="Toque em Agendar aula para marcar uma experimental."
+            icone="📅"
+          />
+        ) : (
+          aulas.map((aula) => (
+            <Entrada key={aula.id}>
+              <Card style={styles.linhaCard}>
+                <Avatar nome={aula.nome} tamanho={50} />
+                <View style={styles.linhaTexto}>
+                  <Text style={styles.linhaTitulo}>{aula.nome}</Text>
+                  <Text style={ui.muted} numberOfLines={2}>
+                    {aula.data_br} · {aula.hora_curta} ·{' '}
+                    {aula.nome_instrutor}
+                    {aula.plano_nome
+                      ? ` · interesse: ${aula.plano_nome}`
+                      : ''}
+                  </Text>
+                  <View style={styles.selosLinha}>
+                    <Selo texto={aula.status_label} tom="neutro" />
+                    <Selo texto={aula.tipo_label} tom="neutro" />
+                  </View>
+                </View>
+              </Card>
+              <View style={styles.acoesLinha}>
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Presença"
+                    variante="secundario"
+                    aoTocar={() =>
+                      void executar(() =>
+                        api.adminAcao(`agenda/${aula.id}/presenca/`, {
+                          resultado: 'compareceu',
+                        }))}
+                  />
+                </View>
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Falta"
+                    variante="secundario"
+                    aoTocar={() =>
+                      void executar(() =>
+                        api.adminAcao(`agenda/${aula.id}/presenca/`, {
+                          resultado: 'faltou',
+                        }))}
+                  />
+                </View>
+                {aula.pode_converter ? (
+                  <View style={styles.modalAcao}>
+                    <Botao
+                      texto="Virar aluno"
+                      aoTocar={() =>
+                        setModalConverter({
+                          aula,
+                          erros: [],
+                          form: {
+                            ...formularioAluno(
+                              null,
+                              dados.vencimento_padrao_dia,
+                            ),
+                            nome: aula.nome.split(' ')[0] ?? aula.nome,
+                            sobrenome: aula.nome
+                              .split(' ')
+                              .slice(1)
+                              .join(' '),
+                            email: aula.email,
+                            telefone: aula.telefone,
+                            Cod_instrutor: aula.cod_instrutor
+                              ? String(aula.cod_instrutor)
+                              : '',
+                            plano: aula.cod_plano_interesse
+                              ? String(aula.cod_plano_interesse)
+                              : '',
+                            objetivo: aula.objetivo,
+                          },
+                        })}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            </Entrada>
+          ))
+        )}
+      </Tela>
+      <Pressable
+        style={styles.flutuante}
+        accessibilityLabel="Agendar aula"
+        onPress={() =>
+          setModalAula({
+            erros: [],
+            form: {
+              nome: '',
+              telefone: '',
+              email: '',
+              tipo: 'experimental',
+              cod_instrutor: '',
+              cod_plano_interesse: '',
+              data_aula: diaSelecionado ?? hojeIso,
+              hora_aula: '',
+              objetivo: '',
+              observacoes: '',
+            },
+          })}
+      >
+        <Text style={styles.flutuanteTexto}>+ Agendar aula</Text>
+      </Pressable>
+      <ModalGestao
+        titulo="Agendar aula experimental"
+        aberto={modalAula !== null}
+        aoFechar={() => setModalAula(null)}
+        aoSalvar={salvarAula}
+        salvando={executando}
+        textoSalvar="Agendar"
+      >
+        {modalAula ? (
+          <>
+            <Campo
+              rotulo="Nome"
+              obrigatorio
+              erro={modalAula.erros.includes('nome')}
+              valor={modalAula.form.nome ?? ''}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  erros: [],
+                  form: { ...modalAula.form, nome: valor },
+                })}
+            />
+            <Campo
+              rotulo="Telefone"
+              obrigatorio
+              teclado="phone-pad"
+              erro={modalAula.erros.includes('telefone')}
+              valor={modalAula.form.telefone ?? ''}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  erros: [],
+                  form: { ...modalAula.form, telefone: valor },
+                })}
+            />
+            <Campo
+              rotulo="E-mail"
+              teclado="email-address"
+              valor={modalAula.form.email ?? ''}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  form: { ...modalAula.form, email: valor },
+                })}
+            />
+            <Seletor
+              rotulo="Instrutor"
+              obrigatorio
+              erro={modalAula.erros.includes('cod_instrutor')}
+              valor={modalAula.form.cod_instrutor ?? ''}
+              opcoes={dados.instrutores.map((i) => ({
+                id: String(i.cod_instrutor),
+                rotulo: i.nome_completo,
+              }))}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  erros: [],
+                  form: { ...modalAula.form, cod_instrutor: valor },
+                })}
+            />
+            <Seletor
+              rotulo="Plano de interesse"
+              valor={modalAula.form.cod_plano_interesse ?? ''}
+              opcoes={[
+                { id: '', rotulo: 'Sem plano' },
+                ...dados.planos.map((p) => ({
+                  id: String(p.id),
+                  rotulo: p.nome,
+                })),
+              ]}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  form: {
+                    ...modalAula.form,
+                    cod_plano_interesse: valor,
+                  },
+                })}
+            />
+            <Campo
+              rotulo="Data (aaaa-mm-dd)"
+              obrigatorio
+              erro={modalAula.erros.includes('data_aula')}
+              valor={modalAula.form.data_aula ?? ''}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  erros: [],
+                  form: { ...modalAula.form, data_aula: valor },
+                })}
+            />
+            <Campo
+              rotulo="Hora (hh:mm)"
+              valor={modalAula.form.hora_aula ?? ''}
+              placeholder="18:30"
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  form: { ...modalAula.form, hora_aula: valor },
+                })}
+            />
+            <Campo
+              rotulo="Objetivo"
+              valor={modalAula.form.objetivo ?? ''}
+              aoMudar={(valor) =>
+                setModalAula({
+                  ...modalAula,
+                  form: { ...modalAula.form, objetivo: valor },
+                })}
+            />
+          </>
+        ) : null}
+      </ModalGestao>
+      <ModalGestao
+        titulo="Converter em aluno"
+        aberto={modalConverter !== null}
+        aoFechar={() => setModalConverter(null)}
+        aoSalvar={salvarConversao}
+        salvando={executando}
+        textoSalvar="Converter"
+      >
+        {modalConverter ? (
+          <FormularioAluno
+            dados={dados}
+            form={modalConverter.form}
+            erros={modalConverter.erros}
+            setForm={(form) =>
+              setModalConverter({ ...modalConverter, form, erros: [] })}
+          />
+        ) : null}
+      </ModalGestao>
+      <Dialogo
+        dados={dialogo}
+        aoFechar={() => setDialogo(null)}
+        carregando={executando}
+      />
+    </View>
+  );
+}
+
+function LinhaMenuAdmin({
+  icone,
+  titulo,
+  detalhe,
+  selo,
+  aoTocar,
+}: {
+  icone: string;
+  titulo: string;
+  detalhe?: string;
+  selo?: string;
+  aoTocar?: () => void;
+}) {
+  return (
+    <Pressionavel aoTocar={aoTocar}>
+      <View style={styles.linhaMenu}>
+        <View style={styles.linhaIcone}>
+          <Text style={styles.linhaIconeTexto}>{icone}</Text>
+        </View>
+        <View style={styles.linhaTexto}>
+          <Text style={styles.linhaTitulo}>{titulo}</Text>
+          {detalhe ? <Text style={ui.muted}>{detalhe}</Text> : null}
+        </View>
+        {selo ? (
+          <View style={styles.seloMenu}>
+            <Text style={styles.seloMenuTexto}>{selo}</Text>
+          </View>
+        ) : null}
+        <Text style={styles.seta}>›</Text>
+      </View>
+    </Pressionavel>
+  );
+}
+
+export function AdminMaisScreen({
+  aoAbrirMeusDados,
+  aoAbrirAvisos,
+}: {
+  aoAbrirMeusDados: () => void;
+  aoAbrirAvisos: () => void;
+}) {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { sair } = useAuth();
+  const { dialogo, setDialogo, executando, executar } =
+    useAcaoAdmin(recarregar);
+  const [modalPlano, setModalPlano] = useState<{
+    plano: PlanoAdmin | null;
+    form: Formulario;
+    erros: string[];
+  } | null>(null);
+  const [biometria, setBiometria] = useState(false);
+  const [biometriaDisponivel, setBiometriaDisponivel] = useState(false);
+  const [push, setPush] = useState(estadoPush());
+  const [verificandoPush, setVerificandoPush] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  const [confirmacao, setConfirmacao] =
+    useState<DialogoDados | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const [salva, temHardware, temCadastro] = await Promise.all([
+        SecureStore.getItemAsync(CHAVE_BIOMETRIA),
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+      ]);
+      setBiometria(salva === '1');
+      setBiometriaDisponivel(temHardware && temCadastro);
+    })();
+  }, []);
+
+  async function alternarBiometria(ativar: boolean) {
+    if (ativar) {
+      const resultado = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Confirmar para ativar o desbloqueio por biometria',
+        cancelLabel: 'Cancelar',
+      });
+      if (!resultado.success) return;
+    }
+    await SecureStore.setItemAsync(CHAVE_BIOMETRIA, ativar ? '1' : '0');
+    setBiometria(ativar);
+  }
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Mais">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+  const assinatura = dados.assinatura;
+  const kpis = dados.kpis;
+
+  function salvarPlano() {
+    if (!modalPlano) return;
+    const faltando = ['nome', 'valor_mensal'].filter(
+      (campo) => !modalPlano.form[campo]?.trim(),
+    );
+    if (faltando.length > 0) {
+      setModalPlano({ ...modalPlano, erros: faltando });
+      return;
+    }
+    void executar(
+      () =>
+        api.adminAcao('planos/', {
+          ...modalPlano.form,
+          plano_id: modalPlano.plano ? modalPlano.plano.id : '',
+        }),
+      () => setModalPlano(null),
+    );
+  }
+
+  return (
+    <>
+      <Tela
+        titulo="Mais"
+        subtitulo="Planos, assinatura e conta"
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        <Entrada>
+          <Pressionavel aoTocar={aoAbrirMeusDados}>
+            <Card destaque style={styles.perfilLinha}>
+              <Avatar
+                nome={dados.admin.nome}
+                tamanho={56}
+                fotoUrl={dados.admin.foto_url}
+              />
+              <View style={styles.linhaTexto}>
+                <Text style={styles.nome}>{dados.admin.nome}</Text>
+                <Text style={ui.muted}>
+                  Administração · {dados.admin.academia_nome}
+                </Text>
+                <Text style={styles.verDados}>Meus dados ›</Text>
+              </View>
+            </Card>
+          </Pressionavel>
+        </Entrada>
+        <Entrada atraso={70}>
+          <Secao titulo="Relatório rápido" />
+          <Card>
+            <Text style={ui.muted}>
+              {kpis.alunos_ativos} aluno(s) ativo(s) de{' '}
+              {kpis.total_alunos} · faturamento aprovado{' '}
+              {comReais(kpis.faturamento_aprovado_fmt)} ·{' '}
+              {comReais(kpis.mensalidades_pendentes_fmt)} pendente
+              em {kpis.qtd_pendentes} mensalidade(s) ·{' '}
+              {dados.agenda.length} aula(s) experimental(is) na
+              agenda.
+            </Text>
+          </Card>
+        </Entrada>
+        <Entrada atraso={140}>
+          <Secao titulo="Planos da academia" />
+          <Card style={styles.menu}>
+            {dados.planos.map((plano, i) => (
+              <View key={plano.id}>
+                {i > 0 ? <View style={styles.divisor} /> : null}
+                <LinhaMenuAdmin
+                  icone="◆"
+                  titulo={plano.nome}
+                  detalhe={`${comReais(plano.valor_mensal_fmt)}/mês${
+                    plano.matricula_fmt
+                      ? ` · matrícula ${comReais(plano.matricula_fmt)}`
+                      : ''
+                  }`}
+                  aoTocar={() =>
+                    setModalPlano({
+                      plano,
+                      erros: [],
+                      form: {
+                        nome: plano.nome,
+                        valor_mensal: String(plano.valor_mensal ?? ''),
+                        matricula: String(plano.matricula ?? ''),
+                      },
+                    })}
+                />
+              </View>
+            ))}
+            {dados.planos.length > 0 ? (
+              <View style={styles.divisor} />
+            ) : null}
+            <LinhaMenuAdmin
+              icone="+"
+              titulo="Novo plano"
+              detalhe="Nome, mensalidade e matrícula"
+              aoTocar={() =>
+                setModalPlano({
+                  plano: null,
+                  erros: [],
+                  form: { nome: '', valor_mensal: '', matricula: '' },
+                })}
+            />
+          </Card>
+        </Entrada>
+        {assinatura ? (
+          <Entrada atraso={210}>
+            <Secao titulo="Assinatura WayGym" />
+            <Card>
+              <Text style={styles.linhaTitulo}>
+                Plano {assinatura.plano_saas}
+                {assinatura.valor_mensal_fmt
+                  ? ` · ${comReais(assinatura.valor_mensal_fmt)}/mês`
+                  : ''}
+              </Text>
+              <Text style={ui.muted}>
+                Status: {assinatura.status}
+                {assinatura.dia_vencimento
+                  ? ` · vence dia ${assinatura.dia_vencimento}`
+                  : ''}
+                {assinatura.periodo_fim
+                  ? ` · período até ${formatarData(assinatura.periodo_fim)}`
+                  : ''}
+                {assinatura.trial_termina_em
+                  ? ` · teste grátis até ${formatarData(assinatura.trial_termina_em)}`
+                  : ''}
+              </Text>
+              {assinatura.cobranca_pendente ? (
+                <Selo texto="Cobrança pendente" tom="vermelho" />
+              ) : null}
+              <Text style={ui.muted}>
+                Pagamento e troca de plano são feitos na área da
+                academia no site.
+              </Text>
+            </Card>
+          </Entrada>
+        ) : null}
+        <Entrada atraso={280}>
+          <Secao titulo="Conta" />
+          <Card style={styles.menu}>
+            <LinhaMenuAdmin
+              icone="◎"
+              titulo="Meus dados"
+              detalhe="Foto e dados da administração"
+              aoTocar={aoAbrirMeusDados}
+            />
+            <View style={styles.divisor} />
+            <LinhaMenuAdmin
+              icone="🔔"
+              titulo="Avisos"
+              detalhe="Pagamentos e avisos da academia"
+              selo={
+                kpis.notificacoes_nao_lidas > 0
+                  ? `${kpis.notificacoes_nao_lidas} novo(s)`
+                  : undefined
+              }
+              aoTocar={aoAbrirAvisos}
+            />
+            <View style={styles.divisor} />
+            <LinhaMenuAdmin
+              icone="§"
+              titulo="Privacidade"
+              detalhe="Como seus dados são tratados"
+              aoTocar={() =>
+                void Linking.openURL(`${API_URL}/privacidade/`)}
+            />
+            <View style={styles.divisor} />
+            <LinhaMenuAdmin
+              icone="§"
+              titulo="Termos de uso"
+              detalhe="Regras do WayGym"
+              aoTocar={() => void Linking.openURL(`${API_URL}/termos/`)}
+            />
+          </Card>
+        </Entrada>
+        <Entrada atraso={350}>
+          <Secao titulo="Segurança" />
+          <Card>
+            <View style={styles.biometriaTopo}>
+              <View style={styles.linhaIcone}>
+                <Text style={styles.linhaIconeTexto}>◎</Text>
+              </View>
+              <View style={styles.linhaTexto}>
+                <Text style={styles.linhaTitulo}>
+                  Desbloqueio por biometria
+                </Text>
+                <Text style={ui.muted}>
+                  {biometriaDisponivel
+                    ? 'Ao abrir o app, pede sua digital/rosto antes de mostrar os dados da academia. Sua senha nunca fica salva no aparelho.'
+                    : 'Este aparelho não tem biometria cadastrada, então o desbloqueio fica indisponível.'}
+                </Text>
+              </View>
+              <Switch
+                value={biometria}
+                disabled={!biometriaDisponivel}
+                onValueChange={(valor) => void alternarBiometria(valor)}
+                trackColor={{ true: colors.accent, false: colors.surfaceAlt }}
+                thumbColor={colors.text}
+              />
+            </View>
+          </Card>
+        </Entrada>
+        <Entrada atraso={420}>
+          <Secao titulo="Notificações" />
+          <Card>
+            <Text style={styles.linhaTitulo}>
+              Notificações neste aparelho
+            </Text>
+            <Text style={ui.muted}>{push.detalhe}</Text>
+            <Botao
+              texto="Verificar notificações"
+              variante="secundario"
+              carregando={verificandoPush}
+              aoTocar={() => {
+                setVerificandoPush(true);
+                void registrarPush()
+                  .then(setPush)
+                  .finally(() => setVerificandoPush(false));
+              }}
+            />
+          </Card>
+        </Entrada>
+        <Entrada atraso={490}>
+          <Botao
+            texto="Sair da conta"
+            variante="perigo"
+            carregando={saindo}
+            aoTocar={() =>
+              setConfirmacao({
+                titulo: 'Sair da conta?',
+                mensagem:
+                  'Você precisará entrar de novo com usuário e senha.',
+                icone: '✕',
+                perigo: true,
+                textoCancelar: 'Cancelar',
+                textoConfirmar: 'Sair',
+                aoConfirmar: () => {
+                  setConfirmacao(null);
+                  setSaindo(true);
+                  void sair().finally(() => setSaindo(false));
+                },
+              })}
+          />
+          <Text style={styles.rodape}>
+            WayGym · Gestão Way · v
+            {Constants.expoConfig?.version ?? '1.0.19'}
+          </Text>
+        </Entrada>
+      </Tela>
+      <ModalGestao
+        titulo={modalPlano?.plano ? 'Editar plano' : 'Novo plano'}
+        aberto={modalPlano !== null}
+        aoFechar={() => setModalPlano(null)}
+        aoSalvar={salvarPlano}
+        salvando={executando}
+      >
+        {modalPlano ? (
+          <>
+            <Campo
+              rotulo="Nome do plano"
+              obrigatorio
+              erro={modalPlano.erros.includes('nome')}
+              valor={modalPlano.form.nome ?? ''}
+              aoMudar={(valor) =>
+                setModalPlano({
+                  ...modalPlano,
+                  erros: [],
+                  form: { ...modalPlano.form, nome: valor },
+                })}
+            />
+            <Campo
+              rotulo="Mensalidade (R$)"
+              obrigatorio
+              teclado="numeric"
+              erro={modalPlano.erros.includes('valor_mensal')}
+              valor={modalPlano.form.valor_mensal ?? ''}
+              placeholder="149,90"
+              aoMudar={(valor) =>
+                setModalPlano({
+                  ...modalPlano,
+                  erros: [],
+                  form: { ...modalPlano.form, valor_mensal: valor },
+                })}
+            />
+            <Campo
+              rotulo="Matrícula (R$)"
+              teclado="numeric"
+              valor={modalPlano.form.matricula ?? ''}
+              placeholder="0,00"
+              aoMudar={(valor) =>
+                setModalPlano({
+                  ...modalPlano,
+                  form: { ...modalPlano.form, matricula: valor },
+                })}
+            />
+          </>
+        ) : null}
+      </ModalGestao>
+      <Dialogo
+        dados={confirmacao ?? dialogo}
+        aoFechar={() => {
+          setConfirmacao(null);
+          setDialogo(null);
+        }}
+        carregando={executando}
+      />
+    </>
+  );
+}
+
+export function AdminMeusDadosScreen() {
+  const { dados, carregando, erro, recarregar, atualizando } =
+    useAdminInicio();
+  const { atualizarFoto } = useAuth();
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  async function trocarFoto() {
+    const permissao =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissao.granted) {
+      setDialogo({
+        titulo: 'Sem permissão',
+        mensagem:
+          'Libere o acesso às fotos nas configurações do aparelho para trocar a foto.',
+        icone: '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+      return;
+    }
+    const resultado = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.9,
+    });
+    const foto = resultado.assets?.[0];
+    if (resultado.canceled || !foto) return;
+    setEnviando(true);
+    try {
+      const resposta = await api.enviarFoto(
+        foto.uri,
+        foto.width,
+        foto.height,
+      );
+      atualizarFoto(resposta.foto_url || null);
+      await recarregar(true);
+      setDialogo({
+        titulo: 'Pronto!',
+        mensagem: resposta.mensagem,
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } catch (e) {
+      setDialogo({
+        titulo: 'Não deu para salvar a foto',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function removerFoto() {
+    setEnviando(true);
+    try {
+      const resposta = await api.removerFoto();
+      atualizarFoto(null);
+      await recarregar(true);
+      setDialogo({
+        titulo: 'Pronto!',
+        mensagem: resposta.mensagem,
+        icone: '✓',
+        somenteOk: true,
+        textoConfirmar: 'OK',
+      });
+    } catch (e) {
+      setDialogo({
+        titulo: 'Não deu para remover a foto',
+        mensagem: e instanceof Error ? e.message : 'Tente de novo.',
+        icone: '⚠',
+        somenteOk: true,
+        textoConfirmar: 'Entendi',
+      });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  if (carregando && !dados) return <Carregando />;
+  if (!dados) {
+    return (
+      <Tela titulo="Meus dados">
+        <EstadoErro
+          mensagem={erro ?? 'Sem dados.'}
+          aoTentar={() => void recarregar()}
+        />
+      </Tela>
+    );
+  }
+
+  return (
+    <>
+      <Tela
+        titulo="Meus dados"
+        subtitulo="Administração da academia"
+        atualizando={atualizando}
+        aoAtualizar={() => void recarregar(true)}
+      >
+        <Entrada>
+          <Card destaque style={styles.perfilCard}>
+            <Avatar
+              nome={dados.admin.nome}
+              tamanho={84}
+              fotoUrl={dados.admin.foto_url}
+            />
+            <Text style={styles.nome}>{dados.admin.nome}</Text>
+            <Text style={ui.muted}>
+              Administração · {dados.admin.academia_nome}
+            </Text>
+            <View style={styles.acoesLinha}>
+              <View style={styles.modalAcao}>
+                <Botao
+                  texto="Trocar foto"
+                  carregando={enviando}
+                  aoTocar={() => void trocarFoto()}
+                />
+              </View>
+              {dados.admin.foto_url ? (
+                <View style={styles.modalAcao}>
+                  <Botao
+                    texto="Remover foto"
+                    variante="secundario"
+                    desabilitado={enviando}
+                    aoTocar={() => void removerFoto()}
+                  />
+                </View>
+              ) : null}
+            </View>
+          </Card>
+        </Entrada>
+        <Entrada atraso={70}>
+          <Card>
+            <Text style={styles.linhaTitulo}>Conferência</Text>
+            <Text style={ui.muted}>
+              {dados.kpis.alunos_ativos} aluno(s) ativo(s) ·{' '}
+              {dados.instrutores.length} instrutor(es) ·{' '}
+              {dados.planos.length} plano(s) · {dados.agenda.length}{' '}
+              aula(s) experimental(is). Cadastros, convites e
+              exclusões são gerenciados nas abas Alunos e Agenda,
+              sempre dentro da sua área.
+            </Text>
+          </Card>
+        </Entrada>
+      </Tela>
+      <Dialogo dados={dialogo} aoFechar={() => setDialogo(null)} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  area: { flex: 1 },
+  avisoTitulo: { color: colors.accent, fontSize: 17, fontWeight: '900' },
+  faturamento: { gap: spacing.sm },
+  faturamentoRotulo: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  faturamentoValor: {
+    color: colors.text,
+    fontSize: 38,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  paginaKpi: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingRight: spacing.sm,
+  },
+  kpi: { width: '48%', minHeight: 104, justifyContent: 'center' },
+  kpiRotulo: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  kpiValor: { color: colors.text, fontSize: 28, fontWeight: '900' },
+  kpiDetalhe: { color: colors.muted, fontSize: 12, lineHeight: 16 },
+  pontinhos: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  pontinho: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.surfaceAlt,
+  },
+  pontinhoAtivo: { backgroundColor: colors.accent },
+  atalhos: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xs,
+  },
+  atalho: { alignItems: 'center', gap: 6, minWidth: 68 },
+  atalhoCirculo: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atalhoIcone: { color: colors.accent, fontSize: 24, fontWeight: '900' },
+  atalhoRotulo: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  linhaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  linhaTexto: { flex: 1, gap: 2 },
+  linhaTitulo: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  selosLinha: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: 4,
+  },
+  acoesLinha: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  busca: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    color: colors.text,
+    fontSize: 16,
+    minHeight: 54,
+    paddingHorizontal: spacing.md,
+  },
+  flutuante: {
+    position: 'absolute',
+    right: spacing.md,
+    bottom: 104,
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 15,
+    ...glowAmarelo,
+    ...sombra,
+  },
+  flutuanteTexto: {
+    color: colors.onAccent,
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  semana: { flexDirection: 'row', gap: spacing.xs },
+  diaSemana: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  diaSemanaHoje: { borderColor: colors.accentEscuro },
+  diaSemanaAtivo: { backgroundColor: colors.accent, ...glowAmarelo },
+  diaSemanaRotulo: { color: colors.muted, fontSize: 11, fontWeight: '800' },
+  diaSemanaNumero: { color: colors.text, fontSize: 17, fontWeight: '900' },
+  diaSemanaTextoAtivo: { color: colors.onAccent },
+  campo: { gap: 5 },
+  campoRotulo: { color: colors.muted, fontSize: 13, fontWeight: '800' },
+  campoErroTexto: { color: colors.danger, fontSize: 13, fontWeight: '800' },
+  entrada: {
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    color: colors.text,
+    fontSize: 16,
+    minHeight: 54,
+    paddingHorizontal: spacing.md,
+  },
+  entradaErro: { borderColor: colors.danger, borderWidth: 2 },
+  seletorLinha: { gap: spacing.xs, paddingRight: spacing.md },
+  modalFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(5,5,7,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.md,
+  },
+  modalToqueFundo: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  modalCaixa: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '92%',
+    backgroundColor: colors.surfaceViva,
+    borderColor: colors.accentEscuro,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    gap: spacing.md,
+    ...sombra,
+  },
+  modalCabecalho: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  modalTitulo: { color: colors.text, fontSize: 22, fontWeight: '900' },
+  modalFechar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalFecharTexto: { color: colors.text, fontSize: 16, fontWeight: '900' },
+  modalConteudo: { gap: spacing.md, paddingBottom: spacing.xs },
+  modalAcoes: { flexDirection: 'row', gap: spacing.sm },
+  modalAcao: { flex: 1, minWidth: 104 },
+  perfilLinha: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  perfilCard: { alignItems: 'center', gap: spacing.sm },
+  nome: { color: colors.text, fontSize: 20, fontWeight: '900' },
+  verDados: { color: colors.accent, fontSize: 14, fontWeight: '900' },
+  menu: { paddingVertical: spacing.xs },
+  linhaMenu: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    minHeight: 64,
+  },
+  linhaIcone: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linhaIconeTexto: { color: colors.accent, fontSize: 20, fontWeight: '900' },
+  seta: { color: colors.mutedFraco, fontSize: 28, fontWeight: '300' },
+  divisor: { height: 1, backgroundColor: colors.border, marginLeft: 64 },
+  seloMenu: {
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  seloMenuTexto: { color: colors.onAccent, fontSize: 11, fontWeight: '900' },
+  biometriaTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  rodape: { color: colors.mutedFraco, fontSize: 12, textAlign: 'center' },
+});

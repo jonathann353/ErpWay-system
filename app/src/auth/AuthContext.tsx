@@ -40,7 +40,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           let restaurado: UsuarioResumo | null = null;
           for (let tentativa = 0; tentativa < 3 && !restaurado; tentativa += 1) {
             try {
-              if (papelDoApp() === 'instrutor') {
+              if (papelDoApp() === 'admin') {
+                const eu = await api.adminEu();
+                restaurado = { ...eu.admin, papel: 'admin' };
+              } else if (papelDoApp() === 'instrutor') {
                 const eu = await api.instrutorEu();
                 restaurado = { ...eu.instrutor, papel: 'instrutor' };
               } else {

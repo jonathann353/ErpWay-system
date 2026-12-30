@@ -3,7 +3,7 @@
 Aluno entra com a mesma conta do web, recebe acesso curto +
 refresh rotativo revogavel e so enxerga os proprios dados.
 Reuso de refresh antigo revoga a familia; logout derruba
-tambem o acesso ainda valido; admin nao entra e cada papel
+tambem o acesso ainda valido; cada papel
 so abre as rotas dele.
 """
 

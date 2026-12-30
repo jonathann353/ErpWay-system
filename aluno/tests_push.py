@@ -8,7 +8,7 @@ from aluno.dominios.core import push
 
 class PushTests(SimpleTestCase):
     def test_registro_valida_papel_plataforma_e_token(self):
-        self.assertFalse(push.registrar(1, "admin", 1, "android", "x" * 30))
+        self.assertFalse(push.registrar(1, "dono", 1, "android", "x" * 30))
         self.assertFalse(push.registrar(1, "aluno", 1, "web", "x" * 30))
         self.assertFalse(push.registrar(1, "aluno", 1, "android", "curto"))
         with patch.object(push, "_modelo") as modelo:
@@ -25,7 +25,7 @@ class PushTests(SimpleTestCase):
             "destinatario_codigo": 7, "titulo": "Oi",
         }]), 0)
 
-    def test_envia_so_aluno_instrutor_e_desliga_token_morto(self):
+    def test_envia_admin_e_instrutor_e_desliga_token_morto(self):
         aparelho = Mock(token="t" * 30, ativo=True)
         conta = {"project_id": "p", "client_email": "e", "private_key": "k"}
         resposta = Mock(status_code=404)
@@ -42,7 +42,8 @@ class PushTests(SimpleTestCase):
                  "mensagem": "Confira", "tipo": "treino_novo"},
             ])
         self.assertEqual(enviados, 0)
-        self.assertEqual(post.call_count, 1)
+        # Admin (destinatario unico) e instrutor: um envio cada.
+        self.assertEqual(post.call_count, 2)
         self.assertFalse(aparelho.ativo)
         corpo = post.call_args.kwargs["json"]["message"]
         self.assertEqual(corpo["data"]["abrir"], "avisos")

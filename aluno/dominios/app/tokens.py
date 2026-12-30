@@ -2,7 +2,7 @@
 
 Sem migration nova: a familia do refresh mora na tabela que ja
 existe (plataforma_dispositivo_confiavel, migration 0016), com
-papel 'aluno_app'/'instrutor_app'. So o hash HMAC do identificador da familia e
+papel 'aluno_app'/'instrutor_app'/'admin_app'. So o hash HMAC do identificador da familia e
 guardado; o token em si nunca e persistido nem logado.
 
 - Acesso: assinado (SECRET_KEY), 15 minutos, claims minimos.
@@ -45,7 +45,7 @@ class ErroTransitorio(Exception):
 
 
 PAPEL_APP = "aluno_app"
-PAPEIS_APP = ("aluno_app", "instrutor_app")
+PAPEIS_APP = ("aluno_app", "instrutor_app", "admin_app")
 TABELA = "plataforma_dispositivo_confiavel"
 _SALT = "waygym-app-v1"
 _disponivel_cache = {}
@@ -267,8 +267,10 @@ def emitir_par(sessao, familia_id, geracao):
 def iniciar_sessao(sessao, rotulo=""):
     """Login: familia nova, geracao 1, par de tokens."""
     familia_id = secrets.token_urlsafe(32)
-    papel_app = ("instrutor_app" if sessao.get("papel") == "instrutor"
-                 else PAPEL_APP)
+    papel_app = {
+        "instrutor": "instrutor_app",
+        "admin": "admin_app",
+    }.get(sessao.get("papel"), PAPEL_APP)
     _criar_registro(familia_id, sessao["user_id"],
                     sessao.get("academia_id"), rotulo, papel_app)
     return emitir_par(sessao, familia_id, 1)
