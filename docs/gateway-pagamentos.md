@@ -149,8 +149,10 @@ academia:
   conta da academia).
 - **Stripe**: conexão autorizada Connect (plataforma WayGym,
   `STRIPE_CONNECT_CLIENT_ID` + `STRIPE_PLATFORM_SECRET_KEY` só no
-  servidor); checkout hospedado com cartão recorrente/parcelado,
-  Pix e boleto na conta Stripe da academia.
+  servidor); checkout hospedado com cartão recorrente, Pix e
+  boleto na conta Stripe da academia. Cartão parcelado não é
+  oferecido: a Stripe não documenta installments para
+  Brasil/BRL e o método recusa com mensagem honesta.
 - **Banco direto**: sem intermediário. Pix pela chave da academia
   com BR Code copia-e-cola gerado pelo WayGym (valor e referência
   da cobrança) e baixa na conferência manual; Pix Automático e
@@ -175,7 +177,20 @@ cai na credencial global do Mercado Pago.
 ## Provar cada gateway (grátis, sem segredo no chat)
 
 Contrato e webhook assinado de todos estão provados por teste
-(`aluno/tests_gateways_prova.py`). Conta real/sandbox prova na
+(`aluno/tests_gateways_prova.py`), conferidos contra a
+documentação oficial de cada provedor em 2026-12-31: Asaas
+(cpfCnpj obrigatório no cliente, assinatura mensal com primeira
+cobrança gerada 40 dias antes do vencimento, ciclo pelo
+`payment.subscription`), PagBank (assinatura do webhook é
+SHA-256 de token + "-" + corpo bruto, URL do boleto em
+`charges[].links` por media, checkout notifica pagamento em
+`payment_notification_urls`), Pagar.me (link de recorrência com
+`cart_settings.recurrences`, link de teste em
+`sdx-api.pagar.me`, Pix exige telefone e boleto registrado
+exige endereço do cliente, ciclo por `invoice.paid`) e Stripe
+(`allowed_payment_method_types` na API 2026-09-30.endive,
+ciclo por `invoice.paid`, sem parcelado Brasil/BRL). Conta
+real/sandbox prova na
 tela: Financeiro → escolher gateway e ambiente Teste → colar a
 chave de teste da conta → Salvar financeiro → **Testar
 conexão** (leitura de identidade/saldo, não cobra nada). A
@@ -190,15 +205,19 @@ provedor e conferir a baixa pelo webhook:
   `$aact_hmlg_...`, webhook `/webhook/asaas/` com authToken
   igual ao segredo guardado; eventos PAYMENT_CONFIRMED e
   PAYMENT_RECEIVED. Recorrente é assinatura mensal Asaas.
-- **PagBank**: token sandbox, webhook `/webhook/pagbank/`
-  (notification_urls já vão no pedido/checkout).
+- **PagBank**: token de teste no portal de desenvolvedores
+  (portaldev.pagbank.com.br, aba Tokens), webhook
+  `/webhook/pagbank/` (notification_urls e
+  payment_notification_urls já vão no pedido/checkout).
 - **Pagar.me**: chave secreta de teste `sk_test_...`, webhook
   `/webhook/pagarme/` com Basic Auth (senha = segredo
-  guardado), eventos order.paid e charge.paid.
+  guardado), eventos order.paid, charge.paid, invoice.paid e
+  subscription.created.
 - **Stripe**: Connect em modo teste, webhook
   `/webhook/stripe/` com o `whsec_...` do endpoint guardado
-  como segredo; eventos checkout.session.completed e
-  checkout.session.async_payment_succeeded.
+  como segredo, no escopo de contas conectadas (Connected
+  accounts); eventos checkout.session.completed,
+  checkout.session.async_payment_succeeded e invoice.paid.
 - **Banco direto**: já provado com chave real reconhecida pelo
   banco; baixa na conferência manual.
 

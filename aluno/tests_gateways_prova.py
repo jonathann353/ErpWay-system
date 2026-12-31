@@ -86,15 +86,26 @@ class ContratoAdaptadoresTests(TestCase):
     def test_pagbank_boleto_e_checkout(self):
         transporte = TransporteFake(
             {"id": "ORDE_1", "charges": [{
-                "status": "WAITING",
+                "id": "CHAR_1", "status": "WAITING",
+                "links": [{"rel": "SELF",
+                           "href": "https://boleto",
+                           "media": "application/pdf"}],
                 "payment_method": {"boleto": {
-                    "url": "https://boleto"}}}]})
+                    "formatted_barcode": "23793.38128"}}}]})
         cliente = adaptadores.PagBankCliente("tok", "teste",
                                              transporte)
         resultado = cliente.cobrar(
             "boleto_hibrido", ALUNO, "149.90", "ref-1", DADOS)
         self.assertEqual(resultado["boleto_url"], "https://boleto")
+        self.assertEqual(
+            resultado["provedor_id_secundario"], "CHAR_1")
+        self.assertEqual(
+            resultado["linha_digitavel"], "23793.38128")
         corpo = transporte.chamadas[0][2]
+        endereco = corpo["charges"][0]["payment_method"][
+            "boleto"]["holder"]["address"]
+        self.assertEqual(endereco["country"], "BRA")
+        self.assertEqual(endereco["region"], "RS")
         self.assertEqual(
             corpo["charges"][0]["amount"]["value"], 14990)
         self.assertIn("sandbox.api.pagseguro.com",
@@ -120,23 +131,33 @@ class ContratoAdaptadoresTests(TestCase):
 
     @override_settings(STRIPE_PLATFORM_SECRET_KEY="sk_platform",
                        ERP_BASE_URL="https://waygym.test")
-    def test_stripe_parcelado_e_testar(self):
+    def test_stripe_recorrente_e_testar(self):
         chamadas = []
 
         def transporte(url, data=None, headers=None, timeout=None):
             chamadas.append((url, data, headers))
-            return RespostaFake({"id": "cs_1", "url": "https://pay"})
+            return RespostaFake({
+                "id": "cs_1", "url": "https://pay",
+                "payment_method_types": ["card"]})
 
         cliente = adaptadores.StripeCliente(
             conta_conectada="acct_123", transporte=transporte)
-        cliente.cobrar("cartao_parcelado", ALUNO, "149.90",
+        # Parcelado de cartao nao e documentado p/ Brasil/BRL.
+        with self.assertRaises(ErroDominio):
+            cliente.cobrar("cartao_parcelado", ALUNO, "149.90",
+                           "ref-0", DADOS)
+        cliente.cobrar("cartao_recorrente", ALUNO, "149.90",
                        "ref-1", DADOS)
         corpo = chamadas[0][1]
         self.assertEqual(
-            corpo["payment_method_options[card][installments]"
-                  "[plan][count]"], 3)
+            corpo["allowed_payment_method_types[0]"], "card")
+        self.assertNotIn("payment_method_types[0]", corpo)
+        self.assertEqual(
+            corpo["subscription_data[metadata][referencia]"],
+            "ref-1")
         cliente.testar()
-        self.assertTrue(chamadas[1][0].endswith("/v1/account"))
+        self.assertTrue(
+            chamadas[1][0].endswith("/v1/accounts/acct_123"))
         self.assertEqual(chamadas[1][2]["Stripe-Account"],
                          "acct_123")
 
@@ -184,7 +205,7 @@ class WebhookAssinadoTests(TestCase):
             "status": "PAID", "amount": {"value": 14990}}]}
         bruto = json.dumps(corpo).encode()
         assinatura = hashlib.sha256(
-            b"token-academia" + bruto).hexdigest()
+            b"token-academia-" + bruto).hexdigest()
         servicos_metodos.processar_webhook_gateway(
             "pagbank", corpo,
             {"x-authenticity-token": assinatura},
@@ -279,3 +300,116 @@ class ContaDoGatewayTests(TestCase):
         self.assertIn("Asaas (teste)", mensagem)
         self.assertIn("api-sandbox.asaas.com",
                       transporte.chamadas[0][1])
+
+
+class ContratosProvadosTests(TestCase):
+    """Regressoes da prova contra a documentacao oficial."""
+
+    def test_asaas_sem_documento_recusa_claro(self):
+        cliente = adaptadores.AsaasCliente(
+            "chave", "teste", TransporteFake())
+        with self.assertRaises(ErroDominio):
+            cliente.cobrar("pix_manual",
+                           {**ALUNO, "documento": ""},
+                           "149.90", "ref-1", DADOS)
+
+    def test_pagarme_link_assinatura_e_teste_sdx(self):
+        transporte = TransporteFake(
+            {"id": "plan_1"}, {"id": "pl_1", "url": "https://link"})
+        cliente = adaptadores.PagarMeCliente(
+            "sk", "teste", transporte)
+        cliente.cobrar("cartao_recorrente", ALUNO, "149.90",
+                       "ref-1", DADOS)
+        metodo, url, corpo, _ = transporte.chamadas[1]
+        self.assertIn("sdx-api.pagar.me", url)
+        self.assertNotIn("plan_id", corpo)
+        self.assertEqual(
+            corpo["cart_settings"]["recurrences"][0]["plan_id"],
+            "plan_1")
+        self.assertIn(
+            "credit_card_settings", corpo["payment_settings"])
+
+    def test_pagarme_pix_telefone_e_boleto_endereco(self):
+        transporte = TransporteFake(
+            {"id": "or_1", "charges": [{"id": "ch_1",
+             "last_transaction": {"qr_code": "000201pix"}}]},
+            {"id": "or_2", "charges": [{"id": "ch_2",
+             "last_transaction": {
+                 "qr_code": "https://img/qr.png",
+                 "pdf": "https://boleto.pdf",
+                 "line": "23793"}}]})
+        cliente = adaptadores.PagarMeCliente(
+            "sk", "producao", transporte)
+        aluno = {**ALUNO, "telefone": "51999990000"}
+        cliente.cobrar("pix_manual", aluno, "149.90",
+                       "ref-1", DADOS)
+        corpo = transporte.chamadas[0][2]
+        self.assertEqual(
+            corpo["customer"]["phones"]["mobile_phone"]
+            ["area_code"], "51")
+        self.assertEqual(
+            corpo["payments"][0]["pix"]["expires_in"], 1800)
+        resultado = cliente.cobrar(
+            "boleto_hibrido", aluno, "149.90", "ref-2", DADOS)
+        corpo = transporte.chamadas[1][2]
+        self.assertIn("address", corpo["customer"])
+        self.assertTrue(
+            corpo["payments"][0]["boleto"]["due_at"]
+            .endswith("Z"))
+        # qr_code do boleto e URL, nao copia-e-cola.
+        self.assertEqual(resultado["qr_code"], "")
+        self.assertEqual(
+            resultado["boleto_url"], "https://boleto.pdf")
+        self.assertEqual(
+            resultado["provedor_id_secundario"], "ch_2")
+
+    def test_pagbank_checkout_notifica_pagamento(self):
+        transporte = TransporteFake(
+            {"id": "CHEC_1", "links": [
+                {"rel": "PAY", "href": "https://pay"}]})
+        cliente = adaptadores.PagBankCliente(
+            "tok", "teste", transporte)
+        cliente.cobrar("cartao_parcelado", ALUNO, "149.90",
+                       "ref-1", DADOS)
+        corpo = transporte.chamadas[0][2]
+        self.assertEqual(
+            corpo["payment_notification_urls"],
+            corpo["notification_urls"])
+
+    def test_stripe_invoice_paga_cria_ciclo_sem_duplicar(self):
+        _academia, cobranca = _academia_com_gateway(
+            "stripe", segredo="whsec_teste")
+        cobranca.status = "paga"
+        cobranca.save()
+        corpo = {"type": "invoice.paid", "data": {"object": {
+            "id": "in_2", "amount_paid": 14990,
+            "parent": {"subscription_details": {
+                "subscription": "sub_1",
+                "metadata": {"referencia": "ref-stripe"}}}}}}
+        bruto = json.dumps(corpo).encode()
+        carimbo = str(int(time.time()))
+        v1 = hmac.new(
+            b"whsec_teste", carimbo.encode() + b"." + bruto,
+            hashlib.sha256).hexdigest()
+        cabecalhos = {"stripe-signature": f"t={carimbo},v1={v1}"}
+        servicos_metodos.processar_webhook_gateway(
+            "stripe", corpo, cabecalhos, corpo_bruto=bruto)
+        servicos_metodos.processar_webhook_gateway(
+            "stripe", corpo, cabecalhos, corpo_bruto=bruto)
+        ciclos = CobrancaAluno.objects.filter(
+            provedor_id="in_2", status="paga")
+        self.assertEqual(ciclos.count(), 1)
+
+    def test_asaas_ciclo_pela_assinatura(self):
+        _academia, cobranca = _academia_com_gateway("asaas")
+        cobranca.status = "paga"
+        cobranca.provedor_id_secundario = "sub_1"
+        cobranca.save()
+        corpo = {"event": "PAYMENT_RECEIVED", "payment": {
+            "id": "pay_2", "subscription": "sub_1",
+            "value": 149.90, "status": "RECEIVED"}}
+        servicos_metodos.processar_webhook_gateway(
+            "asaas", corpo,
+            {"asaas-access-token": "segredo-webhook"})
+        self.assertTrue(CobrancaAluno.objects.filter(
+            provedor_id="pay_2", status="paga").exists())

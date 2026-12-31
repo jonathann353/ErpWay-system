@@ -194,9 +194,11 @@ class PaginaMetodosRenderTests(PagamentoExpiracaoBase):
         cobranca.expira_em_iso = (
             servicos_metodos.expira_em_cobranca(cobranca)
             .isoformat())
-        metodos = {nome: {"ativo": True} for nome in (
-            "pix_manual", "cartao_recorrente", "cartao_parcelado",
-            "pix_automatico", "boleto_hibrido")}
+        metodos = {
+            nome: {"ativo": True, "suportado": True}
+            for nome in ("pix_manual", "cartao_recorrente",
+                         "cartao_parcelado", "pix_automatico",
+                         "boleto_hibrido")}
         html = render_to_string("pagamento_metodos.html", {
             "cod_aluno": 7, "valor_mensalidade": "149,90",
             "valor_numero": "149.90", "plano_nome": "Mensal",

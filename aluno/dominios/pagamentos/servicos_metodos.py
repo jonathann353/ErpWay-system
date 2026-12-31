@@ -206,6 +206,8 @@ def _dados_aluno(cod_aluno):
         "linha": linha, "valor": valor, "email": email,
         "nome": nome_completo(linha.get("nome"),
                               linha.get("sobrenome")) or "Aluno",
+        "telefone": re.sub(
+            r"\D", "", str(linha.get("telefone") or "")),
         "documento": documento,
         "documento_mp": {
             "type": "CNPJ" if len(documento) == 14 else "CPF",
@@ -300,21 +302,45 @@ def expira_em_cobranca(cobranca):
 
 
 def _cancelar_no_provedor(cobranca, transporte=None):
-    """Cancela os ids da cobranca no Mercado Pago, se for ele.
+    """Cancela a cobranca pendente no provedor dela.
 
-    Outro gateway/banco direto: sem cancelamento remoto nesta
-    integracao, o registro local fecha e webhook pago depois
-    ainda baixa (dinheiro manda). Recusa do provedor sobe.
+    Mercado Pago: PUT cancelled nos ids. Asaas: DELETE da
+    cobranca. PagBank/Pagar.me: cancela a charge guardada no
+    id secundario. Stripe: expira a sessao de checkout.
+    Link/checkout sem charge (parcelado hospedado) e banco
+    direto fecham so no registro; webhook pago depois ainda
+    baixa (dinheiro manda). Recusa do provedor sobe.
     """
-    if gateway_mod.gateway_da_academia(
-            cobranca.academia_id) != "mercadopago":
+    gateway = gateway_mod.gateway_da_academia(cobranca.academia_id)
+    if gateway == "mercadopago":
+        cliente = gateway_mod.cliente_mercadopago(
+            cobranca.academia_id, transporte=transporte)
+        for provedor_id in (cobranca.provedor_id,
+                            cobranca.provedor_id_secundario):
+            if provedor_id:
+                cliente.cancelar_pagamento(provedor_id)
         return
-    cliente = gateway_mod.cliente_mercadopago(
-        cobranca.academia_id, transporte=transporte)
-    for provedor_id in (cobranca.provedor_id,
-                        cobranca.provedor_id_secundario):
-        if provedor_id:
-            cliente.cancelar_pagamento(provedor_id)
+    if gateway == "banco_direto" \
+            or cobranca.metodo == "cartao_recorrente":
+        # Recorrente cancela pela assinatura, nao pela cobranca
+        # do ciclo; banco direto nao tem provedor para cancelar.
+        return
+    from . import adaptadores
+    config = gateway_mod._config(cobranca.academia_id)
+    token, _segredo, _origem = gateway_mod.credenciais(
+        cobranca.academia_id)
+    cliente = adaptadores.cliente_para(
+        config, token, transporte=transporte)
+    if cliente is None:
+        return
+    if gateway in ("pagbank", "pagarme"):
+        charge_id = cobranca.provedor_id_secundario
+        if not charge_id:
+            return
+        cliente.cancelar_pagamento(charge_id, cobranca.valor)
+    elif cobranca.provedor_id:
+        cliente.cancelar_pagamento(
+            cobranca.provedor_id, cobranca.valor)
 
 
 def cancelar_cobranca(contexto, cod_aluno, cobranca_id,
@@ -622,14 +648,34 @@ def cancelar_assinatura(contexto, cod_aluno, assinatura_id,
         return Resultado(mensagem="Esta assinatura já estava "
                                   "cancelada.")
     if assinatura.provedor_id:
-        if assinatura.metodo == "cartao_recorrente":
-            cliente = gateway_mod.cliente_mercadopago(
-                contexto.academia_id, transporte=transporte)
-            cliente.cancelar_assinatura(assinatura.provedor_id)
-        else:
+        gateway = gateway_mod.gateway_da_academia(
+            contexto.academia_id)
+        if assinatura.metodo != "cartao_recorrente":
             cliente, _chave = gateway_mod.cliente_pix_automatico(
                 contexto.academia_id, transporte=transporte)
             cliente.cancelar_recorrencia(assinatura.provedor_id)
+        elif gateway == "mercadopago":
+            cliente = gateway_mod.cliente_mercadopago(
+                contexto.academia_id, transporte=transporte)
+            cliente.cancelar_assinatura(assinatura.provedor_id)
+        elif assinatura.provedor_id.startswith(
+                ("pl_", "cs_")) and gateway in (
+                "pagarme", "stripe"):
+            # Link/sessao ainda sem assinatura criada no
+            # provedor: nada recorrente para cancelar la; o
+            # registro local fecha e nenhum ciclo nasce.
+            pass
+        else:
+            from . import adaptadores
+            config = gateway_mod._config(contexto.academia_id)
+            token, _s, _o = gateway_mod.credenciais(
+                contexto.academia_id)
+            cliente = adaptadores.cliente_para(
+                config, token, transporte=transporte)
+            if cliente is not None and hasattr(
+                    cliente, "cancelar_assinatura"):
+                cliente.cancelar_assinatura(
+                    assinatura.provedor_id)
     assinatura.status = "cancelada"
     assinatura.cancelada_em = timezone.now()
     assinatura.save(using=_alias(), update_fields=[
@@ -1663,10 +1709,35 @@ def cobrar_via_gateway(contexto, cod_aluno, dados, transporte=None):
         contexto, cod_aluno, metodo, aluno["valor"], vencimento,
         referencia, {"id": resultado.get("provedor_id", "")},
         parcelas=int(dados.get("parcelas") or 1),
+        secundario=resultado.get("provedor_id_secundario", ""),
         boleto_url=resultado.get("boleto_url", ""),
         codigo_barras=resultado.get("linha_digitavel", ""),
         qr_code=resultado.get("qr_code", ""),
         qr_base64=resultado.get("qr_code_base64", ""))
+    if metodo == "cartao_recorrente":
+        # Recorrente fora do Mercado Pago tambem vira
+        # assinatura do aluno: cancelar, proxima cobranca e
+        # ciclos do webhook penduram nela. O id do provedor
+        # (assinatura Asaas, link Pagar.me, sessao Stripe) e
+        # trocado pelo id da assinatura quando o webhook de
+        # criacao chega.
+        AssinaturaAluno, _ = _modelos()
+        try:
+            AssinaturaAluno.objects.using(_alias()).create(
+                academia_id=academia_id, cod_aluno=cod_aluno,
+                metodo="cartao_recorrente",
+                status="pendente_autorizacao",
+                valor=aluno["valor"],
+                dia_vencimento=vencimento.day,
+                provedor_id=(resultado.get("assinatura_id")
+                             or resultado.get("provedor_id", "")),
+                referencia_externa=referencia,
+                email_pagador=aluno["email"],
+                proxima_cobranca=vencimento)
+        except DatabaseError:
+            logger.exception(
+                "Assinatura do gateway nao registrada %s",
+                referencia)
     return Resultado(dados={
         "cobranca_id": cobranca.pk, "gateway": gateway,
         "url": resultado.get("url", ""),
@@ -1685,7 +1756,7 @@ def _webhook_autorizado(gateway, cabecalhos, corpo_bruto,
     Asaas: header asaas-access-token igual ao authToken do
     webhook. Pagar.me: Basic Auth configurado no webhook (senha
     = segredo guardado). PagBank: x-authenticity-token =
-    SHA-256(token da conta + corpo bruto). Stripe:
+    SHA-256(token da conta + "-" + corpo bruto). Stripe:
     Stripe-Signature HMAC-SHA256 de "t.corpo" com o whsec da
     academia, tolerancia de 5 minutos. Banco direto/PSP:
     x-webhook-secret igual ao segredo guardado.
@@ -1716,8 +1787,10 @@ def _webhook_autorizado(gateway, cabecalhos, corpo_bruto,
         enviado = str(
             cabecalhos.get("x-authenticity-token") or "")
         if enviado and token_academia:
+            # Contrato PagBank: token + "-" + corpo bruto
+            # exato; sem o hifen nenhuma baixa real valida.
             esperado = hashlib.sha256(
-                token_academia.encode()
+                token_academia.encode() + b"-"
                 + (corpo_bruto or b"")).hexdigest()
             if hmac_mod.compare_digest(esperado, enviado):
                 return True
@@ -1748,6 +1821,58 @@ def _webhook_autorizado(gateway, cabecalhos, corpo_bruto,
         segredo, enviado)
 
 
+def _baixar_ciclo_gateway(cobranca, provedor_ciclo_id):
+    """Baixa a cobranca ou cria o ciclo pago seguinte.
+
+    Recorrente fora do Mercado Pago: o primeiro ciclo baixa a
+    cobranca registrada; ciclo novo do provedor (id diferente,
+    cobranca ja paga) nasce como cobranca paga propria, uma
+    vez so pelo id do provedor. Repetir o webhook nao duplica.
+    """
+    _, CobrancaAluno = _modelos()
+    if provedor_ciclo_id:
+        existente = CobrancaAluno.objects.using(_alias()).filter(
+            provedor_id=provedor_ciclo_id).first()
+        if existente is not None:
+            if existente.status != "paga":
+                existente.status = "paga"
+                existente.pago_em = timezone.now()
+                existente.save(using=_alias(), update_fields=[
+                    "status", "pago_em", "atualizado_em"])
+            return existente
+    if cobranca.status != "paga":
+        cobranca.status = "paga"
+        cobranca.pago_em = timezone.now()
+        cobranca.tentativas += 1
+        campos = ["status", "pago_em", "tentativas",
+                  "atualizado_em"]
+        if provedor_ciclo_id and not cobranca.provedor_id:
+            cobranca.provedor_id = provedor_ciclo_id
+            campos.append("provedor_id")
+        cobranca.save(using=_alias(), update_fields=campos)
+        return cobranca
+    if not provedor_ciclo_id:
+        return cobranca
+    referencia = (
+        f"{cobranca.referencia_externa}-ciclo-"
+        f"{provedor_ciclo_id}")[:100]
+    ciclo, _criado = CobrancaAluno.objects.using(
+        _alias()).get_or_create(
+        referencia_externa=referencia,
+        defaults={
+            "academia_id": cobranca.academia_id,
+            "assinatura_id": cobranca.assinatura_id,
+            "cod_aluno": cobranca.cod_aluno,
+            "metodo": cobranca.metodo,
+            "competencia": pix_mod.competencia_atual(),
+            "valor": cobranca.valor,
+            "vencimento": timezone.localdate(),
+            "status": "paga",
+            "provedor_id": provedor_ciclo_id,
+            "pago_em": timezone.now()})
+    return ciclo
+
+
 def processar_webhook_gateway(gateway, corpo, cabecalhos,
                               corpo_bruto=b""):
     """Baixa idempotente dos gateways/banco direto.
@@ -1756,21 +1881,31 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos,
     credencial da propria academia (nunca a global), gateway da
     rota igual ao configurado na academia e valor igual ao da
     cobranca. Formato de cada provedor lido no campo dele:
-    Asaas payment.externalReference/value em reais; PagBank
+    Asaas payment.externalReference/value em reais (ciclo da
+    assinatura tambem pelo payment.subscription); PagBank
     reference_id + charges[].status/amount.value em centavos;
-    Pagar.me data.code/order.code + amount em centavos; Stripe
-    data.object.client_reference_id/amount_total em centavos e
-    payment_status pago (sessao concluida sem pagar nao baixa).
+    Pagar.me data.code/order.code/customer.code + amount em
+    centavos, invoice.paid/charge.paid nos ciclos e
+    subscription.created ligando o id da assinatura; Stripe
+    sessao (client_reference_id/amount_total/payment_status) e
+    invoice.paid dos ciclos (referencia em
+    parent.subscription_details.metadata, valor amount_paid).
     """
     _, CobrancaAluno = _modelos()
     referencia = ""
     valor = None
     pago = False
+    provedor_ciclo_id = ""
+    assinatura_id_nova = ""
+    busca_secundario = ""
     if isinstance(corpo, dict):
         if gateway == "asaas":
             pagamento = corpo.get("payment") or {}
             referencia = str(
                 pagamento.get("externalReference") or "")
+            busca_secundario = str(
+                pagamento.get("subscription") or "")
+            provedor_ciclo_id = str(pagamento.get("id") or "")
             valor = pagamento.get("value")
             pago = str(corpo.get("event") or "").upper() in {
                 "PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"} and \
@@ -1782,6 +1917,8 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos,
                 if str(cobranca_pg.get("status") or "").upper() \
                         == "PAID":
                     pago = True
+                    provedor_ciclo_id = str(
+                        cobranca_pg.get("id") or "")
                     valor = (cobranca_pg.get("amount") or {}).get(
                         "value")
                     if valor is not None:
@@ -1793,26 +1930,54 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos,
                 dados.get("code")
                 or (dados.get("order") or {}).get("code")
                 or (dados.get("metadata") or {}).get("referencia")
+                or (dados.get("customer") or {}).get("code")
                 or "")
-            pago = str(corpo.get("type") or "").lower() in {
-                "order.paid", "charge.paid"}
+            tipo = str(corpo.get("type") or "").lower()
+            if tipo == "subscription.created":
+                assinatura_id_nova = str(dados.get("id") or "")
+            pago = tipo in {
+                "order.paid", "charge.paid", "invoice.paid"}
+            provedor_ciclo_id = str(dados.get("id") or "") \
+                if tipo in ("charge.paid", "invoice.paid") else ""
             bruto = dados.get("amount")
             if bruto is not None:
                 valor = Decimal(str(bruto)) / 100
         elif gateway == "stripe":
             objeto = (corpo.get("data") or {}).get("object") or {}
-            referencia = str(
-                objeto.get("client_reference_id")
-                or (objeto.get("metadata") or {}).get("referencia")
-                or "")
             tipo = str(corpo.get("type") or "")
-            pago = (
-                tipo == "checkout.session.completed"
-                and objeto.get("payment_status") == "paid") or \
-                tipo == "checkout.session.async_payment_succeeded"
-            bruto = objeto.get("amount_total")
-            if bruto is not None:
-                valor = Decimal(str(bruto)) / 100
+            if tipo == "invoice.paid":
+                detalhes = (
+                    (objeto.get("parent") or {})
+                    .get("subscription_details") or {})
+                referencia = str(
+                    (detalhes.get("metadata") or {})
+                    .get("referencia")
+                    or (objeto.get("subscription_details") or {})
+                    .get("metadata", {}).get("referencia")
+                    or "")
+                assinatura_id_nova = str(
+                    detalhes.get("subscription")
+                    or objeto.get("subscription") or "")
+                provedor_ciclo_id = str(objeto.get("id") or "")
+                pago = True
+                bruto = objeto.get("amount_paid")
+                if bruto is not None:
+                    valor = Decimal(str(bruto)) / 100
+            else:
+                referencia = str(
+                    objeto.get("client_reference_id")
+                    or (objeto.get("metadata") or {})
+                    .get("referencia") or "")
+                assinatura_id_nova = str(
+                    objeto.get("subscription") or "")
+                pago = (
+                    tipo == "checkout.session.completed"
+                    and objeto.get("payment_status") == "paid") or \
+                    tipo == \
+                    "checkout.session.async_payment_succeeded"
+                bruto = objeto.get("amount_total")
+                if bruto is not None:
+                    valor = Decimal(str(bruto)) / 100
         else:
             referencia = str(
                 corpo.get("referencia")
@@ -1820,11 +1985,18 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos,
             valor = corpo.get("valor")
             pago = str(corpo.get("status") or "").upper() in {
                 "PAGO", "PAID", "RECEIVED", "CONFIRMED"}
-    if not referencia:
+    if not referencia and not busca_secundario:
         return Resultado(dados={"status": "ignored"})
     try:
-        cobranca = CobrancaAluno.objects.using(_alias()).filter(
-            referencia_externa=referencia).first()
+        cobranca = None
+        if referencia:
+            cobranca = CobrancaAluno.objects.using(
+                _alias()).filter(
+                referencia_externa=referencia).first()
+        if cobranca is None and busca_secundario:
+            cobranca = CobrancaAluno.objects.using(
+                _alias()).filter(
+                provedor_id_secundario=busca_secundario).first()
     except DatabaseError:
         return Resultado(dados={"status": "ignored"})
     if cobranca is None:
@@ -1848,12 +2020,22 @@ def processar_webhook_gateway(gateway, corpo, cabecalhos,
             cobranca.save(using=_alias(), update_fields=[
                 "ultimo_erro", "atualizado_em"])
             return Resultado(dados={"status": "divergent"})
-    if pago and cobranca.status != "paga":
-        cobranca.status = "paga"
-        cobranca.pago_em = timezone.now()
-        cobranca.tentativas += 1
-        cobranca.save(using=_alias(), update_fields=[
-            "status", "pago_em", "tentativas", "atualizado_em"])
+    if assinatura_id_nova:
+        AssinaturaAluno, _ = _modelos()
+        consulta = AssinaturaAluno.objects.using(
+            _alias()).filter(
+            referencia_externa=cobranca.referencia_externa,
+            academia_id=cobranca.academia_id)
+        if not pago:
+            consulta = consulta.exclude(
+                status__in=("ativa", "cancelada"))
+        consulta.update(
+            provedor_id=assinatura_id_nova,
+            status="ativa" if pago else "pendente_autorizacao",
+            atualizado_em=timezone.now())
+    if pago:
+        baixada = _baixar_ciclo_gateway(
+            cobranca, provedor_ciclo_id)
         logger.info(
-            "Webhook %s baixou cobranca %s", gateway, cobranca.pk)
+            "Webhook %s baixou cobranca %s", gateway, baixada.pk)
     return Resultado(dados={"status": "updated"})

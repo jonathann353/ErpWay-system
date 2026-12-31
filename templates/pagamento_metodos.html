@@ -35,7 +35,7 @@
     </label>
     {% endif %}
 
-    {% if metodos.pix_manual.ativo %}
+    {% if metodos.pix_manual.ativo and metodos.pix_manual.suportado %}
     <label class="erp-kpi-card" style="display:block">
       <input type="radio" name="metodo" value="pix_manual" {% if not cartao_salvo %}checked{% endif %}>
       <b>Pix</b> <span class="erp-chip ativo">Aprovação imediata</span>
@@ -44,7 +44,7 @@
     </label>
     {% endif %}
 
-    {% if metodos.cartao_recorrente.ativo and not cartao_salvo %}
+    {% if metodos.cartao_recorrente.ativo and metodos.cartao_recorrente.suportado and not cartao_salvo %}
     <label class="erp-kpi-card" style="display:block">
       <input type="radio" name="metodo" value="cartao_recorrente">
       <b>Novo cartão de crédito</b> <span class="erp-chip ativo">Recorrente</span>
@@ -53,7 +53,7 @@
     </label>
     {% endif %}
 
-    {% if metodos.cartao_parcelado.ativo %}
+    {% if metodos.cartao_parcelado.ativo and metodos.cartao_parcelado.suportado %}
     <label class="erp-kpi-card" style="display:block">
       <input type="radio" name="metodo" value="cartao_parcelado">
       <b>Cartão de crédito parcelado</b> <span class="erp-chip ativo">Aprovação imediata</span>
@@ -68,7 +68,7 @@
     </label>
     {% endif %}
 
-    {% if metodos.pix_automatico.ativo %}
+    {% if metodos.pix_automatico.ativo and metodos.pix_automatico.suportado %}
     <label class="erp-kpi-card" style="display:block">
       <input type="radio" name="metodo" value="pix_automatico">
       <b>Pix Automático</b> <span class="erp-chip ativo">Recorrente</span>
@@ -77,7 +77,7 @@
     </label>
     {% endif %}
 
-    {% if metodos.boleto_hibrido.ativo %}
+    {% if metodos.boleto_hibrido.ativo and metodos.boleto_hibrido.suportado %}
     <label class="erp-kpi-card" style="display:block">
       <input type="radio" name="metodo" value="boleto_hibrido">
       <b>Boleto</b> <span class="erp-chip ativo">Com QR Pix</span>

@@ -299,12 +299,20 @@ def resumo_para_admin(academia_id, base=""):
         "nome_recebedor": getattr(config, "nome_recebedor", "") if config else "",
         "cidade_recebedor": getattr(config, "cidade_recebedor", "") if config else "",
         "conta_externa_id": getattr(config, "conta_externa_id", "") if config else "",
-        "metodos": [
-            {"nome": nome, "rotulo": rotulo,
-             "implementado": ok, "descricao": descricao,
-             "ativo": metodo_ativo(academia_id, nome)}
-            for nome, rotulo, ok, descricao in METODOS],
+        "metodos": _resumo_metodos(academia_id, config),
     }
+
+
+def _resumo_metodos(academia_id, config):
+    from .adaptadores import SUPORTE
+    gateway = config.gateway if config else "mercadopago"
+    suporte = SUPORTE.get(gateway, set())
+    return [
+        {"nome": nome, "rotulo": rotulo,
+         "implementado": ok, "descricao": descricao,
+         "suportado": nome in suporte,
+         "ativo": metodo_ativo(academia_id, nome)}
+        for nome, rotulo, ok, descricao in METODOS]
 
 
 def _resumo_oauth(config):
