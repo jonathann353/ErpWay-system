@@ -406,7 +406,7 @@ def _cartao_config_json(claims):
     provedor: numero de cartao nunca passa pelo WayGym.
     """
     padrao = {"gateway": "mercadopago", "rotulo": "Mercado Pago",
-              "public_key": "", "ambiente": "teste"}
+              "public_key": "", "ambiente": gateway_mod.ambiente_gateway()}
     academia_id = (claims or {}).get("academia_id")
     if not academia_id:
         return padrao
@@ -419,7 +419,7 @@ def _cartao_config_json(claims):
             "rotulo": ROTULOS.get(gateway, gateway),
             "public_key": (config.public_key or "")
             if config and gateway == "mercadopago" else "",
-            "ambiente": config.ambiente if config else "teste",
+            "ambiente": gateway_mod.ambiente_gateway(),
         }
     except Exception:
         logger.exception("Config de cartao ilegivel no app")

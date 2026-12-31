@@ -42,6 +42,29 @@ METODOS = (
 METODOS_IMPLEMENTADOS = frozenset(
     nome for nome, _r, ok, _d in METODOS if ok)
 
+def ambiente_gateway():
+    """Ambiente do gateway decidido pelo servidor.
+
+    Decisao do Jonathan (2026-12-31): o campo Ambiente some
+    do admin (admin e sempre producao na operacao real,
+    teste e papel do dono) e quem decide e o servidor pelo
+    ERP_AMBIENTE da implantacao: producao -> producao;
+    staging/desenvolvimento/teste -> teste (sandbox), para a
+    prova sandbox no staging seguir funcionando.
+    """
+    declarado = getattr(settings, "ERP_AMBIENTE", "") or ""
+    return "producao" if declarado == "producao" else "teste"
+
+
+# Pix Automatico nao e campo de gateway: Mercado Pago, Asaas
+# e os demais nao oferecem URL/token de PSP; o metodo roda
+# na API Pix do PSP/banco da academia. Por isso os campos
+# PSP e o interruptor sairam do Financeiro do admin (o motor
+# no servidor segue para quando houver superficie do dono).
+METODOS_ADMIN = tuple(
+    metodo for metodo in METODOS
+    if metodo[0] != "pix_automatico")
+
 
 def _alias():
     return "erp" if "erp" in settings.DATABASES else "default"
@@ -280,7 +303,7 @@ def resumo_para_admin(academia_id, base=""):
     _token, _segredo, origem = credenciais(academia_id)
     return {
         "gateway": config.gateway if config else "mercadopago",
-        "ambiente": config.ambiente if config else "teste",
+        "ambiente": ambiente_gateway(),
         "configurado": bool(config and config.configurado),
         "webhook_configurado": bool(
             config and config.webhook_secret_cifrado),
@@ -312,7 +335,7 @@ def _resumo_metodos(academia_id, config):
          "implementado": ok, "descricao": descricao,
          "suportado": nome in suporte,
          "ativo": metodo_ativo(academia_id, nome)}
-        for nome, rotulo, ok, descricao in METODOS]
+        for nome, rotulo, ok, descricao in METODOS_ADMIN]
 
 
 def _resumo_oauth(config):
@@ -355,7 +378,7 @@ def salvar_configuracao(academia, dados, ator=None):
     # ganha +55), para trocar para banco direto depois nao gerar
     # QR que o banco do aluno nao reconhece.
     from .adaptadores import normalizar_chave_pix
-    for campo in ("chave_pix", "pix_automatico_chave"):
+    for campo in ("chave_pix",):
         if (dados.get(campo) or "").strip():
             dados = {**dados,
                      campo: normalizar_chave_pix(dados.get(campo))}
@@ -377,7 +400,7 @@ def salvar_configuracao(academia, dados, ator=None):
         config, _criada = GatewayAcademia.objects.using(_alias()) \
             .get_or_create(academia=academia)
     config.gateway = dados.get("gateway") or "mercadopago"
-    config.ambiente = dados.get("ambiente") or "teste"
+    config.ambiente = ambiente_gateway()
     config.public_key = (dados.get("public_key") or "").strip()
     token = (dados.get("access_token") or "").strip()
     if token:
@@ -399,15 +422,12 @@ def salvar_configuracao(academia, dados, ator=None):
             dados.get("nome_recebedor") or "").strip()
         config.cidade_recebedor = (
             dados.get("cidade_recebedor") or "").strip()
-    config.pix_automatico_psp_url = (
-        dados.get("pix_automatico_psp_url") or "").strip()
-    config.pix_automatico_chave = (
-        dados.get("pix_automatico_chave") or "").strip()
-    token_psp = (dados.get("pix_automatico_token") or "").strip()
-    if token_psp:
-        config.pix_automatico_token_cifrado = cifrar_segredo(token_psp)
+    # Campos PSP fora da tela do admin: o que ja estava
+    # gravado nao e apagado ao salvar (campo escondido nao
+    # apaga valor), e o metodo nasce desligado pelo admin.
     for nome, _r, _ok, _d in METODOS:
         setattr(config, nome, bool(dados.get(nome)))
+    config.pix_automatico = False
     config.atualizado_por = ator
     if getattr(config, "_oauth_indisponivel", False):
         config.save(using=_alias(), update_fields=[
@@ -461,5 +481,4 @@ def testar_conexao(academia_id, transporte=None):
             "em Financeiro.", status=403)
     cliente = adaptadores.cliente_para(config, token, transporte)
     cliente.testar()
-    ambiente = config.ambiente if config else "teste"
-    return f"{rotulo} ({ambiente}): conta da academia respondeu."
+    return f"{rotulo}: conta da academia respondeu."

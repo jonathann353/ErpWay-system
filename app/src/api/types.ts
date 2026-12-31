@@ -543,7 +543,6 @@ export interface RecorrenciaAdmin {
 export interface FinanceiroAdmin {
   gateway: string;
   gateway_rotulo: string;
-  ambiente: string;
   configurado: boolean;
   token_configurado: boolean;
   assinatura_webhook_configurada: boolean;
@@ -551,9 +550,6 @@ export interface FinanceiroAdmin {
   chave_pix: string;
   nome_recebedor: string;
   cidade_recebedor: string;
-  pix_automatico_psp_url: string;
-  pix_automatico_chave: string;
-  pix_automatico_configurado: boolean;
   oauth_conectado: boolean;
   oauth_disponivel: boolean;
   urls_webhook: {

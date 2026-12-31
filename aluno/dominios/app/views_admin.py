@@ -13,9 +13,10 @@ Uma chamada de abertura (inicio) alimenta as cinco abas da
 previa aprovada (Inicio, Alunos, Financeiro, Agenda, Mais);
 cada acao devolve a mensagem do servico e o app recarrega.
 Segredo de gateway nunca sai daqui: o Financeiro do app
-mostra os mesmos campos da tela web (gateway, ambiente,
-credenciais como campo vazio para colar/trocar, metodos,
-banco direto, Pix Automatico e URL do webhook), salva pelo
+mostra os mesmos campos da tela web (gateway, credenciais
+como campo vazio para colar/trocar, metodos, banco direto
+e URL do webhook; sem Ambiente, o servidor decide pelo
+ERP_AMBIENTE), salva pelo
 mesmo servico e dispara a cobranca. Importacao abre o
 gerenciador de arquivos do celular e confere/confirma pelo
 mesmo servico da tela web, sem gravar antes da confirmacao.
@@ -672,10 +673,9 @@ def salvar_gateway(request, claims):
         return _erro("Dados inválidos.")
     _contexto_admin(claims, request).exigir_escrita()
     campos = (
-        "gateway", "ambiente", "public_key", "access_token",
-        "webhook_secret", "pix_automatico_psp_url",
-        "pix_automatico_chave", "pix_automatico_token",
-        "chave_pix", "nome_recebedor", "cidade_recebedor")
+        "gateway", "public_key", "access_token",
+        "webhook_secret", "chave_pix", "nome_recebedor",
+        "cidade_recebedor")
     formulario = {
         campo: str(dados.get(campo) or "") for campo in campos}
     for nome, _rotulo, _ok, _descricao in gateway_mod.METODOS:

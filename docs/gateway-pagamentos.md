@@ -191,12 +191,19 @@ exige endereço do cliente, ciclo por `invoice.paid`) e Stripe
 (`allowed_payment_method_types` na API 2026-09-30.endive,
 ciclo por `invoice.paid`, sem parcelado Brasil/BRL). Conta
 real/sandbox prova na
-tela: Financeiro → escolher gateway e ambiente Teste → colar a
-chave de teste da conta → Salvar financeiro → **Testar
-conexão** (leitura de identidade/saldo, não cobra nada). A
-URL completa do webhook de cada gateway fica em Financeiro →
-**URL do webhook**, com botão Copiar para colar no painel do
-provedor. Depois
+tela: Financeiro → escolher gateway → colar a chave da conta
+→ Salvar financeiro → **Testar
+conexão** (leitura de identidade/saldo, não cobra nada; com
+alteração não salva, o botão avisa para salvar primeiro). O
+campo Ambiente não existe no admin (decisão de 2026-12-31:
+admin é sempre produção na operação real, teste é papel do
+dono) e quem decide é o servidor pelo `ERP_AMBIENTE` da
+implantação: produção → produção; staging/desenvolvimento
+→ teste (sandbox), então a prova sandbox segue no staging
+com a chave de teste. A
+URL do webhook de cada gateway fica em Financeiro, acima das
+formas de pagamento aceitas, com botão Copiar para colar no
+painel do provedor. Depois
 gerar Pix/boleto de teste como aluno, pagar no sandbox do
 provedor e conferir a baixa pelo webhook:
 
@@ -221,5 +228,11 @@ provedor e conferir a baixa pelo webhook:
 - **Banco direto**: já provado com chave real reconhecida pelo
   banco; baixa na conferência manual.
 
-Só depois dessa prova em sandbox trocar o ambiente para
-Produção com a chave de produção da academia.
+Em produção (`ERP_AMBIENTE=producao`) a mesma tela usa a
+chave de produção da academia, sem campo para trocar.
+
+Pix Automático não é campo de gateway (Mercado Pago, Asaas
+e os demais não oferecem URL/token de PSP): os campos PSP e
+o interruptor saíram do Financeiro do admin em 2026-12-31.
+O motor segue no servidor para quando houver superfície do
+dono/PSP da academia.

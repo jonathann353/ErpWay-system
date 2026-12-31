@@ -70,7 +70,6 @@ const CAMPOS_POR_GATEWAY: Record<string, {
   publicKey?: boolean;
   segredoWebhook?: string;
   bancoDireto?: boolean;
-  pixAutomatico?: boolean;
   webhook?: boolean;
 }> = {
   mercadopago: {
@@ -82,7 +81,6 @@ const CAMPOS_POR_GATEWAY: Record<string, {
     token: 'Access Token da academia',
     publicKey: true,
     segredoWebhook: 'Segredo do webhook (Secret Key)',
-    pixAutomatico: true,
     webhook: true,
   },
   asaas: {
@@ -93,7 +91,6 @@ const CAMPOS_POR_GATEWAY: Record<string, {
       'webhook do Asaas.',
     token: 'Chave de API da academia (Access Token)',
     segredoWebhook: 'Segredo do webhook (auth token)',
-    pixAutomatico: true,
     webhook: true,
   },
   pagbank: {
@@ -131,7 +128,6 @@ const CAMPOS_POR_GATEWAY: Record<string, {
       'da academia. Nome e cidade do recebedor entram no QR ' +
       'Code e precisam bater com a conta da chave.',
     bancoDireto: true,
-    pixAutomatico: true,
   },
 };
 
@@ -1416,9 +1412,6 @@ export function AdminFinanceiroScreen() {
             <Card>
               <Text style={styles.linhaTitulo}>
                 {financeiro.gateway_rotulo ?? financeiro.gateway ?? ''}
-                {financeiro.ambiente
-                  ? ` · ${financeiro.ambiente}`
-                  : ''}
               </Text>
               <Text style={ui.muted}>
                 {financeiro.configurado
@@ -2134,8 +2127,6 @@ export function AdminMaisScreen({
   const kpis = dados.kpis;
   const academia = dados.admin.academia_nome || 'Sua academia';
   const gatewayAtual = formGateway.gateway || financeiro?.gateway || '';
-  const ambienteAtual =
-    formGateway.ambiente || financeiro?.ambiente || 'teste';
   const camposGateway = CAMPOS_POR_GATEWAY[gatewayAtual]
     ?? (CAMPOS_POR_GATEWAY.mercadopago as
       (typeof CAMPOS_POR_GATEWAY)[string]);
@@ -2147,17 +2138,12 @@ export function AdminMaisScreen({
     // salvo nunca volta para a tela (campo vazio mantem).
     setFormGateway({
       gateway: financeiro?.gateway ?? 'mercadopago',
-      ambiente: financeiro?.ambiente ?? 'teste',
       access_token: '',
       public_key: financeiro?.public_key ?? '',
       webhook_secret: '',
       chave_pix: financeiro?.chave_pix ?? '',
       nome_recebedor: financeiro?.nome_recebedor ?? '',
       cidade_recebedor: financeiro?.cidade_recebedor ?? '',
-      pix_automatico_psp_url:
-        financeiro?.pix_automatico_psp_url ?? '',
-      pix_automatico_chave: financeiro?.pix_automatico_chave ?? '',
-      pix_automatico_token: '',
     });
     setMetodosGateway(Object.fromEntries(
       (financeiro?.metodos ?? []).map(
@@ -2169,20 +2155,18 @@ export function AdminMaisScreen({
     if (!financeiro) return true;
     const salvo: Formulario = {
       gateway: financeiro.gateway,
-      ambiente: financeiro.ambiente,
       public_key: financeiro.public_key,
       chave_pix: financeiro.chave_pix,
       nome_recebedor: financeiro.nome_recebedor,
       cidade_recebedor: financeiro.cidade_recebedor,
-      pix_automatico_psp_url: financeiro.pix_automatico_psp_url,
-      pix_automatico_chave: financeiro.pix_automatico_chave,
     };
     if (Object.entries(salvo).some(
       ([campo, valor]) => (formGateway[campo] ?? '') !== valor)) {
       return true;
     }
-    if (formGateway.access_token || formGateway.webhook_secret
-      || formGateway.pix_automatico_token) return true;
+    if (formGateway.access_token || formGateway.webhook_secret) {
+      return true;
+    }
     return financeiro.metodos.some(
       (metodo) => Boolean(metodosGateway[metodo.nome]) !== metodo.ativo);
   }
@@ -2656,16 +2640,6 @@ export function AdminMaisScreen({
           ]}
         />
         <Text style={ui.muted}>{camposGateway.ajuda}</Text>
-        <Dropdown
-          rotulo="Ambiente"
-          valor={ambienteAtual}
-          aoMudar={(valor) =>
-            setFormGateway({ ...formGateway, ambiente: valor })}
-          opcoes={[
-            { id: 'teste', rotulo: 'Teste' },
-            { id: 'producao', rotulo: 'Produção' },
-          ]}
-        />
         <LinhaValor
           rotulo="Status"
           valor={
@@ -2746,76 +2720,6 @@ export function AdminMaisScreen({
         />
           </>
         ) : null}
-        <Text style={styles.linhaTitulo}>
-          Formas de pagamento aceitas
-        </Text>
-        {(financeiro?.metodos ?? []).map((metodo) => (
-          <View key={metodo.nome} style={styles.biometriaTopo}>
-            <View style={styles.linhaTexto}>
-              <Text style={styles.linhaTitulo}>{metodo.rotulo}</Text>
-              <Text style={ui.muted}>{metodo.descricao}</Text>
-            </View>
-            <Switch
-              value={Boolean(metodosGateway[metodo.nome])}
-              onValueChange={(valor) =>
-                setMetodosGateway({
-                  ...metodosGateway, [metodo.nome]: valor })}
-              trackColor={{
-                true: colors.accent,
-                false: colors.surfaceAlt,
-              }}
-              thumbColor={colors.text}
-            />
-          </View>
-        ))}
-        <Text style={ui.muted}>
-          Método marcado só cobra com a conta da academia
-          conectada. Salve e toque Testar conexão para provar a
-          conta sem cobrar nada.
-          {camposGateway.pixAutomatico
-            ? ' Pix Automático usa o PSP da academia: preencha ' +
-              'URL da API Pix, chave Pix e token do PSP abaixo.'
-            : ''}
-        </Text>
-        {camposGateway.pixAutomatico ? (
-          <>
-        <Campo
-          rotulo="Pix Automático — URL da API Pix do PSP"
-          valor={formGateway.pix_automatico_psp_url ?? ''}
-          placeholder="https://api-pix.seubanco.com.br"
-          aoMudar={(valor) =>
-            setFormGateway({
-              ...formGateway, pix_automatico_psp_url: valor })}
-        />
-        <Campo
-          rotulo="Pix Automático — chave Pix da academia"
-          valor={formGateway.pix_automatico_chave ?? ''}
-          placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"
-          aoMudar={(valor) =>
-            setFormGateway({
-              ...formGateway, pix_automatico_chave: valor })}
-        />
-        <Campo
-          rotulo="Pix Automático — token do PSP"
-          seguro
-          valor={formGateway.pix_automatico_token ?? ''}
-          placeholder={
-            financeiro?.pix_automatico_configurado
-              ? 'Já configurado — cole para trocar'
-              : 'Cole o token OAuth do PSP'
-          }
-          aoMudar={(valor) =>
-            setFormGateway({
-              ...formGateway, pix_automatico_token: valor })}
-        />
-          </>
-        ) : null}
-        <Botao
-          texto="Testar conexão"
-          variante="secundario"
-          carregando={executando}
-          aoTocar={testarGateway}
-        />
         {camposGateway.webhook && urlWebhookGateway ? (
           <>
             <Text style={styles.linhaTitulo}>
@@ -2842,6 +2746,41 @@ export function AdminMaisScreen({
             </View>
           </>
         ) : null}
+        <Text style={styles.linhaTitulo}>
+          Formas de pagamento aceitas
+        </Text>
+        {(financeiro?.metodos ?? []).map((metodo) => (
+          <View key={metodo.nome} style={styles.biometriaTopo}>
+            <View style={styles.linhaTexto}>
+              <Text style={styles.linhaTitulo}>{metodo.rotulo}</Text>
+              <Text style={ui.muted}>{metodo.descricao}</Text>
+            </View>
+            <Switch
+              value={Boolean(metodosGateway[metodo.nome])}
+              onValueChange={(valor) =>
+                setMetodosGateway({
+                  ...metodosGateway, [metodo.nome]: valor })}
+              trackColor={{
+                true: colors.accent,
+                false: colors.surfaceAlt,
+              }}
+              thumbColor={colors.text}
+            />
+          </View>
+        ))}
+        <Text style={ui.muted}>
+          Método marcado só cobra com a conta da academia
+          conectada. Salve em Salvar financeiro e depois toque
+          Testar conexão para provar a conta sem cobrar nada:
+          com alteração ainda não salva, o teste avisa para
+          salvar primeiro.
+        </Text>
+        <Botao
+          texto="Testar conexão"
+          variante="secundario"
+          carregando={executando}
+          aoTocar={testarGateway}
+        />
       </ModalGestao>
 
       <ModalGestao

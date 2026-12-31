@@ -727,7 +727,11 @@ class StripeCliente:
 
 def cliente_para(config, token, transporte=None):
     gateway = config.gateway if config else "mercadopago"
-    ambiente = config.ambiente if config else "teste"
+    # Servidor decide (ERP_AMBIENTE): producao -> producao,
+    # staging/desenvolvimento/teste -> sandbox. Campo
+    # Ambiente nao existe mais no admin.
+    from .gateway import ambiente_gateway
+    ambiente = ambiente_gateway()
     if gateway == "asaas":
         return AsaasCliente(token, ambiente, transporte)
     if gateway == "pagbank":

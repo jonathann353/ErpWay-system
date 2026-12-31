@@ -81,6 +81,34 @@ class SalvarFinanceiroTests(TestCase):
         self.assertTrue(config.baixa_manual)
 
 
+    def test_ambiente_decidido_pelo_servidor(self):
+        # Campo Ambiente fora do admin: staging decide teste,
+        # producao decide producao, mesmo com pedido forjado.
+        from django.test import override_settings
+        with override_settings(ERP_AMBIENTE="staging"):
+            config = self._salvar(
+                gateway="asaas", ambiente="producao")
+            self.assertEqual(config.ambiente, "teste")
+        with override_settings(ERP_AMBIENTE="producao"):
+            config = self._salvar(
+                gateway="asaas", ambiente="teste")
+            self.assertEqual(config.ambiente, "producao")
+            from aluno.dominios.pagamentos import gateway as gw
+            resumo = gw.resumo_para_admin(self.academia.pk)
+            self.assertEqual(resumo["ambiente"], "producao")
+
+    def test_admin_sem_pix_automatico(self):
+        # Pix Automatico nao e campo de gateway: interruptor
+        # marcado nao liga o metodo pelo admin.
+        config = self._salvar(
+            gateway="asaas", pix_automatico="on")
+        self.assertFalse(config.pix_automatico)
+        from aluno.dominios.pagamentos import gateway as gw
+        resumo = gw.resumo_para_admin(self.academia.pk)
+        self.assertNotIn(
+            "pix_automatico",
+            [m["nome"] for m in resumo["metodos"]])
+
 class ChavePixCelularTests(TestCase):
     def test_normaliza_celular_sem_duplicar_55(self):
         from aluno.dominios.pagamentos.adaptadores import (
@@ -197,3 +225,4 @@ class AtorAliasTests(TestCase):
                 return_value=usuario):
             self.assertEqual(views_gateway._ator(pedido), "ator")
         usuario.objects.using.assert_called_once()
+

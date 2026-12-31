@@ -39,7 +39,7 @@
   {% if resumo.origem == "legado" and not resumo.oauth.conectado %}
   <p class="erp-muted">Conta ainda não conectada: o Pix usa a conta configurada na implantação.</p>
   {% endif %}
-  <form method="post" class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+  <form method="post" id="form-financeiro" class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
     {% csrf_token %}
     <div><label class="erp-muted" for="gateway">Gateway</label>
       <select id="gateway" name="gateway" class="erp-input">
@@ -48,11 +48,6 @@
         {% endfor %}
       </select>
       <span class="erp-muted" style="display:block">Escolha o gateway da sua academia. Mercado Pago e Stripe conectam por autorização; Asaas, PagBank e Pagar.me pela chave da conta; banco direto recebe Pix na sua chave, sem intermediário.</span></div>
-    <div><label class="erp-muted" for="ambiente">Ambiente</label>
-      <select id="ambiente" name="ambiente" class="erp-input">
-        <option value="teste" {% if resumo.ambiente == "teste" %}selected{% endif %}>Teste</option>
-        <option value="producao" {% if resumo.ambiente == "producao" %}selected{% endif %}>Produção</option>
-      </select></div>
     <details class="md:col-span-2" {% if resumo.gateway != "mercadopago" %}open{% endif %}>
       <summary class="erp-muted">Conectar pela chave da conta / banco direto</summary>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-3">
@@ -71,6 +66,17 @@
         <input id="cidade_recebedor" name="cidade_recebedor" class="erp-input" value="{{ resumo.cidade_recebedor }}"></div>
       </div>
     </details>
+  <div class="md:col-span-2">
+  <h2 class="erp-title">URL do webhook</h2>
+  <p class="erp-muted">Cole a URL do gateway da sua academia no painel dele, em Webhooks, como URL de produção. É por ela que o gateway avisa o WayGym que o aluno pagou e a mensalidade baixa sozinha. A assinatura secreta gerada lá vai no campo Segredo do webhook acima.</p>
+  {% for item in resumo.urls_webhook %}
+  <div class="flex flex-wrap gap-3 my-3" style="align-items:center">
+    <label class="erp-muted" for="webhook_{{ item.nome }}" style="min-width:150px">{{ item.rotulo }}{% if item.atual %} <span class="erp-chip ativo">Atual</span>{% endif %}</label>
+    <input id="webhook_{{ item.nome }}" class="erp-input" style="flex:1;min-width:220px" readonly value="{{ item.url }}">
+    <button type="button" class="erp-btn erp-btn-ghost" data-copiar="webhook_{{ item.nome }}">Copiar</button>
+  </div>
+  {% endfor %}
+  </div>
     <fieldset class="md:col-span-2">
       <legend class="erp-muted">Formas de pagamento aceitas</legend>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">
@@ -83,36 +89,40 @@
         </label>
       {% endfor %}
       </div>
-      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Salve e toque Testar conexão para provar a conta (teste ou produção) sem cobrar nada. Cartão recorrente em teste não usa credencial TEST- (Assinaturas do Mercado Pago não emite credencial de teste): use as credenciais de produção da conta vendedora de teste e e-mail do aluno comprador de teste. Pix Automático usa o PSP da academia (o Mercado Pago não oferece em Assinaturas): preencha URL da API Pix, chave Pix e token do PSP abaixo.</p>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div><label class="erp-muted" for="psp_url">Pix Automático — URL da API Pix do PSP</label>
-          <input id="psp_url" name="pix_automatico_psp_url" class="erp-input" value="{{ resumo.pix_automatico_psp_url }}" placeholder="https://api-pix.seubanco.com.br"></div>
-        <div><label class="erp-muted" for="psp_chave">Pix Automático — chave Pix da academia</label>
-          <input id="psp_chave" name="pix_automatico_chave" class="erp-input" value="{{ resumo.pix_automatico_chave }}" placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"></div>
-        <div><label class="erp-muted" for="psp_token">Pix Automático — token do PSP</label>
-          <input id="psp_token" name="pix_automatico_token" type="password" autocomplete="off" class="erp-input" placeholder="{% if resumo.pix_automatico_configurado %}Já configurado — cole para trocar{% else %}Cole o token OAuth do PSP{% endif %}"></div>
-      </div>
+      <p class="erp-muted">Método marcado só cobra com a conta da academia conectada. Salve em Salvar financeiro e depois toque Testar conexão para provar a conta sem cobrar nada: com alteração ainda não salva, o teste avisa para salvar primeiro.</p>
     </fieldset>
     <div class="flex flex-wrap gap-3 md:col-span-2">
       <button type="submit" class="erp-btn">Salvar financeiro</button>
-      <button type="submit" name="acao" value="testar" class="erp-btn erp-btn-ghost">Testar conexão</button>
+      <button type="submit" id="testar-conexao" name="acao" value="testar" class="erp-btn erp-btn-ghost">Testar conexão</button>
       <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
     </div>
   </form>
-  <h2 class="erp-title">URL do webhook</h2>
-  <p class="erp-muted">Cole a URL do gateway da sua academia no painel dele, em Webhooks, como URL de produção. É por ela que o gateway avisa o WayGym que o aluno pagou e a mensalidade baixa sozinha. A assinatura secreta gerada lá vai no campo Segredo do webhook acima.</p>
-  {% for item in resumo.urls_webhook %}
-  <div class="flex flex-wrap gap-3 my-3" style="align-items:center">
-    <label class="erp-muted" for="webhook_{{ item.nome }}" style="min-width:150px">{{ item.rotulo }}{% if item.atual %} <span class="erp-chip ativo">Atual</span>{% endif %}</label>
-    <input id="webhook_{{ item.nome }}" class="erp-input" style="flex:1;min-width:220px" readonly value="{{ item.url }}">
-    <button type="button" class="erp-btn erp-btn-ghost" data-copiar="webhook_{{ item.nome }}">Copiar</button>
-  </div>
-  {% endfor %}
   <script nonce="{{ csp_nonce }}">
   document.querySelectorAll('[data-confirmar-disparo]').forEach(function (botao) {
     botao.addEventListener('click', function (evento) {
       if (!window.confirm(botao.dataset.confirmarDisparo)) { evento.preventDefault(); }
     });
+  });
+  var formFinanceiro = document.getElementById('form-financeiro');
+  var botaoTestar = document.getElementById('testar-conexao');
+  function fotoDoFormulario() {
+    var foto = {};
+    formFinanceiro.querySelectorAll('input[name], select[name]').forEach(function (campo) {
+      foto[campo.name] = campo.type === 'checkbox' ? campo.checked : campo.value;
+    });
+    return foto;
+  }
+  var fotoInicial = fotoDoFormulario();
+  botaoTestar.addEventListener('click', function (evento) {
+    var fotoAtual = fotoDoFormulario();
+    var alterado = Object.keys(fotoInicial).some(function (nome) {
+      return fotoAtual[nome] !== fotoInicial[nome];
+    });
+    if (alterado) {
+      evento.preventDefault();
+      var aviso = 'Salve primeiro: toque em Salvar financeiro e depois em Testar conexão, para o teste provar a conta que você configurou.';
+      if (window.erpToast) { window.erpToast(aviso, 'warning'); } else { window.alert(aviso); }
+    }
   });
   document.querySelectorAll('[data-copiar]').forEach(function (botao) {
     botao.addEventListener('click', function () {

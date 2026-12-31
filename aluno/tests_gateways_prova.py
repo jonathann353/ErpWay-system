@@ -297,7 +297,8 @@ class ContaDoGatewayTests(TestCase):
         transporte = TransporteFake({"balance": 0})
         mensagem = gateway.testar_conexao(
             academia.pk, transporte=transporte)
-        self.assertIn("Asaas (teste)", mensagem)
+        self.assertIn("Asaas: conta da academia respondeu.",
+                      mensagem)
         self.assertIn("api-sandbox.asaas.com",
                       transporte.chamadas[0][1])
 

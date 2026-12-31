@@ -66,16 +66,9 @@ def financeiro_gateway(request):
     if request.method == "POST":
         dados = {
             "gateway": request.POST.get("gateway", "mercadopago"),
-            "ambiente": request.POST.get("ambiente", "teste"),
             "public_key": request.POST.get("public_key", ""),
             "access_token": request.POST.get("access_token", ""),
             "webhook_secret": request.POST.get("webhook_secret", ""),
-            "pix_automatico_psp_url": request.POST.get(
-                "pix_automatico_psp_url", ""),
-            "pix_automatico_chave": request.POST.get(
-                "pix_automatico_chave", ""),
-            "pix_automatico_token": request.POST.get(
-                "pix_automatico_token", ""),
             "chave_pix": request.POST.get("chave_pix", ""),
             "nome_recebedor": request.POST.get("nome_recebedor", ""),
             "cidade_recebedor": request.POST.get(

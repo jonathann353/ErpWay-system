@@ -58,6 +58,6 @@ class GatewayFlagsTests(SimpleTestCase):
         texto = str(resumo)
         self.assertNotIn("token", texto.lower().replace(
             "access_token", ""))
-        self.assertEqual(len(resumo["metodos"]), 6)
+        self.assertEqual(len(resumo["metodos"]), 5)
         self.assertTrue(all(
             m["implementado"] for m in resumo["metodos"]))

@@ -270,6 +270,10 @@ class AppAdminDadosTests(AppAdminBase):
         self.assertFalse(dados["cartao_recorrente"])
         # Campo de segredo vazio mantem o atual no servico.
         self.assertEqual(dados["access_token"], "")
+        # Sem Ambiente nem campos PSP no admin: mesmo
+        # mandando no pedido, nao chegam ao servico.
+        self.assertNotIn("ambiente", dados)
+        self.assertNotIn("pix_automatico_psp_url", dados)
 
     def test_importacao_previa_e_confirmar_pelo_servico_do_web(self):
         from aluno.dominios.core.servicos import Resultado
