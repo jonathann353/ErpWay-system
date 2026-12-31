@@ -575,6 +575,9 @@ export interface AssinaturaAdmin {
   dia_vencimento: number | null;
   periodo_fim: string | null;
   trial_termina_em: string | null;
+  em_trial: boolean;
+  rotulo_validade: string;
+  validade_em: string | null;
   cobranca_pendente: {
     id: number; valor_fmt: string | null;
     vencimento: string | null;
@@ -626,6 +629,12 @@ export interface AdminInicio {
   assinatura: AssinaturaAdmin | null;
   vencimento_padrao_dia: number | null;
   notificacoes: NotificacoesResposta;
+  graficos: {
+    faturamento_meses: { labels: string[]; valores: number[] };
+    alunos_status: { labels: string[]; valores: number[] };
+    alunos_plano: { labels: string[]; valores: number[] };
+    aulas_status: { labels: string[]; valores: number[] };
+  };
   erros: Record<string, string>;
 }
 

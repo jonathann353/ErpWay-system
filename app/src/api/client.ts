@@ -561,6 +561,13 @@ async function requisicaoTexto(caminho: string): Promise<string> {
 }
 
 export const api = {
+  versaoApp: () =>
+    requisicao<{
+      versao_atual: string;
+      url_android: string;
+      url_ios: string;
+    }>('/api/app/v1/versao/', { autenticado: false }, true),
+
   async login(username: string, password: string): Promise<LoginResposta> {
     const resposta = await requisicao<LoginResposta>(
       '/api/app/v1/login/',

@@ -44,8 +44,12 @@ import {
   Segmentado,
   Selo,
   Tela,
+  GraficoBarras,
+  dataBRParaISO,
+  dataISOParaBR,
   formatarData,
   formatarDataHora,
+  mascaraDataBR,
   styles as ui,
   useDados,
 } from '../components/ui';
@@ -548,6 +552,28 @@ function Atalho({
   );
 }
 
+function GraficoAdmin({
+  titulo,
+  serie,
+  unidade,
+}: {
+  titulo: string;
+  serie?: { labels: string[]; valores: number[] };
+  unidade?: string;
+}) {
+  if (!serie || serie.labels.length === 0) return null;
+  return (
+    <Card>
+      <Text style={styles.linhaTitulo}>{titulo}</Text>
+      <GraficoBarras
+        labels={serie.labels}
+        valores={serie.valores}
+        unidade={unidade}
+      />
+    </Card>
+  );
+}
+
 export function AdminInicioScreen({
   aoAbrirAlunos,
   aoAbrirFinanceiro,
@@ -677,6 +703,17 @@ export function AdminInicioScreen({
             ]}
           />
         </Entrada>
+        <Entrada atraso={110}>
+          <Secao titulo="Métricas" />
+          <GraficoAdmin
+            titulo="Faturamento aprovado por mês (R$)"
+            serie={dados.graficos?.faturamento_meses}
+          />
+          <GraficoAdmin
+            titulo="Alunos por status"
+            serie={dados.graficos?.alunos_status}
+          />
+        </Entrada>
         <Entrada atraso={140}>
           <View style={styles.atalhos}>
             <Atalho icone="👥" rotulo="Alunos" aoTocar={aoAbrirAlunos} />
@@ -765,7 +802,7 @@ function formularioAluno(
     dia_vencimento: String(
       aluno?.dia_vencimento ?? vencimentoPadrao ?? '',
     ),
-    data_nascimento: aluno?.data_nascimento ?? '',
+    data_nascimento: dataISOParaBR(aluno?.data_nascimento),
     sexo: aluno?.sexo ?? '',
     motivo_status: '',
   };
@@ -863,10 +900,12 @@ function FormularioAluno({
         placeholder="Vazio usa o padrão da academia"
       />
       <Campo
-        rotulo="Data de nascimento (aaaa-mm-dd)"
+        rotulo="Data de nascimento (dd/mm/aaaa)"
         valor={form.data_nascimento ?? ''}
-        aoMudar={mudar('data_nascimento')}
-        placeholder="2000-01-10"
+        aoMudar={(valor) => mudar('data_nascimento')(mascaraDataBR(valor))}
+        teclado="numeric"
+        placeholder="10/01/2000"
+        erro={erros.includes('data_nascimento')}
       />
       <Seletor
         rotulo="Sexo"
@@ -888,6 +927,10 @@ function obrigatoriosAluno(form: Formulario): string[] {
   if (form.status === 'true') {
     if (!form.Cod_instrutor) faltando.push('Cod_instrutor');
     if (!form.plano) faltando.push('plano');
+  }
+  if (form.data_nascimento?.trim()
+      && !dataBRParaISO(form.data_nascimento)) {
+    faltando.push('data_nascimento');
   }
   return faltando;
 }
@@ -980,7 +1023,12 @@ export function AdminAlunosScreen() {
       ? `alunos/${modalAluno.aluno.cod_aluno}/editar/`
       : 'alunos/';
     void executar(
-      () => api.adminAcao(caminho, modalAluno.form),
+      () => api.adminAcao(caminho, {
+        ...modalAluno.form,
+        data_nascimento: modalAluno.form.data_nascimento?.trim()
+          ? (dataBRParaISO(modalAluno.form.data_nascimento) ?? '')
+          : '',
+      }),
       () => setModalAluno(null),
     );
   }
@@ -1015,6 +1063,14 @@ export function AdminAlunosScreen() {
             { id: 'alunos', rotulo: 'Alunos' },
             { id: 'instrutores', rotulo: 'Instrutores' },
           ]}
+        />
+        <GraficoAdmin
+          titulo="Alunos por plano"
+          serie={dados.graficos?.alunos_plano}
+        />
+        <GraficoAdmin
+          titulo="Alunos por status"
+          serie={dados.graficos?.alunos_status}
         />
         <TextInput
           style={styles.busca}
@@ -1406,6 +1462,13 @@ export function AdminFinanceiroScreen() {
             />
           </Card>
         </Entrada>
+        <Entrada atraso={40}>
+          <Secao titulo="Métricas" />
+          <GraficoAdmin
+            titulo="Faturamento aprovado por mês (R$)"
+            serie={dados.graficos?.faturamento_meses}
+          />
+        </Entrada>
         {financeiro ? (
           <Entrada atraso={70}>
             <Secao titulo="Recebimento" />
@@ -1639,12 +1702,20 @@ export function AdminAgendaScreen() {
     if (!modalAula) return;
     const faltando = ['nome', 'telefone', 'cod_instrutor', 'data_aula']
       .filter((campo) => !modalAula.form[campo]?.trim());
+    if (modalAula.form.data_aula?.trim()
+        && !dataBRParaISO(modalAula.form.data_aula)
+        && !faltando.includes('data_aula')) {
+      faltando.push('data_aula');
+    }
     if (faltando.length > 0) {
       setModalAula({ ...modalAula, erros: faltando });
       return;
     }
     void executar(
-      () => api.adminAcao('agenda/', modalAula.form),
+      () => api.adminAcao('agenda/', {
+        ...modalAula.form,
+        data_aula: dataBRParaISO(modalAula.form.data_aula ?? '') ?? '',
+      }),
       () => setModalAula(null),
     );
   }
@@ -1660,7 +1731,14 @@ export function AdminAgendaScreen() {
       () =>
         api.adminAcao(
           `agenda/${modalConverter.aula.id}/converter/`,
-          modalConverter.form,
+          {
+            ...modalConverter.form,
+            data_nascimento:
+              modalConverter.form.data_nascimento?.trim()
+                ? (dataBRParaISO(
+                    modalConverter.form.data_nascimento) ?? '')
+                : '',
+          },
         ),
       () => setModalConverter(null),
     );
@@ -1716,6 +1794,10 @@ export function AdminAgendaScreen() {
               : 'Mostrando todas as aulas.'}
           </Text>
         </Entrada>
+        <GraficoAdmin
+          titulo="Aulas experimentais por situação"
+          serie={dados.graficos?.aulas_status}
+        />
         {!dados.agenda_disponivel ? (
           <EstadoVazio
             titulo="Agenda indisponível"
@@ -1821,7 +1903,7 @@ export function AdminAgendaScreen() {
               tipo: 'experimental',
               cod_instrutor: '',
               cod_plano_interesse: '',
-              data_aula: diaSelecionado ?? hojeIso,
+              data_aula: dataISOParaBR(diaSelecionado ?? hojeIso),
               hora_aula: '',
               objetivo: '',
               observacoes: '',
@@ -1911,7 +1993,7 @@ export function AdminAgendaScreen() {
                 })}
             />
             <Campo
-              rotulo="Data (aaaa-mm-dd)"
+              rotulo="Data (dd/mm/aaaa)"
               obrigatorio
               erro={modalAula.erros.includes('data_aula')}
               valor={modalAula.form.data_aula ?? ''}
@@ -1919,7 +2001,7 @@ export function AdminAgendaScreen() {
                 setModalAula({
                   ...modalAula,
                   erros: [],
-                  form: { ...modalAula.form, data_aula: valor },
+                  form: { ...modalAula.form, data_aula: mascaraDataBR(valor) },
                 })}
             />
             <Campo
@@ -2821,16 +2903,10 @@ export function AdminMaisScreen({
               rotulo="Status"
               valor={assinatura.status || '—'}
             />
-            {assinatura.periodo_fim ? (
+            {assinatura.validade_em ? (
               <LinhaValor
-                rotulo="Renova em"
-                valor={formatarData(assinatura.periodo_fim)}
-              />
-            ) : null}
-            {assinatura.trial_termina_em ? (
-              <LinhaValor
-                rotulo="Teste grátis até"
-                valor={formatarData(assinatura.trial_termina_em)}
+                rotulo={assinatura.rotulo_validade}
+                valor={formatarData(assinatura.validade_em)}
               />
             ) : null}
             {assinatura.cobranca_pendente ? (

@@ -40,7 +40,10 @@ import {
   Secao,
   Selo,
   Tela,
+  dataBRParaISO,
+  dataISOParaBR,
   formatarData,
+  mascaraDataBR,
   styles as ui,
   useDados,
   vibrar,
@@ -624,8 +627,8 @@ function MontarTreino({
   const catalogo = useDados(buscarCatalogo);
   const [tipo, setTipo] = useState('');
   const [dia, setDia] = useState('Segunda');
-  const [inicio, setInicio] = useState(hojeIso());
-  const [validade, setValidade] = useState(daquiDias(30));
+  const [inicio, setInicio] = useState(dataISOParaBR(hojeIso()));
+  const [validade, setValidade] = useState(dataISOParaBR(daquiDias(30)));
   const [objetivo, setObjetivo] = useState('');
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState<string | null>(null);
@@ -669,9 +672,11 @@ function MontarTreino({
   async function salvar() {
     const novos: Record<string, string> = {};
     if (!tipo.trim()) novos.tipo = 'Informe o tipo do treino.';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio)) novos.inicio = 'Data no formato AAAA-MM-DD.';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(validade) || validade < inicio) {
-      novos.validade = 'Validade depois do início (AAAA-MM-DD).';
+    const inicioIso = dataBRParaISO(inicio);
+    const validadeIso = dataBRParaISO(validade);
+    if (!inicioIso) novos.inicio = 'Data no formato dd/mm/aaaa.';
+    if (!validadeIso || (inicioIso && validadeIso < inicioIso)) {
+      novos.validade = 'Validade depois do início (dd/mm/aaaa).';
     }
     if (itens.length === 0) novos.exercicios = 'Adicione ao menos um exercício.';
     setErros(novos);
@@ -680,7 +685,8 @@ function MontarTreino({
     try {
       const resposta = await api.montarTreino(codAluno, {
         tipo_treino: tipo.trim(), dia_semana: dia,
-        data_inicio: inicio, data_final: validade,
+        data_inicio: dataBRParaISO(inicio) ?? '',
+        data_final: dataBRParaISO(validade) ?? '',
         objetivo: objetivo.trim(), exercicios: itens,
       });
       aoConcluir(resposta.mensagem);
@@ -708,10 +714,10 @@ function MontarTreino({
       </View>
       <View style={styles.duasColunas}>
         <View style={styles.coluna}>
-          <Campo rotulo="Início *" valor={inicio} aoMudar={setInicio} erro={erros.inicio} />
+          <Campo rotulo="Início (dd/mm/aaaa) *" valor={inicio} teclado="numeric" placeholder="31/12/2026" aoMudar={(v) => setInicio(mascaraDataBR(v))} erro={erros.inicio} />
         </View>
         <View style={styles.coluna}>
-          <Campo rotulo="Validade *" valor={validade} aoMudar={setValidade} erro={erros.validade} />
+          <Campo rotulo="Validade (dd/mm/aaaa) *" valor={validade} teclado="numeric" placeholder="30/01/2027" aoMudar={(v) => setValidade(mascaraDataBR(v))} erro={erros.validade} />
         </View>
       </View>
       <Campo rotulo="Objetivo" valor={objetivo} aoMudar={setObjetivo}
@@ -822,8 +828,8 @@ function NovaAvaliacao({
   const [meta, setMeta] = useState(
     base?.meta !== null && base?.meta !== undefined ? String(base.meta) : '');
   const [observacoes, setObservacoes] = useState(base?.observacoes ?? '');
-  const [data, setData] = useState(hojeIso());
-  const [validade, setValidade] = useState(daquiDias(30));
+  const [data, setData] = useState(dataISOParaBR(hojeIso()));
+  const [validade, setValidade] = useState(dataISOParaBR(daquiDias(30)));
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
@@ -838,18 +844,20 @@ function NovaAvaliacao({
     const novos: Record<string, string> = {};
     if (!pesoNum) novos.peso = 'Informe o peso.';
     if (!alturaNum) novos.altura = 'Informe a altura.';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) novos.data = 'Data no formato AAAA-MM-DD.';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(validade) || validade <= data) {
-      novos.validade = 'Validade depois da avaliação.';
+    const dataIso = dataBRParaISO(data);
+    const validadeIso = dataBRParaISO(validade);
+    if (!dataIso) novos.data = 'Data no formato dd/mm/aaaa.';
+    if (!validadeIso || (dataIso && validadeIso <= dataIso)) {
+      novos.validade = 'Validade depois da avaliação (dd/mm/aaaa).';
     }
     setErros(novos);
     if (Object.keys(novos).length > 0 || !pesoNum) return;
     setSalvando(true);
     try {
       const resposta = await api.salvarAvaliacao(aluno.cod_aluno, {
-        data_avaliacao: data, peso: pesoNum, altura: alturaNum,
+        data_avaliacao: dataBRParaISO(data) ?? '', peso: pesoNum, altura: alturaNum,
         meta: numero(meta), observacoes: observacoes.trim(),
-        validade_ate: validade,
+        validade_ate: dataBRParaISO(validade) ?? '',
       });
       aoConcluir(resposta.mensagem);
     } catch (e) {
@@ -887,10 +895,12 @@ function NovaAvaliacao({
         multilinha placeholder="Preenchidas da primeira avaliação, editáveis" />
       <View style={styles.duasColunas}>
         <View style={styles.coluna}>
-          <Campo rotulo="Data *" valor={data} aoMudar={setData} erro={erros.data} />
+          <Campo rotulo="Data (dd/mm/aaaa) *" valor={data} teclado="numeric" placeholder="31/12/2026" aoMudar={(v) => setData(mascaraDataBR(v))} erro={erros.data} />
         </View>
         <View style={styles.coluna}>
-          <Campo rotulo="Validade *" valor={validade} aoMudar={setValidade}
+          <Campo rotulo="Validade (dd/mm/aaaa) *" valor={validade}
+            teclado="numeric" placeholder="30/01/2027"
+            aoMudar={(v) => setValidade(mascaraDataBR(v))}
             erro={erros.validade} />
         </View>
       </View>

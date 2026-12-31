@@ -56,6 +56,13 @@ FIREBASE_SERVICE_ACCOUNT_JSON = os.environ.get(
     "FIREBASE_SERVICE_ACCOUNT_JSON", "")
 WAYGYM_APP_IOS_URL = os.environ.get(
     "WAYGYM_APP_IOS_URL", "").strip()
+# Versao mais nova do app ja publicada: o app compara com a
+# instalada e avisa "nova versao disponivel" com botao Atualizar
+# apontando para o link estavel. Subir junto com app/app.json a
+# cada release; a variavel de ambiente pode corrigir sem deploy
+# de codigo.
+WAYGYM_APP_VERSAO_ATUAL = os.environ.get(
+    "WAYGYM_APP_VERSAO_ATUAL", "1.0.24").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
 

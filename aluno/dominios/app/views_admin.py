@@ -334,6 +334,23 @@ def _assinatura_json(claims):
         return None
     assinatura = resumo.get("assinatura")
     pendente = resumo.get("pendente")
+    # "Teste gratis ate" so em trial; contrato pago e "valido
+    # ate" o fim do periodo pago (periodo_termina_em). Ler o
+    # campo certo: periodo_fim nao existe no modelo e fazia a
+    # tela cair sempre no rotulo de trial.
+    periodo_fim = getattr(assinatura, "periodo_termina_em", None)
+    em_trial = (
+        getattr(academia, "status", "") == "trial"
+        and periodo_fim is None)
+    if em_trial:
+        rotulo_validade = "teste grátis até"
+        validade_em = getattr(academia, "trial_termina_em", None)
+    elif periodo_fim is not None:
+        rotulo_validade = "válido até"
+        validade_em = periodo_fim
+    else:
+        rotulo_validade = "vencimento em"
+        validade_em = getattr(academia, "trial_termina_em", None)
     return _serializar({
         "disponivel": bool(resumo.get("disponivel")),
         "plano_saas": getattr(assinatura, "plano_saas", "")
@@ -344,7 +361,10 @@ def _assinatura_json(claims):
             resumo.get("valor_mensal_inicial") or 0),
         "dia_vencimento": getattr(
             assinatura, "dia_vencimento", None),
-        "periodo_fim": getattr(assinatura, "periodo_fim", None),
+        "periodo_fim": periodo_fim,
+        "em_trial": em_trial,
+        "rotulo_validade": rotulo_validade,
+        "validade_em": validade_em,
         "trial_termina_em": getattr(
             academia, "trial_termina_em", None),
         "capacidade_alunos": getattr(
@@ -429,6 +449,7 @@ def inicio(request, claims):
         "assinatura": _assinatura_json(claims),
         "vencimento_padrao_dia": tela.get("vencimento_padrao_dia"),
         "notificacoes": _notificacoes_json(notificacoes),
+        "graficos": _serializar(tela.get("graficos") or {}),
         "erros": erros or [],
     })
 

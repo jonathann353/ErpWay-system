@@ -19,6 +19,8 @@ from .dominios.treinos import views as treinos_views
 urlpatterns = [
     # API do aplicativo WayGym (aluno): token curto + refresh
     # rotativo revogavel, so os dados do proprio aluno.
+    path('api/app/v1/versao/', app_views.versao,
+         name='app_versao'),
     path('api/app/v1/login/', app_views.login, name='app_login'),
     path('api/app/v1/refresh/', app_views.refresh,
          name='app_refresh'),

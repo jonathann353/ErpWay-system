@@ -7,6 +7,7 @@ import {
   Card,
   Dialogo,
   formatarData,
+  mascaraDataBR,
   styles as ui,
   vibrar,
   type DialogoDados,
@@ -21,7 +22,7 @@ const ROTULOS: Record<Campo, string> = {
   nome: 'Nome',
   sobrenome: 'Sobrenome',
   documento: 'CPF',
-  data_nascimento: 'Data de nascimento',
+  data_nascimento: 'Data de nascimento (dd/mm/aaaa)',
   sexo: 'Sexo',
   num_confef: 'Registro profissional (Confef)',
   funcao: 'Função',
@@ -96,7 +97,9 @@ export default function CadastroForm({
   const cienciaDada = cadastro.ciencia.dada;
 
   function mudar(campo: Campo, texto: string) {
-    setValores((atual) => ({ ...atual, [campo]: texto }));
+    const valor = campo === 'data_nascimento'
+      ? mascaraDataBR(texto) : texto;
+    setValores((atual) => ({ ...atual, [campo]: valor }));
     setErros((atual) => ({ ...atual, [campo]: undefined }));
   }
 
@@ -118,7 +121,7 @@ export default function CadastroForm({
     }
     if (valores.data_nascimento.trim()
         && !/^\d{2}\/\d{2}\/\d{4}$/.test(valores.data_nascimento.trim())) {
-      novos.data_nascimento = 'Use dia/mês/ano.';
+      novos.data_nascimento = 'Use dd/mm/aaaa.';
     }
     setErros(novos);
     const faltaCiencia = !cienciaDada && !ciencia;
@@ -174,7 +177,7 @@ export default function CadastroForm({
           ? `${cadastro.documento_mascarado} (vazio mantém)`
           : 'Somente números')
       : campoNome === 'data_nascimento'
-        ? 'dia/mês/ano'
+        ? '31/12/2000'
         : campoNome === 'email'
           ? 'seu@email.com'
           : campoNome === 'telefone'
@@ -193,8 +196,10 @@ export default function CadastroForm({
           keyboardType={
             campoNome === 'email'
               ? 'email-address'
-              : campoNome === 'telefone' || campoNome === 'documento'
-                ? 'phone-pad'
+              : campoNome === 'data_nascimento'
+                ? 'numeric'
+                : campoNome === 'telefone' || campoNome === 'documento'
+                  ? 'phone-pad'
                 : 'default'}
           autoCapitalize={campoNome === 'email' ? 'none' : 'words'}
           autoCorrect={false}

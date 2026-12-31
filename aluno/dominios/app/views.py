@@ -13,6 +13,7 @@ import logging
 from datetime import date, datetime
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import DatabaseError
 from django.http import HttpResponse, JsonResponse
@@ -584,6 +585,23 @@ def _usuario_json(sessao):
     return {"papel": papel, "usuario": usuario,
             "aluno": usuario, "instrutor": usuario,
             "admin": usuario}
+
+
+@csrf_exempt
+def versao(request):
+    """Versao atual do app, publica: o app instalado compara
+    com a dele e avisa quando ha atualizacao, com o link de
+    download. Sem dado de conta, sem token."""
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    return _resposta({
+        "versao_atual": getattr(
+            settings, "WAYGYM_APP_VERSAO_ATUAL", "") or "",
+        "url_android": getattr(
+            settings, "WAYGYM_APP_ANDROID_URL", "") or "",
+        "url_ios": getattr(settings, "WAYGYM_APP_IOS_URL", "") or "",
+    })
 
 
 # ---------------------------------------------------------------- login

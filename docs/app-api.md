@@ -5,6 +5,16 @@ instrutor no mesmo app (abas por papel). Mesmas regras do sistema web: nenhum en
 `cod_aluno` de fora, o escopo de tenant nasce do token e os
 dados vêm dos mesmos serviços das telas.
 
+## Versão do app (público)
+
+- `GET /api/app/v1/versao/` — sem token: `versao_atual`
+  (`WAYGYM_APP_VERSAO_ATUAL`, subir junto com `app/app.json` a
+  cada release) e os links de download. O app compara com a
+  versão instalada ao abrir e ao voltar ao primeiro plano; se
+  houver mais nova, avisa "Nova versão disponível" com botão
+  **Atualizar** (link estável do APK) e **Depois** (cala aquela
+  versão no aparelho).
+
 ## Autenticação
 
 - `POST /api/app/v1/login/` `{username, password, dispositivo}`

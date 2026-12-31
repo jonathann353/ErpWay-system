@@ -134,6 +134,15 @@ class AppApiBase(DuasAcademiasBase):
 
 
 class AppLoginTests(AppApiBase):
+    def test_versao_publica_para_aviso_de_atualizacao(self):
+        # Sem token: o app pergunta a versao atual ao abrir e
+        # avisa com botao Atualizar quando ha mais nova no ar.
+        resposta = self.client.get(reverse("app_versao"))
+        self.assertEqual(resposta.status_code, 200)
+        dados = resposta.json()
+        self.assertTrue(dados["versao_atual"])
+        self.assertIn("waygym.apk", dados["url_android"])
+
     def test_login_aluno_emite_par_curto_e_refresh(self):
         dados = self.login()
         self.assertTrue(dados["access_token"])

@@ -4,6 +4,7 @@ import {
   AppState,
   Dimensions,
   Easing,
+  Linking,
   Modal,
   PanResponder,
   Platform,
@@ -23,7 +24,12 @@ import AberturaAnimada, {
   DURACAO_ABERTURA_MS,
   DURACAO_POS_LOGIN_MS,
 } from './src/components/AberturaAnimada';
-import { Avatar, Botao, Card, Selo, vibrar } from './src/components/ui';
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import {
+  Avatar, Botao, Card, Dialogo, Selo, vibrar,
+  type DialogoDados,
+} from './src/components/ui';
 import AvisosScreen from './src/screens/AvisosScreen';
 import CatalogoScreen from './src/screens/CatalogoScreen';
 import EvolucaoScreen from './src/screens/EvolucaoScreen';
@@ -100,6 +106,85 @@ const ABAS_INSTRUTOR: { id: Aba; rotulo: string; icone: string }[] = [
   { id: 'agenda', rotulo: 'Agenda', icone: '📅' },
   { id: 'configuracao', rotulo: 'Configuração', icone: '⚙' },
 ];
+
+
+function versaoMaisNova(atual: string, instalada: string): boolean {
+  const partes = (v: string) =>
+    v.replace(/^v/, '').split('.').map((n) => Number(n) || 0);
+  const a = partes(atual);
+  const b = partes(instalada);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
+
+/**
+ * Nova versao no ar: o app pergunta ao servidor ao abrir e ao
+ * voltar ao primeiro plano; se houver versao mais nova que a
+ * instalada, avisa com botao Atualizar (link estavel do APK).
+ * "Depois" cala aquela versao neste aparelho; a proxima avisa
+ * de novo. Sem servidor/sem link, nada aparece.
+ */
+function AvisoAtualizacao() {
+  const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    async function consultar() {
+      try {
+        const instalada = Constants.expoConfig?.version ?? '';
+        if (!instalada) return;
+        const dados = await api.versaoApp();
+        const url = Platform.OS === 'ios'
+          ? dados.url_ios : dados.url_android;
+        if (!ativo || !dados.versao_atual || !url) return;
+        if (!versaoMaisNova(dados.versao_atual, instalada)) return;
+        const calada = await SecureStore.getItemAsync(
+          'waygym.versao_calada');
+        if (!ativo || calada === dados.versao_atual) return;
+        setDialogo({
+          titulo: 'Nova versão disponível',
+          mensagem:
+            `A versão ${dados.versao_atual} do WayGym já está ` +
+            `no ar (você está na ${instalada}). Toque em ` +
+            'Atualizar para baixar e instalar por cima, sem ' +
+            'perder seu acesso.',
+          icone: '⬇',
+          textoConfirmar: 'Atualizar',
+          textoCancelar: 'Depois',
+          aoConfirmar: () => {
+            setDialogo(null);
+            void Linking.openURL(url);
+          },
+        });
+      } catch {
+        // Sem conexao/servidor antigo: nao incomoda.
+      }
+    }
+    void consultar();
+    const assinatura = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') void consultar();
+    });
+    return () => {
+      ativo = false;
+      assinatura.remove();
+    };
+  }, []);
+  return (
+    <Dialogo
+      dados={dialogo}
+      aoFechar={() => {
+        const titulo = dialogo?.mensagem ?? '';
+        const m = /versão ([0-9.]+)/.exec(titulo);
+        if (m?.[1]) {
+          void SecureStore.setItemAsync(
+            'waygym.versao_calada', m[1]);
+        }
+        setDialogo(null);
+      }}
+    />
+  );
+}
 
 function TelaBloqueio() {
   const { aluno, desbloquear, sair } = useAuth();
@@ -865,6 +950,7 @@ export default function App() {
       <SafeAreaView style={styles.fundo}>
         <StatusBar style="light" />
         <Conteudo />
+        <AvisoAtualizacao />
       </SafeAreaView>
     </AuthProvider>
   );

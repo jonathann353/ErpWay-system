@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -1036,6 +1037,7 @@ export function Dialogo({
   }, [dados, progresso]);
   if (!dados) return null;
   return (
+    <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
     <View style={styles.dialogoFundo}>
       <Pressable
         style={styles.dialogoToqueFundo}
@@ -1100,24 +1102,63 @@ export function Dialogo({
         </View>
       </Animated.View>
     </View>
+    </Modal>
   );
 }
 
+const FUSO_BR = 'America/Sao_Paulo';
+
 export function formatarData(iso: string | null | undefined): string {
   if (!iso) return '—';
+  const pura = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (pura) return `${pura[3]}/${pura[2]}/${pura[1]}`;
   const data = new Date(iso);
   if (Number.isNaN(data.getTime())) return iso;
-  return data.toLocaleDateString('pt-BR');
+  return data.toLocaleDateString('pt-BR', { timeZone: FUSO_BR });
 }
 
 export function formatarDataHora(iso: string | null | undefined): string {
   if (!iso) return '—';
   const data = new Date(iso);
   if (Number.isNaN(data.getTime())) return iso;
-  return `${data.toLocaleDateString('pt-BR')} às ${data.toLocaleTimeString('pt-BR', {
+  return `${data.toLocaleDateString('pt-BR', { timeZone: FUSO_BR })} às ${data.toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: FUSO_BR,
   })}`;
+}
+
+/** Mascara de digitacao dd/mm/aaaa para campo de data. */
+export function mascaraDataBR(texto: string): string {
+  const digitos = texto.replace(/\D/g, '').slice(0, 8);
+  if (digitos.length <= 2) return digitos;
+  if (digitos.length <= 4) return `${digitos.slice(0, 2)}/${digitos.slice(2)}`;
+  return `${digitos.slice(0, 2)}/${digitos.slice(2, 4)}/${digitos.slice(4)}`;
+}
+
+/** dd/mm/aaaa valido -> aaaa-mm-dd (formato que o servidor espera). */
+export function dataBRParaISO(texto: string): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto.trim());
+  if (!m) return null;
+  const dia = Number(m[1]);
+  const mes = Number(m[2]);
+  const ano = Number(m[3]);
+  const data = new Date(ano, mes - 1, dia);
+  if (
+    data.getFullYear() !== ano ||
+    data.getMonth() !== mes - 1 ||
+    data.getDate() !== dia
+  ) {
+    return null;
+  }
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+/** aaaa-mm-dd (ou ISO) -> dd/mm/aaaa para preencher o campo. */
+export function dataISOParaBR(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const formatada = formatarData(iso);
+  return formatada === '—' ? '' : formatada;
 }
 
 export const styles = StyleSheet.create({

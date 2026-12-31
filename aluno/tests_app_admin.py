@@ -152,10 +152,58 @@ class AppAdminDadosTests(AppAdminBase):
         self.assertTrue(financeiro["urls_webhook"])
         self.assertTrue(
             financeiro["metodos"][0]["descricao"])
+        # Graficos de metricas com serie real (6 meses, status,
+        # plano e aulas), nao tela sem grafico.
+        graficos = dados["graficos"]
+        self.assertEqual(
+            len(graficos["faturamento_meses"]["labels"]), 6)
+        self.assertEqual(
+            len(graficos["faturamento_meses"]["valores"]), 6)
+        self.assertEqual(
+            graficos["alunos_status"]["labels"],
+            ["Ativos", "Inativos"])
+        self.assertTrue(graficos["alunos_plano"]["labels"])
+        self.assertEqual(
+            len(graficos["aulas_status"]["valores"]), 4)
         texto = json.dumps(dados).lower()
         for proibido in ("access_token", "webhook_secret",
                          "segredo", "cifrado"):
             self.assertNotIn(proibido, texto)
+
+    def test_assinatura_rotulo_trial_e_pago(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from aluno.models_plataforma import AssinaturaSaaS
+
+        # Trial: "teste gratis ate" a data do trial.
+        self.academia_a.status = "trial"
+        self.academia_a.trial_termina_em = (
+            timezone.now() + timedelta(days=5))
+        self.academia_a.save(
+            update_fields=["status", "trial_termina_em"])
+        dados = views_admin._assinatura_json(
+            {"academia_id": self.academia_a.pk})
+        self.assertTrue(dados["em_trial"])
+        self.assertEqual(dados["rotulo_validade"], "teste grátis até")
+        self.assertTrue(dados["validade_em"])
+        # Pago: periodo_termina_em vira "valido ate", nunca trial.
+        fim = timezone.now() + timedelta(days=30)
+        AssinaturaSaaS.objects.update_or_create(
+            academia=self.academia_a,
+            defaults={"plano_saas": "Essencial",
+                      "valor_mensal": "149.00",
+                      "periodo_termina_em": fim,
+                      "status": "ativa"})
+        self.academia_a.status = "ativa"
+        self.academia_a.save(update_fields=["status"])
+        dados = views_admin._assinatura_json(
+            {"academia_id": self.academia_a.pk})
+        self.assertFalse(dados["em_trial"])
+        self.assertEqual(dados["rotulo_validade"], "válido até")
+        self.assertTrue(dados["validade_em"])
+        self.assertEqual(dados["periodo_fim"], dados["validade_em"])
 
     def test_cadastrar_e_editar_aluno_pelos_servicos_do_web(self):
         par = self.login_admin()

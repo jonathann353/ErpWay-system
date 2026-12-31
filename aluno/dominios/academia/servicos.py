@@ -896,6 +896,94 @@ def dados_graficos():
     return {'labels': labels, 'data': data}
 
 
+_MESES_CURTOS = ('jan', 'fev', 'mar', 'abr', 'mai', 'jun',
+                 'jul', 'ago', 'set', 'out', 'nov', 'dez')
+
+
+def _graficos_dashboard(alunos, planos, pagamentos, kpi_aulas):
+    """Series reais dos graficos do admin (web e app).
+
+    Faturamento aprovado dos ultimos 6 meses pela data do
+    pagamento no fuso da academia; alunos por status (desconhecido
+    fora das duas barras, nunca como ativo) e por plano; aulas
+    experimentais por situacao. Sem dado inventado: mes sem
+    pagamento aprovado entra zerado e nomeado.
+    """
+    from datetime import datetime
+    agora = datetime.now(FUSO_SP)
+    meses = []
+    ano, mes = agora.year, agora.month
+    for _ in range(6):
+        meses.append((ano, mes))
+        mes -= 1
+        if mes == 0:
+            ano, mes = ano - 1, 12
+    meses.reverse()
+    soma = {chave: Decimal('0') for chave in meses}
+    for pag in pagamentos or []:
+        if str(pag.get('status') or '').strip().lower() not in (
+                'approved', 'aprovado'):
+            continue
+        criado = pag.get('criado_em')
+        momento = None
+        if criado is not None:
+            try:
+                momento = (criado if hasattr(criado, 'year')
+                           else parser.parse(str(criado)))
+            except Exception:
+                momento = None
+        if momento is None:
+            continue
+        if getattr(momento, 'tzinfo', None) is not None:
+            momento = momento.astimezone(FUSO_SP)
+        chave = (momento.year, momento.month)
+        if chave not in soma:
+            continue
+        try:
+            valor = Decimal(str(pag.get('valor') or 0))
+        except InvalidOperation:
+            continue
+        if valor.is_finite() and valor >= 0:
+            soma[chave] += valor
+    por_plano = {}
+    nomes_planos = {}
+    for plano in planos or []:
+        if isinstance(plano, dict) and plano.get('id') is not None:
+            nomes_planos[plano['id']] = limpar_none(plano.get('nome'))
+            nomes_planos[str(plano['id'])] = nomes_planos[plano['id']]
+    for aluno in alunos or []:
+        nome = nomes_planos.get(aluno.get('Cod_plano')) or 'Sem plano'
+        por_plano[nome] = por_plano.get(nome, 0) + 1
+    aulas = kpi_aulas or {}
+    return {
+        'faturamento_meses': {
+            'labels': [f"{_MESES_CURTOS[m - 1]}/{str(a)[2:]}"
+                       for a, m in meses],
+            'valores': [float(soma[chave]) for chave in meses],
+        },
+        'alunos_status': {
+            'labels': ['Ativos', 'Inativos'],
+            'valores': [
+                sum(1 for a in alunos or []
+                    if a.get('status') == 'Ativo'),
+                sum(1 for a in alunos or []
+                    if a.get('status') == 'Inativo')],
+        },
+        'alunos_plano': {
+            'labels': list(por_plano.keys()),
+            'valores': list(por_plano.values()),
+        },
+        'aulas_status': {
+            'labels': ['Agendadas', 'Presentes', 'Faltas',
+                       'Convertidas'],
+            'valores': [aulas.get('agendada') or 0,
+                        aulas.get('compareceu') or 0,
+                        aulas.get('faltou') or 0,
+                        aulas.get('convertida') or 0],
+        },
+    }
+
+
 def dados_dashboard():
     erros = []
     alunos = []
@@ -1028,6 +1116,7 @@ def dados_dashboard():
     total_instrutores = len(instrutores)
 
     # --- Pagamentos reais (tabela pagamentos) ---
+    todos_pagamentos = []
     pagamentos_recentes = []
     faturamento_aprovado = Decimal('0')
     faturamento_pendente = Decimal('0')
@@ -1162,6 +1251,8 @@ def dados_dashboard():
         'vencimento_padrao_dia': vencimento_padrao_dia,
         'kpi_validade': kpi_validade,
         'kpi_aulas': kpi_aulas,
+        'graficos': _graficos_dashboard(
+            alunos, planos, todos_pagamentos, kpi_aulas),
     }
 
 
