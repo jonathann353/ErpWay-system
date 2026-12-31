@@ -36,6 +36,13 @@ from types import SimpleNamespace
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from supabase import create_client, Client
+from zoneinfo import ZoneInfo
+
+# Definido antes dos imports de dominio: quem importa este
+# modulo no meio da inicializacao (import circular) ja
+# encontra o fuso, em vez de ImportError de modulo parcial.
+FUSO_SP = ZoneInfo('America/Sao_Paulo')
+
 from ..core.decorators import login_required_custom
 from ..pagamentos.mercadopago_diag import cpf_valido, resumir_erro_mp, tipo_credencial
 from ..contas import autenticacao
@@ -50,7 +57,6 @@ from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.cache import never_cache
 from datetime import datetime
-from zoneinfo import ZoneInfo
 from django.contrib.auth.hashers import make_password, check_password
 from django.contrib.auth import get_user_model
 from django.core.validators import validate_email
@@ -165,9 +171,6 @@ def _paralelo(**tarefas):
 
 
 logger = logging.getLogger(__name__)
-
-
-FUSO_SP = ZoneInfo('America/Sao_Paulo')
 
 
 def _hoje_sp():

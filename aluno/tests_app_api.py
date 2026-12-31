@@ -14,6 +14,7 @@ import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.apps import AppConfig
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -21,6 +22,7 @@ from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
 
+from aluno.apps import AlunoConfig
 from aluno.dominios.app import tokens, views as app_views
 from aluno.dominios.core import base
 from aluno.models_espelho import AvaliacaoFisicaEspelho
@@ -283,6 +285,16 @@ class AppLoginTests(AppApiBase):
         bruto, _ = self._apk_sintetico(com_asset=False)
         self.assertIsNone(app_views._extrair_ota_do_apk(bruto))
         self.assertIsNone(app_views._extrair_ota_do_apk(b"nao-e-apk"))
+
+    def test_subida_nao_importa_views_em_thread(self):
+        # Regressao 31/12/2026: aquecer o OTA importando as
+        # views em thread no ready() corria com o carregamento
+        # das URLs e derrubava o servidor (core.base parcial,
+        # sem FUSO_SP, /healthz/ em erro). A extracao do OTA
+        # e preguicosa na primeira checagem, com trava/cache.
+        self.assertIs(AlunoConfig.ready, AppConfig.ready)
+        self.assertEqual(
+            str(base.FUSO_SP), "America/Sao_Paulo")
 
     def test_login_aluno_emite_par_curto_e_refresh(self):
         dados = self.login()
