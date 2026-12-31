@@ -20,10 +20,13 @@ class InicioAdminTests(SimpleTestCase):
         ):
             self.assertIn(f'rotulo="{rotulo}"', ADMIN)
         self.assertEqual(ADMIN.count("<Atalho"), 8)
-        # Grade 4x2: cada atalho ocupa um quarto da linha.
-        self.assertIn("atalho: { alignItems: 'center', gap: 6, width: '25%' }",
-                      ADMIN)
+        # Grade 4x2: a largura vai no botao (na View interna ela
+        # encolhia o item e quebrava a grade em 5+3).
+        self.assertIn("atalhoBotao: { width: '25%' }", ADMIN)
+        self.assertIn("style={styles.atalhoBotao}", ADMIN)
         self.assertIn("flexWrap: 'wrap'", ADMIN)
+        # Sem legenda: so o icone; o rotulo e acessibilidade.
+        self.assertNotIn("atalhoRotulo", ADMIN)
 
     def test_atalho_abre_modal_da_tela_dona(self):
         # Faturamento troca de aba; os outros sete levam o pedido

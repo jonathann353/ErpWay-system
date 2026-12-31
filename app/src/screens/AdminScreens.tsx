@@ -555,13 +555,15 @@ function Atalho({
   rotulo: string;
   aoTocar: () => void;
 }) {
+  // Sem legenda: so o icone. O rotulo fica no accessibilityLabel.
+  // A largura da grade vai no botao; na View interna ela encolhia
+  // o item e quebrava a grade (5+3, legenda letra a letra).
   return (
-    <Pressionavel aoTocar={aoTocar} rotulo={rotulo}>
+    <Pressionavel aoTocar={aoTocar} rotulo={rotulo} style={styles.atalhoBotao}>
       <View style={styles.atalho}>
         <View style={styles.atalhoCirculo}>
           <Text style={styles.atalhoIcone}>{icone}</Text>
         </View>
-        <Text style={styles.atalhoRotulo}>{rotulo}</Text>
       </View>
     </Pressionavel>
   );
@@ -3568,7 +3570,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     rowGap: spacing.md,
   },
-  atalho: { alignItems: 'center', gap: 6, width: '25%' },
+  atalhoBotao: { width: '25%' },
+  atalho: { alignItems: 'center' },
   atencao: { gap: spacing.sm },
   atencaoCirculo: {
     width: 48,
@@ -3592,13 +3595,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   atalhoIcone: { color: colors.accent, fontSize: 24, fontWeight: '900' },
-  atalhoRotulo: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-    textAlign: 'center',
-    paddingHorizontal: 2,
-  },
   linhaCard: {
     flexDirection: 'row',
     alignItems: 'center',
