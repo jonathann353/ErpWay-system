@@ -705,14 +705,16 @@ export function AdminInicioScreen({
         </Entrada>
         <Entrada atraso={110}>
           <Secao titulo="Métricas" />
-          <GraficoAdmin
-            titulo="Faturamento aprovado por mês (R$)"
-            serie={dados.graficos?.faturamento_meses}
-          />
-          <GraficoAdmin
-            titulo="Alunos por status"
-            serie={dados.graficos?.alunos_status}
-          />
+          <View style={styles.metricas}>
+            <GraficoAdmin
+              titulo="Faturamento aprovado por mês (R$)"
+              serie={dados.graficos?.faturamento_meses}
+            />
+            <GraficoAdmin
+              titulo="Alunos por status"
+              serie={dados.graficos?.alunos_status}
+            />
+          </View>
         </Entrada>
         <Entrada atraso={140}>
           <View style={styles.atalhos}>
@@ -1063,14 +1065,6 @@ export function AdminAlunosScreen() {
             { id: 'alunos', rotulo: 'Alunos' },
             { id: 'instrutores', rotulo: 'Instrutores' },
           ]}
-        />
-        <GraficoAdmin
-          titulo="Alunos por plano"
-          serie={dados.graficos?.alunos_plano}
-        />
-        <GraficoAdmin
-          titulo="Alunos por status"
-          serie={dados.graficos?.alunos_status}
         />
         <TextInput
           style={styles.busca}
@@ -1462,13 +1456,6 @@ export function AdminFinanceiroScreen() {
             />
           </Card>
         </Entrada>
-        <Entrada atraso={40}>
-          <Secao titulo="Métricas" />
-          <GraficoAdmin
-            titulo="Faturamento aprovado por mês (R$)"
-            serie={dados.graficos?.faturamento_meses}
-          />
-        </Entrada>
         {financeiro ? (
           <Entrada atraso={70}>
             <Secao titulo="Recebimento" />
@@ -1794,10 +1781,6 @@ export function AdminAgendaScreen() {
               : 'Mostrando todas as aulas.'}
           </Text>
         </Entrada>
-        <GraficoAdmin
-          titulo="Aulas experimentais por situação"
-          serie={dados.graficos?.aulas_status}
-        />
         {!dados.agenda_disponivel ? (
           <EstadoVazio
             titulo="Agenda indisponível"
@@ -3404,6 +3387,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   pontinhoAtivo: { backgroundColor: colors.accent },
+  metricas: { gap: spacing.md },
   atalhos: {
     flexDirection: 'row',
     justifyContent: 'space-between',

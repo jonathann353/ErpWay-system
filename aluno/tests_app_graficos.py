@@ -4,12 +4,11 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
-UI = (
-    Path(__file__).resolve().parent.parent
-    / "app"
-    / "src"
-    / "components"
-    / "ui.tsx"
+RAIZ = Path(__file__).resolve().parent.parent
+UI = (RAIZ / "app" / "src" / "components" / "ui.tsx").read_text(
+    encoding="utf-8")
+ADMIN = (
+    RAIZ / "app" / "src" / "screens" / "AdminScreens.tsx"
 ).read_text(encoding="utf-8")
 
 
@@ -32,3 +31,14 @@ class GraficosAppTests(SimpleTestCase):
         self.assertIn("graficoTickYLinha", UI)
         self.assertIn("graficoTickXLinha", UI)
         self.assertIn("escalaGrafico", UI)
+
+
+    def test_graficos_do_admin_so_na_tela_inicial(self):
+        # Pedido dele: grafico repetido em Alunos, Financeiro e
+        # Agenda cansa; metricas ficam so no Inicio, com respiro
+        # entre os dois cards.
+        self.assertEqual(ADMIN.count("<GraficoAdmin"), 2)
+        self.assertNotIn("alunos_plano", ADMIN)
+        self.assertNotIn("aulas_status", ADMIN)
+        self.assertIn("styles.metricas", ADMIN)
+        self.assertIn("metricas: { gap: spacing.md }", ADMIN)

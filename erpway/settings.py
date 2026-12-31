@@ -62,7 +62,7 @@ WAYGYM_APP_IOS_URL = os.environ.get(
 # cada release; a variavel de ambiente pode corrigir sem deploy
 # de codigo.
 WAYGYM_APP_VERSAO_ATUAL = os.environ.get(
-    "WAYGYM_APP_VERSAO_ATUAL", "1.0.25").strip()
+    "WAYGYM_APP_VERSAO_ATUAL", "1.0.26").strip()
 # Atualizacao dentro do app (OTA, protocolo expo-updates v1):
 # o workflow publica bundle/assets + manifesto na release fixa
 # "app-ota" do GitHub e o servidor entrega o manifesto em
