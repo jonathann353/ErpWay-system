@@ -25,6 +25,7 @@ import AberturaAnimada, {
   DURACAO_POS_LOGIN_MS,
 } from './src/components/AberturaAnimada';
 import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
 import * as SecureStore from 'expo-secure-store';
 import {
   Avatar, Botao, Card, Dialogo, Selo, vibrar,
@@ -119,21 +120,150 @@ function versaoMaisNova(atual: string, instalada: string): boolean {
   return false;
 }
 
+function textoNotas(notas: string[] | undefined): string {
+  const limpas = (notas ?? []).filter((n) => n.trim());
+  if (!limpas.length) return '';
+  return `\n\nO que foi ajustado:\n${limpas.map((n) => `• ${n}`).join('\n')}`;
+}
+
+interface AtualizacaoInfo {
+  versao: string;
+  notas: string[];
+}
+
 /**
- * Nova versao no ar: o app pergunta ao servidor ao abrir e ao
- * voltar ao primeiro plano; se houver versao mais nova que a
- * instalada, avisa com botao Atualizar (link estavel do APK).
- * "Depois" cala aquela versao neste aparelho; a proxima avisa
- * de novo. Sem servidor/sem link, nada aparece.
+ * Atualizacao dentro do app, como nos apps da loja: ao abrir
+ * e ao voltar ao primeiro plano, o app pergunta se ha versao
+ * nova de tela/logica (OTA). Havendo, avisa com as notas e o
+ * botao Atualizar baixa so o codigo novo por dentro e aplica
+ * ao reabrir, sem baixar/instalar o aplicativo de novo. Ao
+ * finalizar, mostra o card "Atualizacao concluida" com a
+ * versao nova e o que foi ajustado. "Depois" cala aquela
+ * atualizacao neste aparelho. Mudanca de parte nativa nao
+ * entra por OTA: ai o aviso cai para o link do APK/loja.
  */
 function AvisoAtualizacao() {
   const [dialogo, setDialogo] = useState<DialogoDados | null>(null);
+  const [baixando, setBaixando] = useState(false);
+  const abertoRef = useRef(false);
+  const fecharRef = useRef<(() => void) | null>(null);
+
+  function mostrar(dados: DialogoDados, aoFecharExtra?: () => void) {
+    abertoRef.current = true;
+    fecharRef.current = aoFecharExtra ?? null;
+    setDialogo(dados);
+  }
+  function fechar() {
+    const extra = fecharRef.current;
+    fecharRef.current = null;
+    abertoRef.current = false;
+    setBaixando(false);
+    setDialogo(null);
+    extra?.();
+  }
+
   useEffect(() => {
     let ativo = true;
     async function consultar() {
+      if (abertoRef.current) return;
       try {
+        // Card de conclusao: gravado antes de reabrir com o
+        // codigo novo, mostrado uma unica vez ao finalizar.
+        const concluida = await SecureStore.getItemAsync(
+          'waygym.atualizacao_concluida');
+        if (!ativo) return;
+        if (concluida) {
+          await SecureStore.deleteItemAsync(
+            'waygym.atualizacao_concluida');
+          let info: AtualizacaoInfo | null = null;
+          try {
+            info = JSON.parse(concluida) as AtualizacaoInfo;
+          } catch {
+            info = null;
+          }
+          if (info?.versao) {
+            mostrar({
+              titulo: 'Atualização concluída',
+              mensagem:
+                `Você já está na versão ${info.versao} do ` +
+                `WayGym.${textoNotas(info.notas)}`,
+              icone: '✓',
+              somenteOk: true,
+              textoConfirmar: 'Entendi',
+              aoConfirmar: () => fechar(),
+            });
+            return;
+          }
+        }
         const instalada = Constants.expoConfig?.version ?? '';
         if (!instalada) return;
+        // 1) OTA: codigo novo por dentro do app.
+        if (!__DEV__ && Updates.isEnabled) {
+          try {
+            const checagem = await Updates.checkForUpdateAsync();
+            if (!ativo) return;
+            if (checagem.isAvailable && checagem.manifest) {
+              const extra = ((checagem.manifest as {
+                extra?: { waygym?: AtualizacaoInfo };
+              }).extra ?? {});
+              const info = extra.waygym;
+              const versaoNova = info?.versao ?? '';
+              // Mesmo codigo do binario instalado: nao incomoda.
+              if (!versaoNova || !versaoMaisNova(versaoNova, instalada)) {
+                return;
+              }
+              const calada = await SecureStore.getItemAsync(
+                'waygym.ota_calada');
+              if (!ativo || calada === checagem.manifest.id) return;
+              const notas = info?.notas ?? [];
+              mostrar({
+                titulo: 'Nova versão disponível',
+                mensagem:
+                  `A versão ${versaoNova} do WayGym já está ` +
+                  `no ar (você está na ${instalada}). Toque em ` +
+                  'Atualizar: a atualização acontece dentro do ' +
+                  'app, sem baixar o aplicativo de novo.' +
+                  textoNotas(notas),
+                icone: '⬇',
+                textoConfirmar: 'Atualizar',
+                textoCancelar: 'Depois',
+                aoConfirmar: () => {
+                  void (async () => {
+                    setBaixando(true);
+                    try {
+                      await Updates.fetchUpdateAsync();
+                      await SecureStore.setItemAsync(
+                        'waygym.atualizacao_concluida',
+                        JSON.stringify({ versao: versaoNova, notas }));
+                      await Updates.reloadAsync();
+                    } catch {
+                      setBaixando(false);
+                      mostrar({
+                        titulo: 'Não foi possível atualizar',
+                        mensagem:
+                          'A atualização não baixou agora. ' +
+                          'Confira a conexão e tente de novo ' +
+                          'ao abrir o app.',
+                        icone: '!',
+                        somenteOk: true,
+                        textoConfirmar: 'Entendi',
+                        aoConfirmar: () => fechar(),
+                      });
+                    }
+                  })();
+                },
+              }, () => {
+                void SecureStore.setItemAsync(
+                  'waygym.ota_calada', checagem.manifest?.id ?? '');
+              });
+              return;
+            }
+          } catch {
+            // Sem OTA (servidor antigo/sem manifesto): cai
+            // para o aviso de APK abaixo.
+          }
+        }
+        // 2) Parte nativa nova: baixar o aplicativo atualizado.
         const dados = await api.versaoApp();
         const url = Platform.OS === 'ios'
           ? dados.url_ios : dados.url_android;
@@ -142,20 +272,24 @@ function AvisoAtualizacao() {
         const calada = await SecureStore.getItemAsync(
           'waygym.versao_calada');
         if (!ativo || calada === dados.versao_atual) return;
-        setDialogo({
+        mostrar({
           titulo: 'Nova versão disponível',
           mensagem:
             `A versão ${dados.versao_atual} do WayGym já está ` +
-            `no ar (você está na ${instalada}). Toque em ` +
-            'Atualizar para baixar e instalar por cima, sem ' +
-            'perder seu acesso.',
+            `no ar (você está na ${instalada}). Esta atualização ` +
+            'mexe na parte nativa do app: toque em Atualizar ' +
+            'para baixar e instalar por cima, sem perder seu ' +
+            `acesso.${textoNotas(dados.notas)}`,
           icone: '⬇',
           textoConfirmar: 'Atualizar',
           textoCancelar: 'Depois',
           aoConfirmar: () => {
-            setDialogo(null);
+            fechar();
             void Linking.openURL(url);
           },
+        }, () => {
+          void SecureStore.setItemAsync(
+            'waygym.versao_calada', dados.versao_atual);
         });
       } catch {
         // Sem conexao/servidor antigo: nao incomoda.
@@ -169,20 +303,11 @@ function AvisoAtualizacao() {
       ativo = false;
       assinatura.remove();
     };
+    // mostrar/fechar sao estaveis o bastante para este efeito.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <Dialogo
-      dados={dialogo}
-      aoFechar={() => {
-        const titulo = dialogo?.mensagem ?? '';
-        const m = /versão ([0-9.]+)/.exec(titulo);
-        if (m?.[1]) {
-          void SecureStore.setItemAsync(
-            'waygym.versao_calada', m[1]);
-        }
-        setDialogo(null);
-      }}
-    />
+    <Dialogo dados={dialogo} aoFechar={fechar} carregando={baixando} />
   );
 }
 

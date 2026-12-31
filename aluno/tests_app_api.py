@@ -19,7 +19,7 @@ from django.db import OperationalError
 from django.test import Client
 from django.urls import reverse
 
-from aluno.dominios.app import tokens
+from aluno.dominios.app import tokens, views as app_views
 from aluno.dominios.core import base
 from aluno.models_espelho import AvaliacaoFisicaEspelho
 from aluno.models_plataforma import CobrancaAluno
@@ -142,6 +142,74 @@ class AppLoginTests(AppApiBase):
         dados = resposta.json()
         self.assertTrue(dados["versao_atual"])
         self.assertIn("waygym.apk", dados["url_android"])
+        # Notas do card de atualizacao (o que foi ajustado).
+        self.assertTrue(dados["notas"])
+
+    def _manifesto_ota(self):
+        return {
+            "id": "11111111-2222-5333-8444-555555555555",
+            "createdAt": "2026-12-31T12:00:00Z",
+            "runtimeVersion": "waygym-1",
+            "launchAsset": {
+                "hash": "abc", "key": "def",
+                "contentType": "application/javascript",
+                "fileExtension": ".bundle",
+                "url": "https://exemplo.test/def.bundle",
+            },
+            "assets": [],
+            "metadata": {},
+            "extra": {"waygym": {
+                "versao": "1.0.26", "notas": ["Ajuste de teste"]}},
+        }
+
+    def _pedir_ota(self, runtime="waygym-1", atual=None):
+        cabecalhos = {
+            "HTTP_EXPO_PLATFORM": "android",
+            "HTTP_EXPO_RUNTIME_VERSION": runtime,
+            "HTTP_EXPO_PROTOCOL_VERSION": "1",
+        }
+        if atual:
+            cabecalhos["HTTP_EXPO_CURRENT_UPDATE_ID"] = atual
+        return self.client.get(
+            reverse("app_ota_manifest"), **cabecalhos)
+
+    def test_ota_entrega_manifesto_multipart(self):
+        # Atualizacao dentro do app: manifesto compativel sai
+        # em multipart/mixed, no protocolo que o app espera.
+        with patch.object(app_views, "_buscar_manifesto_ota",
+                          return_value=self._manifesto_ota()):
+            resposta = self._pedir_ota()
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("multipart/mixed",
+                      resposta["Content-Type"])
+        self.assertEqual(resposta["expo-protocol-version"], "1")
+        corpo = resposta.content.decode("utf-8")
+        self.assertIn('name="manifest"', corpo)
+        self.assertIn('"runtimeVersion": "waygym-1"', corpo)
+        self.assertIn("Ajuste de teste", corpo)
+
+    def test_ota_ja_atualizado_e_runtime_incompativel(self):
+        manifesto = self._manifesto_ota()
+        with patch.object(app_views, "_buscar_manifesto_ota",
+                          return_value=manifesto):
+            # Ja esta nessa atualizacao: diretiva, sem baixar.
+            resposta = self._pedir_ota(atual=manifesto["id"])
+            self.assertEqual(resposta.status_code, 200)
+            self.assertIn("noUpdateAvailable",
+                          resposta.content.decode("utf-8"))
+            # Runtime de outra parte nativa: 204, o aviso cai
+            # para baixar o aplicativo atualizado.
+            resposta = self._pedir_ota(runtime="waygym-0")
+            self.assertEqual(resposta.status_code, 204)
+
+    def test_ota_sem_manifesto_publicado_nao_quebra(self):
+        with patch.object(app_views, "_buscar_manifesto_ota",
+                          return_value=None):
+            resposta = self._pedir_ota()
+        self.assertEqual(resposta.status_code, 204)
+        # Sem plataforma/runtime o pedido e invalido.
+        resposta = self.client.get(reverse("app_ota_manifest"))
+        self.assertEqual(resposta.status_code, 400)
 
     def test_login_aluno_emite_par_curto_e_refresh(self):
         dados = self.login()

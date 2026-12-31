@@ -21,6 +21,9 @@ urlpatterns = [
     # rotativo revogavel, so os dados do proprio aluno.
     path('api/app/v1/versao/', app_views.versao,
          name='app_versao'),
+    # Manifesto da atualizacao dentro do app (OTA).
+    path('api/app/ota/manifest/', app_views.ota_manifest,
+         name='app_ota_manifest'),
     path('api/app/v1/login/', app_views.login, name='app_login'),
     path('api/app/v1/refresh/', app_views.refresh,
          name='app_refresh'),

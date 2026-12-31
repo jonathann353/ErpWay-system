@@ -133,3 +133,55 @@ jobs:
             gh release create app-android waygym.apk --title "WayGym Android (APK)" --notes "$NOTAS" --latest
           fi
           echo "Link estavel: https://github.com/${{ github.repository }}/releases/latest/download/waygym.apk" >> "$GITHUB_STEP_SUMMARY"
+
+  ota:
+    name: Publicar atualizacao dentro do app (OTA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      EXPO_PUBLIC_API_URL: https://erpway-staging.onrender.com
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Node 22 com cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Instalar dependencias do app
+        working-directory: app
+        run: npm ci
+
+      # Atualizacao de tela/logica sem baixar o app de novo:
+      # exporta o bundle, monta o manifesto (hash de cada
+      # arquivo + versao/notas de app/atualizacao.json) e sobe
+      # tudo na release fixa "app-ota". O servidor entrega o
+      # manifesto em /api/app/ota/manifest/ e o app baixa o
+      # codigo novo por dentro. A release do OTA nunca vira
+      # "latest": o link estavel do APK continua sendo o da
+      # release app-android.
+      - name: Exportar bundle e montar manifesto OTA
+        working-directory: app
+        run: |
+          npx expo export --platform android --output-dir dist-ota
+          OTA_CREATED_AT="$(git log -1 --format=%cI)" \
+            node scripts/publicar-ota.js dist-ota ota-release android \
+            "https://github.com/${{ github.repository }}/releases/download/app-ota"
+          ls -lh ota-release
+
+      - name: Publicar OTA na release fixa
+        working-directory: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTAS="Atualizacao dentro do app (OTA) do WayGym: bundle e manifesto que o servidor entrega em /api/app/ota/manifest/. Nao baixe daqui: o proprio app avisa e atualiza por dentro. Atualizado automaticamente a cada build do workflow APK Android."
+          if gh release view app-ota >/dev/null 2>&1; then
+            gh release upload app-ota ota-release/* --clobber
+            gh release edit app-ota --title "WayGym OTA (atualizacao dentro do app)" --notes "$NOTAS" --latest=false
+          else
+            gh release create app-ota ota-release/* --title "WayGym OTA (atualizacao dentro do app)" --notes "$NOTAS" --latest=false
+          fi

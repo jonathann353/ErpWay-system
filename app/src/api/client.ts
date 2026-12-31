@@ -564,6 +564,7 @@ export const api = {
   versaoApp: () =>
     requisicao<{
       versao_atual: string;
+      notas?: string[];
       url_android: string;
       url_ios: string;
     }>('/api/app/v1/versao/', { autenticado: false }, true),

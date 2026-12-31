@@ -10,7 +10,11 @@ Aluno so ve o dele: nenhum endpoint recebe cod_aluno de fora.
 
 import json
 import logging
+import time
+import urllib.request
+import uuid
 from datetime import date, datetime
+from pathlib import Path
 from decimal import Decimal
 
 from django.conf import settings
@@ -587,6 +591,21 @@ def _usuario_json(sessao):
             "admin": usuario}
 
 
+def _notas_atualizacao():
+    """Notas da versao atual (app/atualizacao.json, a mesma
+    fonte que o manifesto OTA carrega): o card de atualizacao
+    mostra o que foi ajustado. Arquivo ausente/quebrado vira
+    lista vazia, nunca erro na tela do app."""
+    try:
+        caminho = (Path(settings.BASE_DIR) / "app"
+                   / "atualizacao.json")
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        notas = dados.get("notas") or []
+        return [str(n)[:300] for n in notas if str(n).strip()][:8]
+    except Exception:
+        return []
+
+
 @csrf_exempt
 def versao(request):
     """Versao atual do app, publica: o app instalado compara
@@ -598,10 +617,98 @@ def versao(request):
     return _resposta({
         "versao_atual": getattr(
             settings, "WAYGYM_APP_VERSAO_ATUAL", "") or "",
+        "notas": _notas_atualizacao(),
         "url_android": getattr(
             settings, "WAYGYM_APP_ANDROID_URL", "") or "",
         "url_ios": getattr(settings, "WAYGYM_APP_IOS_URL", "") or "",
     })
+
+
+# Atualizacao dentro do app (OTA): protocolo expo-updates v1
+# servido pelo proprio servidor, sem conta Expo/EAS. O
+# workflow publica bundle/assets e o manifesto na release
+# fixa "app-ota"; aqui o manifesto e conferido (plataforma e
+# runtime compativeis) e entregue em multipart/mixed, que e o
+# formato que o expo-updates espera. Sem manifesto publicado
+# ou incompativel: 204, o app segue na versao que ja tem.
+_OTA_CACHE = {}
+_OTA_CACHE_SEGUNDOS = 300
+
+
+def _buscar_manifesto_ota(plataforma):
+    """Manifesto publicado da plataforma, com cache curto.
+    Qualquer falha (sem release, rede, JSON quebrado) vira
+    None: atualizar nunca pode derrubar o app."""
+    agora = time.monotonic()
+    guardado = _OTA_CACHE.get(plataforma)
+    if guardado and agora - guardado[0] < _OTA_CACHE_SEGUNDOS:
+        return guardado[1]
+    manifesto = None
+    base = getattr(settings, "WAYGYM_OTA_MANIFEST_BASE_URL", "") or ""
+    if base:
+        url = f"{base}/ota-manifest-{plataforma}.json"
+        try:
+            pedido = urllib.request.Request(
+                url, headers={"User-Agent": "WayGym-OTA"})
+            with urllib.request.urlopen(pedido, timeout=5) as resp:
+                bruto = resp.read(1024 * 1024 + 1)
+            if len(bruto) <= 1024 * 1024:
+                dados = json.loads(bruto.decode("utf-8"))
+                if (isinstance(dados, dict) and dados.get("id")
+                        and dados.get("runtimeVersion")
+                        and isinstance(dados.get("launchAsset"), dict)
+                        and dados["launchAsset"].get("url")
+                        and dados["launchAsset"].get("hash")):
+                    manifesto = dados
+        except Exception:
+            manifesto = None
+    _OTA_CACHE[plataforma] = (agora, manifesto)
+    return manifesto
+
+
+def _resposta_ota(nome_parte, dados):
+    corpo = json.dumps(dados, ensure_ascii=False)
+    limite = uuid.uuid4().hex
+    conteudo = (
+        f"--{limite}\r\n"
+        f'content-disposition: form-data; name="{nome_parte}"\r\n'
+        "content-type: application/json; charset=utf-8\r\n"
+        f"\r\n{corpo}\r\n--{limite}--\r\n")
+    resposta = HttpResponse(
+        conteudo, content_type=f"multipart/mixed; boundary={limite}")
+    resposta["expo-protocol-version"] = "1"
+    resposta["expo-sfv-version"] = "0"
+    resposta["Cache-Control"] = "private, max-age=0"
+    return resposta
+
+
+@csrf_exempt
+def ota_manifest(request):
+    """Manifesto OTA publico (sem token, sem dado de conta):
+    o app pergunta ao abrir e, havendo versao nova de tela/
+    logica compativel, baixa so o codigo novo por dentro e
+    aplica ao reabrir, sem baixar o aplicativo de novo."""
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    plataforma = (request.headers.get("expo-platform") or "").strip()
+    runtime = (request.headers.get("expo-runtime-version")
+               or "").strip()
+    if plataforma not in ("android", "ios") or not runtime:
+        return _erro("Pedido de atualização inválido.", status=400)
+    manifesto = _buscar_manifesto_ota(plataforma)
+    if not manifesto or manifesto.get("runtimeVersion") != runtime:
+        resposta = HttpResponse(status=204)
+        resposta["expo-protocol-version"] = "1"
+        resposta["expo-sfv-version"] = "0"
+        resposta["Cache-Control"] = "private, max-age=0"
+        return resposta
+    atual = (request.headers.get("expo-current-update-id")
+             or "").strip()
+    if atual and atual == str(manifesto.get("id")):
+        return _resposta_ota(
+            "directive", {"type": "noUpdateAvailable"})
+    return _resposta_ota("manifest", manifesto)
 
 
 # ---------------------------------------------------------------- login

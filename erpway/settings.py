@@ -62,7 +62,16 @@ WAYGYM_APP_IOS_URL = os.environ.get(
 # cada release; a variavel de ambiente pode corrigir sem deploy
 # de codigo.
 WAYGYM_APP_VERSAO_ATUAL = os.environ.get(
-    "WAYGYM_APP_VERSAO_ATUAL", "1.0.24").strip()
+    "WAYGYM_APP_VERSAO_ATUAL", "1.0.25").strip()
+# Atualizacao dentro do app (OTA, protocolo expo-updates v1):
+# o workflow publica bundle/assets + manifesto na release fixa
+# "app-ota" do GitHub e o servidor entrega o manifesto em
+# /api/app/ota/manifest/. Sem manifesto publicado, o app
+# recebe 204 (sem atualizacao) e nada quebra.
+WAYGYM_OTA_MANIFEST_BASE_URL = os.environ.get(
+    "WAYGYM_OTA_MANIFEST_BASE_URL",
+    "https://github.com/jonathann353/ErpWay-system"
+    "/releases/download/app-ota").strip().rstrip("/")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
 

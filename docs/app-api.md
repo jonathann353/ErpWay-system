@@ -8,12 +8,29 @@ dados vêm dos mesmos serviços das telas.
 ## Versão do app (público)
 
 - `GET /api/app/v1/versao/` — sem token: `versao_atual`
-  (`WAYGYM_APP_VERSAO_ATUAL`, subir junto com `app/app.json` a
-  cada release) e os links de download. O app compara com a
-  versão instalada ao abrir e ao voltar ao primeiro plano; se
-  houver mais nova, avisa "Nova versão disponível" com botão
-  **Atualizar** (link estável do APK) e **Depois** (cala aquela
-  versão no aparelho).
+  (`WAYGYM_APP_VERSAO_ATUAL`, subir junto com `app/app.json` e
+  `app/atualizacao.json` a cada release), `notas` (o que foi
+  ajustado, de `app/atualizacao.json`) e os links de download.
+- **Atualização dentro do app (OTA)**, como nos apps da loja:
+  `GET /api/app/ota/manifest/` fala o protocolo
+  `expo-updates` v1 sem conta Expo/EAS. O workflow exporta o
+  bundle, monta o manifesto com hash de cada arquivo
+  (`app/scripts/publicar-ota.js`) e publica na release fixa
+  `app-ota`; o servidor confere plataforma/runtime e entrega
+  o manifesto em `multipart/mixed` (sem manifesto ou runtime
+  incompatível: `204`). Ao abrir e ao voltar ao primeiro
+  plano, havendo versão nova de tela/lógica, o app avisa com
+  as notas e o botão **Atualizar** baixa só o código novo por
+  dentro e aplica ao reabrir — sem baixar/instalar o
+  aplicativo de novo. Ao finalizar, mostra o card
+  **Atualização concluída** com a versão nova e o que foi
+  ajustado. **Depois** cala aquela atualização no aparelho.
+- `runtimeVersion` (`app/app.json`) só muda quando muda parte
+  nativa (dependência nativa/configuração): aí o OTA não
+  serve para o binário antigo e o aviso cai para baixar o
+  aplicativo atualizado pelo link estável. A primeira versão
+  com OTA (v1.0.25) ainda se instala uma vez pelo APK; dela
+  em diante, tela/lógica entra por dentro do app.
 
 ## Autenticação
 
