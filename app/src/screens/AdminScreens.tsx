@@ -54,6 +54,88 @@ import { comReais } from './HomeScreen';
 import { estadoPush, registrarPush } from '../lib/push';
 
 /**
+ * O campo Gateway manda nos campos exibidos: cada gateway
+ * mostra so o necessario para conectar nele (ex.: Mercado
+ * Pago pede Access Token, Public Key e segredo do webhook;
+ * banco direto pede chave Pix, recebedor e cidade) e so a
+ * URL do webhook dele. Campo escondido nao e apagado: o
+ * formulario guarda o valor e o salvar manda tudo, entao
+ * trocar de gateway e voltar nao perde o que ja estava
+ * configurado.
+ */
+const CAMPOS_POR_GATEWAY: Record<string, {
+  rotulo: string;
+  ajuda: string;
+  token?: string;
+  publicKey?: boolean;
+  segredoWebhook?: string;
+  bancoDireto?: boolean;
+  pixAutomatico?: boolean;
+  webhook?: boolean;
+}> = {
+  mercadopago: {
+    rotulo: 'Mercado Pago',
+    ajuda:
+      'Access Token e Public Key da aplicação da academia no ' +
+      'Mercado Pago Developers. O segredo do webhook é a ' +
+      'assinatura secreta gerada lá, em Webhooks.',
+    token: 'Access Token da academia',
+    publicKey: true,
+    segredoWebhook: 'Segredo do webhook (Secret Key)',
+    pixAutomatico: true,
+    webhook: true,
+  },
+  asaas: {
+    rotulo: 'Asaas',
+    ajuda:
+      'Chave de API da conta Asaas da academia. O segredo do ' +
+      'webhook é o token de autenticação que você define no ' +
+      'webhook do Asaas.',
+    token: 'Chave de API da academia (Access Token)',
+    segredoWebhook: 'Segredo do webhook (auth token)',
+    pixAutomatico: true,
+    webhook: true,
+  },
+  pagbank: {
+    rotulo: 'PagBank',
+    ajuda:
+      'Token da conta PagBank da academia. O segredo do ' +
+      'webhook é o token da conta, usado para conferir a ' +
+      'assinatura das notificações.',
+    token: 'Token da academia (Access Token)',
+    segredoWebhook: 'Segredo do webhook (token da conta)',
+    webhook: true,
+  },
+  pagarme: {
+    rotulo: 'Pagar.me',
+    ajuda:
+      'Secret Key da conta Pagar.me da academia. O segredo ' +
+      'do webhook é a senha do webhook configurada lá.',
+    token: 'Secret Key da academia',
+    segredoWebhook: 'Segredo do webhook (senha do webhook)',
+    webhook: true,
+  },
+  stripe: {
+    rotulo: 'Stripe',
+    ajuda:
+      'Secret Key da conta Stripe da academia. O segredo do ' +
+      'webhook é o signing secret do endpoint criado lá.',
+    token: 'Secret Key da academia',
+    segredoWebhook: 'Segredo do webhook (signing secret)',
+    webhook: true,
+  },
+  banco_direto: {
+    rotulo: 'Banco direto (Pix na sua chave)',
+    ajuda:
+      'Sem intermediário: o Pix do aluno cai direto na chave ' +
+      'da academia. Nome e cidade do recebedor entram no QR ' +
+      'Code e precisam bater com a conta da chave.',
+    bancoDireto: true,
+    pixAutomatico: true,
+  },
+};
+
+/**
  * App do admin (previa aprovada): Início, Alunos, Financeiro,
  * Agenda e Mais, no mesmo padrao nativo do app do aluno.
  * Gestao em modal centralizado, sem entrar no perfil de
@@ -2054,6 +2136,11 @@ export function AdminMaisScreen({
   const gatewayAtual = formGateway.gateway || financeiro?.gateway || '';
   const ambienteAtual =
     formGateway.ambiente || financeiro?.ambiente || 'teste';
+  const camposGateway = CAMPOS_POR_GATEWAY[gatewayAtual]
+    ?? (CAMPOS_POR_GATEWAY.mercadopago as
+      (typeof CAMPOS_POR_GATEWAY)[string]);
+  const urlWebhookGateway = (financeiro?.urls_webhook ?? [])
+    .find((item) => item.nome === gatewayAtual);
 
   function abrirGateway() {
     // Formulario nasce do que esta salvo no servidor; segredo
@@ -2568,11 +2655,7 @@ export function AdminMaisScreen({
             },
           ]}
         />
-        <Text style={ui.muted}>
-          Mercado Pago e Stripe conectam por autorização no site;
-          Asaas, PagBank e Pagar.me pela chave da conta abaixo;
-          banco direto recebe Pix na sua chave, sem intermediário.
-        </Text>
+        <Text style={ui.muted}>{camposGateway.ajuda}</Text>
         <Dropdown
           rotulo="Ambiente"
           valor={ambienteAtual}
@@ -2594,10 +2677,11 @@ export function AdminMaisScreen({
             financeiro?.configurado || financeiro?.oauth_conectado)}
         />
         <Text style={styles.linhaTitulo}>
-          Conectar pela chave da conta / banco direto
+          Conectar no {camposGateway.rotulo}
         </Text>
+        {camposGateway.token ? (
         <Campo
-          rotulo="Access Token da academia"
+          rotulo={camposGateway.token}
           seguro
           valor={formGateway.access_token ?? ''}
           placeholder={
@@ -2608,6 +2692,8 @@ export function AdminMaisScreen({
           aoMudar={(valor) =>
             setFormGateway({ ...formGateway, access_token: valor })}
         />
+        ) : null}
+        {camposGateway.publicKey ? (
         <Campo
           rotulo="Public Key"
           valor={formGateway.public_key ?? ''}
@@ -2615,8 +2701,10 @@ export function AdminMaisScreen({
           aoMudar={(valor) =>
             setFormGateway({ ...formGateway, public_key: valor })}
         />
+        ) : null}
+        {camposGateway.segredoWebhook ? (
         <Campo
-          rotulo="Segredo do webhook"
+          rotulo={camposGateway.segredoWebhook}
           seguro
           valor={formGateway.webhook_secret ?? ''}
           placeholder={
@@ -2628,8 +2716,11 @@ export function AdminMaisScreen({
             setFormGateway({
               ...formGateway, webhook_secret: valor })}
         />
+        ) : null}
+        {camposGateway.bancoDireto ? (
+          <>
         <Campo
-          rotulo="Banco direto — chave Pix da academia"
+          rotulo="Chave Pix da academia"
           valor={formGateway.chave_pix ?? ''}
           placeholder="Celular +55 51 99999-9999, CPF/CNPJ, e-mail ou chave aleatória"
           aoMudar={(valor) =>
@@ -2640,19 +2731,21 @@ export function AdminMaisScreen({
           automático ao salvar.
         </Text>
         <Campo
-          rotulo="Banco direto — nome do recebedor"
+          rotulo="Nome do recebedor"
           valor={formGateway.nome_recebedor ?? ''}
           aoMudar={(valor) =>
             setFormGateway({
               ...formGateway, nome_recebedor: valor })}
         />
         <Campo
-          rotulo="Banco direto — cidade"
+          rotulo="Cidade do recebedor"
           valor={formGateway.cidade_recebedor ?? ''}
           aoMudar={(valor) =>
             setFormGateway({
               ...formGateway, cidade_recebedor: valor })}
         />
+          </>
+        ) : null}
         <Text style={styles.linhaTitulo}>
           Formas de pagamento aceitas
         </Text>
@@ -2678,10 +2771,14 @@ export function AdminMaisScreen({
         <Text style={ui.muted}>
           Método marcado só cobra com a conta da academia
           conectada. Salve e toque Testar conexão para provar a
-          conta sem cobrar nada. Pix Automático usa o PSP da
-          academia: preencha URL da API Pix, chave Pix e token do
-          PSP abaixo.
+          conta sem cobrar nada.
+          {camposGateway.pixAutomatico
+            ? ' Pix Automático usa o PSP da academia: preencha ' +
+              'URL da API Pix, chave Pix e token do PSP abaixo.'
+            : ''}
         </Text>
+        {camposGateway.pixAutomatico ? (
+          <>
         <Campo
           rotulo="Pix Automático — URL da API Pix do PSP"
           valor={formGateway.pix_automatico_psp_url ?? ''}
@@ -2711,37 +2808,40 @@ export function AdminMaisScreen({
             setFormGateway({
               ...formGateway, pix_automatico_token: valor })}
         />
+          </>
+        ) : null}
         <Botao
           texto="Testar conexão"
           variante="secundario"
           carregando={executando}
           aoTocar={testarGateway}
         />
-        <Text style={styles.linhaTitulo}>URL do webhook</Text>
-        <Text style={ui.muted}>
-          Cole a URL do gateway da sua academia no painel dele, em
-          Webhooks, como URL de produção. É por ela que o gateway
-          avisa o WayGym que o aluno pagou e a mensalidade baixa
-          sozinha. A assinatura secreta gerada lá vai no campo
-          Segredo do webhook acima.
-        </Text>
-        {(financeiro?.urls_webhook ?? []).map((item) => (
-          <View key={item.nome} style={styles.campo}>
-            <Text style={styles.campoRotulo}>
-              {item.rotulo}
-              {item.atual ? ' · Atual' : ''}
+        {camposGateway.webhook && urlWebhookGateway ? (
+          <>
+            <Text style={styles.linhaTitulo}>
+              URL do webhook · {camposGateway.rotulo}
             </Text>
-            <Text style={ui.muted} selectable>
-              {item.url}
+            <Text style={ui.muted}>
+              Cole esta URL no painel do {camposGateway.rotulo},
+              em Webhooks, como URL de produção. É por ela que o
+              gateway avisa o WayGym que o aluno pagou e a
+              mensalidade baixa sozinha. A assinatura secreta
+              gerada lá vai no campo Segredo do webhook acima.
             </Text>
-            <Botao
-              texto="Copiar"
-              variante="secundario"
-              aoTocar={() =>
-                void Clipboard.setStringAsync(item.url)}
-            />
-          </View>
-        ))}
+            <View style={styles.campo}>
+              <Text style={ui.muted} selectable>
+                {urlWebhookGateway.url}
+              </Text>
+              <Botao
+                texto="Copiar"
+                variante="secundario"
+                aoTocar={() =>
+                  void Clipboard.setStringAsync(
+                    urlWebhookGateway.url)}
+              />
+            </View>
+          </>
+        ) : null}
       </ModalGestao>
 
       <ModalGestao
