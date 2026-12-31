@@ -13,12 +13,21 @@ dados vêm dos mesmos serviços das telas.
   ajustado, de `app/atualizacao.json`) e os links de download.
 - **Atualização dentro do app (OTA)**, como nos apps da loja:
   `GET /api/app/ota/manifest/` fala o protocolo
-  `expo-updates` v1 sem conta Expo/EAS. O workflow exporta o
-  bundle, monta o manifesto com hash de cada arquivo
-  (`app/scripts/publicar-ota.js`) e publica na release fixa
-  `app-ota`; o servidor confere plataforma/runtime e entrega
-  o manifesto em `multipart/mixed` (sem manifesto ou runtime
-  incompatível: `204`). Ao abrir e ao voltar ao primeiro
+  `expo-updates` v1 sem conta Expo/EAS. O workflow pode
+  exportar o bundle, montar o manifesto com hash de cada
+  arquivo (`app/scripts/publicar-ota.js`) e publicar na
+  release fixa `app-ota`; sem manifesto na release, o
+  servidor extrai bundle/assets do APK já publicado
+  (`assets/app.config`, `assets/app.manifest`,
+  `assets/index.android.bundle` e `res/`) e serve os arquivos
+  em `GET /api/app/ota/arquivos/<md5>.<ext>` — toda build de
+  APK vira também atualização interna, sem cópia manual de
+  workflow (foi a falta disso que fez a v1.0.25 baixar o APK
+  da v1.0.26). O servidor confere plataforma/runtime e
+  entrega o manifesto em `multipart/mixed` (runtime
+  incompatível: `204`). `GET /api/app/v1/versao/` também
+  devolve `runtime_atual`: mesmo runtime no aparelho nunca
+  vira download de APK. Ao abrir e ao voltar ao primeiro
   plano, havendo versão nova de tela/lógica, o app avisa com
   as notas e o botão **Atualizar** baixa só o código novo por
   dentro e aplica ao reabrir — sem baixar/instalar o

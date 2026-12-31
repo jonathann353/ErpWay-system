@@ -264,11 +264,21 @@ function AvisoAtualizacao() {
           }
         }
         // 2) Parte nativa nova: baixar o aplicativo atualizado.
+        // Mesmo runtime = tela/logica: entra por dentro do
+        // app (OTA acima) e nunca vira download de APK, mesmo
+        // se o manifesto ainda nao estiver no ar (defeito da
+        // v1.0.25 -> v1.0.26). Sem aviso agora; na proxima
+        // abertura o OTA ja responde.
         const dados = await api.versaoApp();
         const url = Platform.OS === 'ios'
           ? dados.url_ios : dados.url_android;
         if (!ativo || !dados.versao_atual || !url) return;
         if (!versaoMaisNova(dados.versao_atual, instalada)) return;
+        if (
+          dados.runtime_atual &&
+          Updates.runtimeVersion &&
+          dados.runtime_atual === Updates.runtimeVersion
+        ) return;
         const calada = await SecureStore.getItemAsync(
           'waygym.versao_calada');
         if (!ativo || calada === dados.versao_atual) return;

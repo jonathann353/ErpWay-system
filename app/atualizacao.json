@@ -1,1 +1,1 @@
-{"notas":["Gráficos de métricas agora só na tela inicial do administrador, sem repetir nas outras telas.","Espaçamento melhor entre os cards de Métricas no Início."],"versao":"1.0.26"}
+{"versao": "1.0.27", "notas": ["Gráficos de métricas agora só na tela inicial do administrador, sem repetir nas outras telas.", "Espaçamento melhor entre os cards de Métricas no Início.", "Atualização corrigida: versão nova de tela e lógica entra por dentro do app, sem baixar o aplicativo de novo."]}

@@ -8,12 +8,18 @@ escopo de tenant nasce do token, nunca do corpo do pedido.
 Aluno so ve o dele: nenhum endpoint recebe cod_aluno de fora.
 """
 
+import base64
+import hashlib
+import io
 import json
 import logging
+import re
+import threading
 import time
 import urllib.request
 import uuid
-from datetime import date, datetime
+import zipfile
+from datetime import date, datetime, timezone
 from pathlib import Path
 from decimal import Decimal
 
@@ -617,6 +623,12 @@ def versao(request):
     return _resposta({
         "versao_atual": getattr(
             settings, "WAYGYM_APP_VERSAO_ATUAL", "") or "",
+        # Runtime da versao atual: mesmo runtime do aparelho =
+        # atualizacao de tela/logica, que entra por dentro do
+        # app (OTA) e nunca vira download de APK. Runtime
+        # diferente = parte nativa nova, ai baixa o aplicativo.
+        "runtime_atual": getattr(
+            settings, "WAYGYM_APP_RUNTIME_ATUAL", "") or "",
         "notas": _notas_atualizacao(),
         "url_android": getattr(
             settings, "WAYGYM_APP_ANDROID_URL", "") or "",
@@ -666,6 +678,220 @@ def _buscar_manifesto_ota(plataforma):
     return manifesto
 
 
+# Reserva do OTA a partir do APK publicado: o defeito da
+# v1.0.25 -> v1.0.26 foi o manifesto nunca ter sido publicado
+# (o workflow ativo no GitHub nao tinha o job OTA, que depende
+# de copia manual para .github/workflows/), o servidor
+# responder 204 e o app cair para baixar o APK de novo. O APK
+# que o workflow ja publica a cada build carrega dentro dele
+# o mesmo bundle e os mesmos assets do OTA (assets/app.config,
+# assets/app.manifest e assets/index.android.bundle): sem
+# manifesto na release, o servidor extrai a atualizacao do
+# APK publicado e serve bundle/assets por dentro, com hash
+# conferido arquivo a arquivo. Assim toda build de APK vira
+# tambem atualizacao interna, sem passo manual nenhum.
+_OTA_APK_CACHE = {"quando": 0.0, "extraido": None}
+_OTA_APK_TRAVA = threading.Lock()
+_OTA_APK_CACHE_SEGUNDOS = 900
+_OTA_APK_MAX_BYTES = 120 * 1024 * 1024
+_OTA_BUNDLE_MAX_BYTES = 24 * 1024 * 1024
+_OTA_ASSET_MAX_BYTES = 6 * 1024 * 1024
+_OTA_TIPOS = {
+    ".bundle": "application/javascript",
+    ".js": "application/javascript",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
+_OTA_NOME_ARQUIVO = re.compile(r"^[a-f0-9]{32}\.[a-z0-9]+$")
+
+
+def _hash_ota(dados):
+    return base64.urlsafe_b64encode(
+        hashlib.sha256(dados).digest()).decode().rstrip("=")
+
+
+def _extrair_ota_do_apk(bruto):
+    """Bundle/assets/manifesto de dentro do APK publicado.
+
+    Devolve dict com config, versao, runtime, id deterministico
+    do conteudo (mesma conta de app/scripts/publicar-ota.js),
+    itens do manifesto e os bytes de cada arquivo, ou None se
+    o APK nao tiver a estrutura esperada. Nada e gravado em
+    disco: extracao em memoria, com teto de tamanho por item.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(bruto)) as apk:
+            nomes = set(apk.namelist())
+            obrigatorios = {
+                "assets/app.config", "assets/app.manifest",
+                "assets/index.android.bundle",
+            }
+            if not obrigatorios.issubset(nomes):
+                return None
+            config = json.loads(
+                apk.read("assets/app.config").decode("utf-8"))
+            embutido = json.loads(
+                apk.read("assets/app.manifest").decode("utf-8"))
+            info_bundle = apk.getinfo("assets/index.android.bundle")
+            if info_bundle.file_size > _OTA_BUNDLE_MAX_BYTES:
+                return None
+            bundle = apk.read("assets/index.android.bundle")
+            # Assets (fontes/imagens) ficam em res/ com nome
+            # ofuscado; o manifesto embutido traz o md5 de cada
+            # um (packagerHash), que e a chave que o app procura.
+            procurados = {}
+            for asset in embutido.get("assets") or []:
+                chave = str(asset.get("packagerHash") or "")
+                tipo = str(asset.get("type") or "").strip(".")
+                if _OTA_NOME_ARQUIVO.match(f"{chave}.{tipo}"):
+                    procurados[chave] = tipo
+            arquivos = {}
+            for info in apk.infolist():
+                if not info.filename.startswith("res/"):
+                    continue
+                if info.file_size > _OTA_ASSET_MAX_BYTES:
+                    continue
+                dados = apk.read(info.filename)
+                chave = hashlib.md5(dados).hexdigest()
+                if chave in procurados and chave not in arquivos:
+                    arquivos[chave] = dados
+            if set(arquivos) != set(procurados):
+                return None
+    except Exception:
+        return None
+    versao = str(config.get("version") or "")
+    runtime = str(config.get("runtimeVersion") or "")
+    if not versao or not runtime:
+        return None
+    chave_bundle = hashlib.md5(bundle).hexdigest()
+    itens = {}
+    for chave, tipo in sorted(procurados.items()):
+        extensao = f".{tipo}"
+        itens[chave] = {
+            "hash": _hash_ota(arquivos[chave]),
+            "key": chave,
+            "contentType": _OTA_TIPOS.get(
+                extensao, "application/octet-stream"),
+            "fileExtension": extensao,
+        }
+    launch = {
+        "hash": _hash_ota(bundle),
+        "key": chave_bundle,
+        "contentType": "application/javascript",
+        "fileExtension": ".bundle",
+    }
+    arquivos[chave_bundle] = bundle
+    semente = hashlib.sha256(
+        f"{runtime}:android:".encode()
+        + launch["hash"].encode()
+        + ",".join(itens[c]["hash"] for c in sorted(itens)).encode()
+    ).hexdigest()
+    manifesto_id = "-".join([
+        semente[:8], semente[8:12], f"5{semente[13:16]}",
+        f"{((int(semente[16], 16) & 0x3) | 0x8):x}{semente[17:20]}",
+        semente[20:32],
+    ])
+    criado = embutido.get("commitTime")
+    try:
+        criado_em = datetime.fromtimestamp(
+            int(criado) / 1000, tz=timezone.utc).isoformat(
+                timespec="seconds").replace("+00:00", "Z")
+    except Exception:
+        criado_em = datetime.now(timezone.utc).isoformat(
+            timespec="seconds").replace("+00:00", "Z")
+    notas = []
+    if versao == (getattr(
+            settings, "WAYGYM_APP_VERSAO_ATUAL", "") or ""):
+        notas = _notas_atualizacao()
+    return {
+        "id": manifesto_id,
+        "createdAt": criado_em,
+        "runtimeVersion": runtime,
+        "versao": versao,
+        "notas": notas,
+        "config": config,
+        "launch": launch,
+        "itens": itens,
+        "arquivos": arquivos,
+    }
+
+
+def _ota_do_apk_publicado():
+    """Extraido do APK publicado, com cache e trava: baixar o
+    APK de novo so quando o cache vence; falha de rede mantem
+    o ultimo extraido bom, nunca derruba o app."""
+    agora = time.monotonic()
+    guardado = _OTA_APK_CACHE["extraido"]
+    if guardado and agora - _OTA_APK_CACHE["quando"] \
+            < _OTA_APK_CACHE_SEGUNDOS:
+        return guardado
+    url = getattr(settings, "WAYGYM_APP_ANDROID_URL", "") or ""
+    if not url.startswith("https://"):
+        return guardado
+    with _OTA_APK_TRAVA:
+        agora = time.monotonic()
+        guardado = _OTA_APK_CACHE["extraido"]
+        if guardado and agora - _OTA_APK_CACHE["quando"] \
+                < _OTA_APK_CACHE_SEGUNDOS:
+            return guardado
+        try:
+            pedido = urllib.request.Request(
+                url, headers={"User-Agent": "WayGym-OTA"})
+            with urllib.request.urlopen(pedido, timeout=25) as resp:
+                bruto = resp.read(_OTA_APK_MAX_BYTES + 1)
+            extraido = None
+            if len(bruto) <= _OTA_APK_MAX_BYTES:
+                extraido = _extrair_ota_do_apk(bruto)
+        except Exception:
+            extraido = None
+        if extraido:
+            _OTA_APK_CACHE["extraido"] = extraido
+            _OTA_APK_CACHE["quando"] = agora
+            return extraido
+        # Falhou: tenta de novo so daqui a pouco, servindo o
+        # ultimo bom enquanto isso.
+        _OTA_APK_CACHE["quando"] = agora - _OTA_APK_CACHE_SEGUNDOS + 120
+        return guardado
+
+
+def _manifesto_ota_do_apk(request):
+    extraido = _ota_do_apk_publicado()
+    if not extraido:
+        return None
+    base = request.build_absolute_uri("/api/app/ota/arquivos/")
+    launch = dict(extraido["launch"])
+    launch["url"] = f"{base}{launch['key']}.bundle"
+    assets = []
+    for item in extraido["itens"].values():
+        asset = dict(item)
+        asset["url"] = f"{base}{asset['key']}{asset['fileExtension']}"
+        assets.append(asset)
+    return {
+        "id": extraido["id"],
+        "createdAt": extraido["createdAt"],
+        "runtimeVersion": extraido["runtimeVersion"],
+        "launchAsset": launch,
+        "assets": assets,
+        "metadata": {},
+        "extra": {
+            "expoClient": extraido["config"],
+            "waygym": {
+                "versao": extraido["versao"],
+                "notas": extraido["notas"],
+            },
+        },
+    }
+
+
 def _resposta_ota(nome_parte, dados):
     corpo = json.dumps(dados, ensure_ascii=False)
     limite = uuid.uuid4().hex
@@ -697,6 +923,11 @@ def ota_manifest(request):
     if plataforma not in ("android", "ios") or not runtime:
         return _erro("Pedido de atualização inválido.", status=400)
     manifesto = _buscar_manifesto_ota(plataforma)
+    if not manifesto and plataforma == "android":
+        # Sem manifesto na release: extrai do APK publicado,
+        # para a atualizacao entrar por dentro do app em vez
+        # de cair para baixar o aplicativo de novo.
+        manifesto = _manifesto_ota_do_apk(request)
     if not manifesto or manifesto.get("runtimeVersion") != runtime:
         resposta = HttpResponse(status=204)
         resposta["expo-protocol-version"] = "1"
@@ -709,6 +940,30 @@ def ota_manifest(request):
         return _resposta_ota(
             "directive", {"type": "noUpdateAvailable"})
     return _resposta_ota("manifest", manifesto)
+
+
+@csrf_exempt
+def ota_arquivo(request, nome):
+    """Bundle/asset da atualizacao interna extraido do APK
+    publicado. Nome e o md5 do conteudo: arquivo imutavel,
+    cache longo, sem dado de conta."""
+    recusa = _metodo(request, "GET")
+    if recusa:
+        return recusa
+    if not _OTA_NOME_ARQUIVO.match(nome or ""):
+        return _erro("Arquivo de atualização inválido.", status=404)
+    extraido = _ota_do_apk_publicado()
+    chave, _, extensao = nome.rpartition(".")
+    dados = (extraido or {}).get("arquivos", {}).get(chave)
+    if dados is None:
+        return _erro("Arquivo de atualização não encontrado.",
+                     status=404)
+    resposta = HttpResponse(
+        dados,
+        content_type=_OTA_TIPOS.get(
+            f".{extensao}", "application/octet-stream"))
+    resposta["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resposta
 
 
 # ---------------------------------------------------------------- login

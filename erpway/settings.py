@@ -62,12 +62,20 @@ WAYGYM_APP_IOS_URL = os.environ.get(
 # cada release; a variavel de ambiente pode corrigir sem deploy
 # de codigo.
 WAYGYM_APP_VERSAO_ATUAL = os.environ.get(
-    "WAYGYM_APP_VERSAO_ATUAL", "1.0.26").strip()
+    "WAYGYM_APP_VERSAO_ATUAL", "1.0.27").strip()
+# Runtime da versao atual (app/app.json runtimeVersion): so
+# muda com parte nativa nova. Mesmo runtime no aparelho =
+# atualizacao de tela/logica por dentro do app, nunca download
+# de APK; runtime diferente = baixar o aplicativo atualizado.
+WAYGYM_APP_RUNTIME_ATUAL = os.environ.get(
+    "WAYGYM_APP_RUNTIME_ATUAL", "waygym-1").strip()
 # Atualizacao dentro do app (OTA, protocolo expo-updates v1):
-# o workflow publica bundle/assets + manifesto na release fixa
-# "app-ota" do GitHub e o servidor entrega o manifesto em
-# /api/app/ota/manifest/. Sem manifesto publicado, o app
-# recebe 204 (sem atualizacao) e nada quebra.
+# o workflow pode publicar bundle/assets + manifesto na
+# release fixa "app-ota" do GitHub e o servidor entrega o
+# manifesto em /api/app/ota/manifest/. Sem manifesto na
+# release (job OTA depende de copia manual do workflow), o
+# servidor extrai bundle/assets do APK ja publicado e serve
+# a atualizacao por dentro do mesmo jeito.
 WAYGYM_OTA_MANIFEST_BASE_URL = os.environ.get(
     "WAYGYM_OTA_MANIFEST_BASE_URL",
     "https://github.com/jonathann353/ErpWay-system"

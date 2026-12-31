@@ -24,6 +24,10 @@ urlpatterns = [
     # Manifesto da atualizacao dentro do app (OTA).
     path('api/app/ota/manifest/', app_views.ota_manifest,
          name='app_ota_manifest'),
+    # Bundle/assets da atualizacao interna (extraidos do APK
+    # publicado quando a release OTA nao tem manifesto).
+    path('api/app/ota/arquivos/<str:nome>', app_views.ota_arquivo,
+         name='app_ota_arquivo'),
     path('api/app/v1/login/', app_views.login, name='app_login'),
     path('api/app/v1/refresh/', app_views.refresh,
          name='app_refresh'),

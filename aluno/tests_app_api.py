@@ -7,8 +7,10 @@ tambem o acesso ainda valido; cada papel
 so abre as rotas dele.
 """
 
+import hashlib
 import io
 import json
+import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -144,6 +146,9 @@ class AppLoginTests(AppApiBase):
         self.assertIn("waygym.apk", dados["url_android"])
         # Notas do card de atualizacao (o que foi ajustado).
         self.assertTrue(dados["notas"])
+        # Runtime atual: mesmo runtime no aparelho = OTA por
+        # dentro, nunca download de APK.
+        self.assertEqual(dados["runtime_atual"], "waygym-1")
 
     def _manifesto_ota(self):
         return {
@@ -159,7 +164,7 @@ class AppLoginTests(AppApiBase):
             "assets": [],
             "metadata": {},
             "extra": {"waygym": {
-                "versao": "1.0.26", "notas": ["Ajuste de teste"]}},
+                "versao": "1.0.27", "notas": ["Ajuste de teste"]}},
         }
 
     def _pedir_ota(self, runtime="waygym-1", atual=None):
@@ -204,12 +209,80 @@ class AppLoginTests(AppApiBase):
 
     def test_ota_sem_manifesto_publicado_nao_quebra(self):
         with patch.object(app_views, "_buscar_manifesto_ota",
-                          return_value=None):
+                          return_value=None), \
+                patch.object(app_views, "_manifesto_ota_do_apk",
+                             return_value=None):
             resposta = self._pedir_ota()
         self.assertEqual(resposta.status_code, 204)
         # Sem plataforma/runtime o pedido e invalido.
         resposta = self.client.get(reverse("app_ota_manifest"))
         self.assertEqual(resposta.status_code, 400)
+
+    def _apk_sintetico(self, com_asset=True):
+        fonte = b"fonte-de-teste"
+        chave_fonte = hashlib.md5(fonte).hexdigest()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as apk:
+            apk.writestr("assets/app.config", json.dumps({
+                "version": "1.0.27",
+                "runtimeVersion": "waygym-1",
+            }))
+            apk.writestr("assets/app.manifest", json.dumps({
+                "id": "embutido", "commitTime": 1798724677562,
+                "assets": [{
+                    "name": "Inter_400Regular", "type": "ttf",
+                    "packagerHash": chave_fonte,
+                }],
+            }))
+            apk.writestr(
+                "assets/index.android.bundle", b"bundle-de-teste")
+            if com_asset:
+                apk.writestr("res/xx.ttf", fonte)
+        return buffer.getvalue(), chave_fonte
+
+    def test_ota_reserva_extrai_do_apk_publicado(self):
+        # Defeito v1.0.25 -> v1.0.26: manifesto nunca publicado
+        # na release, servidor 204 e o app baixou o APK de
+        # novo. Sem manifesto, o servidor extrai bundle/assets
+        # do APK ja publicado e a atualizacao entra por dentro.
+        bruto, chave_fonte = self._apk_sintetico()
+        extraido = app_views._extrair_ota_do_apk(bruto)
+        self.assertIsNotNone(extraido)
+        self.assertEqual(extraido["versao"], "1.0.27")
+        self.assertTrue(extraido["notas"])
+        with patch.object(app_views, "_buscar_manifesto_ota",
+                          return_value=None), \
+                patch.object(app_views, "_ota_do_apk_publicado",
+                             return_value=extraido):
+            resposta = self._pedir_ota()
+            self.assertEqual(resposta.status_code, 200)
+            corpo = resposta.content.decode("utf-8")
+            self.assertIn('"versao": "1.0.27"', corpo)
+            chave_bundle = hashlib.md5(
+                b"bundle-de-teste").hexdigest()
+            self.assertIn(
+                f"/api/app/ota/arquivos/{chave_bundle}.bundle",
+                corpo)
+            self.assertIn(
+                f"/api/app/ota/arquivos/{chave_fonte}.ttf", corpo)
+            # Bundle e asset servidos pelo proprio servidor,
+            # com os bytes exatos do APK.
+            arquivo = self.client.get(
+                f"/api/app/ota/arquivos/{chave_bundle}.bundle")
+            self.assertEqual(arquivo.status_code, 200)
+            self.assertEqual(arquivo.content, b"bundle-de-teste")
+            fonte = self.client.get(
+                f"/api/app/ota/arquivos/{chave_fonte}.ttf")
+            self.assertEqual(fonte.content, b"fonte-de-teste")
+            # Nome fora do formato md5.extensao nao serve nada.
+            invalido = self.client.get(
+                "/api/app/ota/arquivos/..%2Fsettings.py")
+            self.assertEqual(invalido.status_code, 404)
+
+    def test_ota_reserva_apk_incompleto_nao_serve(self):
+        bruto, _ = self._apk_sintetico(com_asset=False)
+        self.assertIsNone(app_views._extrair_ota_do_apk(bruto))
+        self.assertIsNone(app_views._extrair_ota_do_apk(b"nao-e-apk"))
 
     def test_login_aluno_emite_par_curto_e_refresh(self):
         dados = self.login()
