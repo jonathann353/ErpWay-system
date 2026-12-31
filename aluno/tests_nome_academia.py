@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from aluno.dominios.core import base
 from aluno.tests_b01 import DuasAcademiasBase
@@ -44,7 +45,8 @@ class NomeAcademiaTests(DuasAcademiasBase):
         self.assertNotContains(
             resposta, "<strong>Way <em>Systems</em></strong>")
         # Rodape da plataforma permanece.
-        self.assertContains(resposta, "© 2026 ERP Way")
+        self.assertContains(
+            resposta, f"© {timezone.localdate().year} ERP Way")
 
     def test_instrutor_e_aluno_veem_nome_da_academia(self):
         User = get_user_model()

@@ -43,7 +43,7 @@ class SetePontosVisuaisTests(SimpleTestCase):
 
     def test_rodape_componente_unico(self):
         rodape = (self.raiz / "templates/rodape.html").read_text()
-        self.assertIn("© 2026 ERP Way. Todos os direitos reservados.",
+        self.assertIn('© {% now "Y" %} ERP Way. Todos os direitos reservados.',
                       rodape)
         self.assertIn("Privacidade", rodape)
         self.assertIn("Termos", rodape)

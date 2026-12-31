@@ -148,7 +148,8 @@ class AcessoTests(AreaDoDonoBase):
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Área do dono")
         self.assertContains(resposta, "bottom-nav")
-        self.assertContains(resposta, "© 2026 ERP Way")
+        self.assertContains(
+            resposta, f"© {timezone.localdate().year} ERP Way")
 
     def test_sem_tabelas_degrada_sem_500_e_sem_gravar(self):
         self.entrar_como_dono()
