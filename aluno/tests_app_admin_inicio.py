@@ -28,6 +28,18 @@ class InicioAdminTests(SimpleTestCase):
         # Sem legenda: so o icone; o rotulo e acessibilidade.
         self.assertNotIn("atalhoRotulo", ADMIN)
 
+    def test_oito_cards_kpi_do_mesmo_tamanho(self):
+        # Os 8 KPIs (2 paginas de 4) com altura fixa: com
+        # minHeight, rotulo/detalhe de 2 linhas esticavam a
+        # segunda pagina e os 4 ultimos ficavam maiores.
+        self.assertEqual(ADMIN.count("<KpiAdmin"), 8)
+        self.assertIn("height: 140", ADMIN)
+        self.assertNotIn("minHeight: 104", ADMIN)
+        # Respiro reservado para rotulo e detalhe de 2 linhas,
+        # para o conteudo nao empurrar nem pular entre cards.
+        self.assertIn("minHeight: 30", ADMIN)
+        self.assertIn("minHeight: 32", ADMIN)
+
     def test_atalho_abre_modal_da_tela_dona(self):
         # Faturamento troca de aba; os outros sete levam o pedido
         # para a tela dona do modal, consumido uma unica vez.

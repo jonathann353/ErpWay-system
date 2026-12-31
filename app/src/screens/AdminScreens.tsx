@@ -3541,16 +3541,36 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingRight: spacing.sm,
   },
-  kpi: { width: '48%', minHeight: 104, justifyContent: 'center' },
+  // Altura fixa: os 8 cards (2 paginas) do mesmo tamanho.
+  // Com minHeight, rotulo/detalhe de 2 linhas esticavam a
+  // segunda pagina e os 4 ultimos ficavam maiores.
+  kpi: {
+    width: '48%',
+    height: 140,
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
   kpiRotulo: {
     color: colors.muted,
     fontSize: 12,
+    lineHeight: 15,
+    minHeight: 30,
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
-  kpiValor: { color: colors.text, fontSize: 28, fontWeight: '900' },
-  kpiDetalhe: { color: colors.muted, fontSize: 12, lineHeight: 16 },
+  kpiValor: {
+    color: colors.text,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '900',
+  },
+  kpiDetalhe: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 16,
+    minHeight: 32,
+  },
   pontinhos: {
     flexDirection: 'row',
     justifyContent: 'center',
