@@ -62,7 +62,7 @@ WAYGYM_APP_IOS_URL = os.environ.get(
 # cada release; a variavel de ambiente pode corrigir sem deploy
 # de codigo.
 WAYGYM_APP_VERSAO_ATUAL = os.environ.get(
-    "WAYGYM_APP_VERSAO_ATUAL", "1.0.30").strip()
+    "WAYGYM_APP_VERSAO_ATUAL", "1.0.31").strip()
 # Runtime da versao atual (app/app.json runtimeVersion): so
 # muda com parte nativa nova. Mesmo runtime no aparelho =
 # atualizacao de tela/logica por dentro do app, nunca download

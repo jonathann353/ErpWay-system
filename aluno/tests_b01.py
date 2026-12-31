@@ -485,7 +485,10 @@ class PreChecagem0006Tests(DuasAcademiasBase):
                       # 0013 ainda nao existia neste cenario.
                       "plataforma_imagem",
                       # 0022 ainda nao existia neste cenario.
-                      "plataforma_aparelho_push"})
+                      "plataforma_aparelho_push",
+                      # 0025 ainda nao existia neste cenario.
+                      "plataforma_acesso_academia",
+                      "plataforma_registro_acesso"})
         colunas = {}
         for (tabela, coluna), tamanho in \
                 COLUNAS_INTERNAS_ATUAIS.items():

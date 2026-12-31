@@ -23,8 +23,8 @@ PENDENTES = list(MIGRATIONS_ALUNO[13:])  # 0014 a 0017
 def estado(cenario="pronto_0014", pendentes=None, motivos=None):
     pendentes = list(PENDENTES if pendentes is None else pendentes)
     presentes = (len(TABELAS_PLATAFORMA)
-                 if cenario in ("ja_aplicadas", "pronto_0023", "pronto_0024")
-                 else len(TABELAS_PLATAFORMA) - 1)
+                 if cenario in ("ja_aplicadas", "pronto_0025")
+                 else len(TABELAS_PLATAFORMA) - 2)
     return {
         "cenario": cenario,
         "motivos": motivos or [],
@@ -63,7 +63,7 @@ class RitualSimulacaoTests(SimpleTestCase):
                       texto)
         self.assertIn(
             'Frase de confirmacao: "APLICAR MIGRATIONS '
-            '0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024"', texto)
+            '0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024 0025"', texto)
         self.assertIn("backups-erpway", texto)
 
     def test_pronto_0022_sobre_base_ja_aplicada_ate_0021(self):
@@ -75,13 +75,14 @@ class RitualSimulacaoTests(SimpleTestCase):
                     "pronto_0022",
                     ["0022_aparelho_push",
                      "0023_dia_vencimento_aluno",
-                     "0024_push_admin"])):
+                     "0024_push_admin",
+                     "0025_acesso_catracas"])):
             texto = rodar()
         self.assertIn("cenario pronto_0022", texto)
-        self.assertIn("20 de 21", texto)
+        self.assertIn("21 de 23", texto)
         self.assertIn("aluno.0022_aparelho_push", texto)
         self.assertIn(
-            'Frase de confirmacao: "APLICAR MIGRATIONS 0022 0023 0024"',
+            'Frase de confirmacao: "APLICAR MIGRATIONS 0022 0023 0024 0025"',
             texto)
 
     def test_pronto_0023_sobre_base_ja_aplicada_ate_0022(self):
@@ -90,13 +91,14 @@ class RitualSimulacaoTests(SimpleTestCase):
                 return_value=estado(
                     "pronto_0023",
                     ["0023_dia_vencimento_aluno",
-                     "0024_push_admin"])):
+                     "0024_push_admin",
+                     "0025_acesso_catracas"])):
             texto = rodar()
         self.assertIn("cenario pronto_0023", texto)
-        self.assertIn("21 de 21", texto)
+        self.assertIn("21 de 23", texto)
         self.assertIn("aluno.0023_dia_vencimento_aluno", texto)
         self.assertIn(
-            'Frase de confirmacao: "APLICAR MIGRATIONS 0023 0024"',
+            'Frase de confirmacao: "APLICAR MIGRATIONS 0023 0024 0025"',
             texto)
 
     def test_pronto_0024_sobre_base_ja_aplicada_ate_0023(self):
@@ -106,13 +108,14 @@ class RitualSimulacaoTests(SimpleTestCase):
                 ritual, "coletar_estado",
                 return_value=estado(
                     "pronto_0024",
-                    ["0024_push_admin"])):
+                    ["0024_push_admin",
+                     "0025_acesso_catracas"])):
             texto = rodar()
         self.assertIn("cenario pronto_0024", texto)
-        self.assertIn("21 de 21", texto)
+        self.assertIn("21 de 23", texto)
         self.assertIn("aluno.0024_push_admin", texto)
         self.assertIn(
-            'Frase de confirmacao: "APLICAR MIGRATIONS 0024"',
+            'Frase de confirmacao: "APLICAR MIGRATIONS 0024 0025"',
             texto)
 
     def test_ja_aplicadas_nao_faz_nada_mesmo_com_aplicar(self):
@@ -194,7 +197,7 @@ class RitualAplicarTests(SimpleTestCase):
                         "builtins.input",
                         side_effect=lambda prompt="":
                         ordem.append("confirmar")
-                        or "APLICAR MIGRATIONS 0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024"), \
+                        or "APLICAR MIGRATIONS 0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024 0025"), \
                     mock.patch.object(
                         ritual, "aplicar_migrate",
                         side_effect=lambda: ordem.append("migrate")):
@@ -273,7 +276,7 @@ class RitualAplicarTests(SimpleTestCase):
                     mock.patch(
                         "builtins.input",
                         return_value="APLICAR MIGRATIONS "
-                                     "0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024"), \
+                                     "0014 0015 0016 0017 0018 0019 0020 0021 0022 0023 0024 0025"), \
                     mock.patch.object(ritual, "aplicar_migrate"):
                 with self.assertRaises(CommandError) as ctx:
                     rodar(aplicar=True, backup_dir=tmp)

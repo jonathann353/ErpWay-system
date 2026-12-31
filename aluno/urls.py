@@ -2,6 +2,7 @@ from django.urls import path
 from .dominios.app import views as app_views
 from .dominios.app import views_instrutor as app_instrutor_views
 from .dominios.app import views_admin as app_admin_views
+from .dominios.acesso import views as acesso_views
 from .dominios.academia import importacao_views, relatorios
 from .dominios.academia import views_admin, views_aluno, views_instrutor
 from .dominios.contas import animacao as animacao_views
@@ -191,6 +192,12 @@ urlpatterns = [
     path('api/app/v1/admin/financeiro/salvar/',
          app_admin_views.salvar_gateway,
          name='app_admin_salvar_gateway'),
+    path('api/app/v1/admin/acesso/salvar/',
+         app_admin_views.salvar_acesso,
+         name='app_admin_salvar_acesso'),
+    path('api/app/v1/admin/acesso/simular/',
+         app_admin_views.simular_acesso,
+         name='app_admin_simular_acesso'),
     path('api/app/v1/admin/importacao/previa/',
          app_admin_views.importacao_previa,
          name='app_admin_importacao_previa'),
@@ -224,6 +231,15 @@ urlpatterns = [
          name='exportar_academia'),
     path('dashboard/', views_admin.dashboard, name='dashboard'),
     path('financeiro/', views_gateway.financeiro_gateway, name='financeiro_gateway'),
+    # Acesso/catraca: tela do admin e API do conector local
+    # (chave da academia; decisao, sincronizacao e eventos).
+    path('acesso/', acesso_views.acesso_admin, name='acesso_admin'),
+    path('api/acesso/v1/decidir/', acesso_views.api_decidir,
+         name='acesso_api_decidir'),
+    path('api/acesso/v1/sincronizar/', acesso_views.api_sincronizar,
+         name='acesso_api_sincronizar'),
+    path('api/acesso/v1/eventos/', acesso_views.api_eventos,
+         name='acesso_api_eventos'),
     path('financeiro/mercadopago/conectar/', views_gateway.mercadopago_conectar, name='mercadopago_conectar'),
     path('financeiro/mercadopago/callback/', views_gateway.mercadopago_callback, name='mercadopago_callback'),
     path('financeiro/mercadopago/desconectar/', views_gateway.mercadopago_desconectar, name='mercadopago_desconectar'),

@@ -97,6 +97,8 @@ class SessoesBancoTests(TestCase):
         tabelas.discard("plataforma_assinatura_aluno")
         tabelas.discard("plataforma_cobranca_aluno")
         tabelas.discard("plataforma_aparelho_push")
+        tabelas.discard("plataforma_acesso_academia")
+        tabelas.discard("plataforma_registro_acesso")
         colunas = {}
         for (tabela, coluna), tamanho in \
                 COLUNAS_INTERNAS_ATUAIS.items():
@@ -188,6 +190,17 @@ class SessoesBancoTests(TestCase):
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("pronto_0024", []))
         registros |= {("aluno", MIGRATIONS_ALUNO[23])}
+        cenario, motivos = classificar(
+            registros, tabelas, colunas, internas)
+        self.assertEqual((cenario, motivos), ("pronto_0025", []))
+        tabelas.add("plataforma_acesso_academia")
+        tabelas.add("plataforma_registro_acesso")
+        colunas.setdefault(
+            "plataforma_acesso_academia", {}
+        )["chave_conector_hash"] = None
+        colunas.setdefault(
+            "plataforma_registro_acesso", {})["liberado"] = None
+        registros |= {("aluno", MIGRATIONS_ALUNO[24])}
         cenario, motivos = classificar(
             registros, tabelas, colunas, internas)
         self.assertEqual((cenario, motivos), ("ja_aplicadas", []))

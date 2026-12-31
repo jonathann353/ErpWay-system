@@ -568,6 +568,33 @@ export interface FinanceiroAdmin {
   };
 }
 
+export interface AcessoAdmin {
+  aguarda_0025: boolean;
+  ativo: boolean;
+  modo: string;
+  modos: {
+    nome: string; rotulo: string; descricao: string; atual: boolean;
+  }[];
+  catraca_host: string;
+  catraca_porta: number | string;
+  rele_pulso_ms: number;
+  rele_canal: number;
+  sincronizacao_url: string;
+  bloquear_inadimplente: boolean;
+  carencia_dias: number;
+  permitir_experimental: boolean;
+  anti_passback: boolean;
+  offline: string;
+  conector_configurado: boolean;
+  conector_visto_em: string | null;
+  url_conector: string;
+  ultimos_acessos: {
+    id: number; nome: string; identificador: string;
+    direcao: string; liberado: boolean; motivo: string;
+    criado_em: string | null;
+  }[];
+}
+
 export interface AssinaturaAdmin {
   plano_saas: string;
   status: string;
@@ -626,6 +653,7 @@ export interface AdminInicio {
     status: string; criado_em: string | null; metodo: string;
   }[];
   financeiro: FinanceiroAdmin | null;
+  acesso: AcessoAdmin | null;
   assinatura: AssinaturaAdmin | null;
   vencimento_padrao_dia: number | null;
   notificacoes: NotificacoesResposta;

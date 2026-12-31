@@ -28,6 +28,7 @@ from django.conf import settings
 from django.http import HttpResponse
 
 from ..academia import servicos as academia_servicos
+from ..acesso import servicos as acesso_servicos
 from ..academia import servicos_importacao
 from ..contas import servicos as contas_servicos
 from ..core import base, imagens, servicos_notificacoes
@@ -321,6 +322,25 @@ def _financeiro_json(claims, request, mapa_alunos):
     }
 
 
+def _acesso_json(claims, request):
+    """Acesso/catraca da academia (aba Mais): mesmo resumo da
+    tela web, sem a chave do conector (ela so aparece ao gerar)."""
+    academia_id = claims.get("academia_id")
+    if not academia_id:
+        return None
+    base = (settings.ERP_BASE_URL or "").rstrip("/") or \
+        request.build_absolute_uri("/").rstrip("/")
+    resumo = acesso_servicos.resumo_para_admin(academia_id, base)
+    ultimos = resumo.pop("ultimos_acessos", [])
+    resumo["ultimos_acessos"] = [_serializar({
+        "id": acesso.pk, "nome": acesso.nome,
+        "identificador": acesso.identificador,
+        "direcao": acesso.direcao, "liberado": acesso.liberado,
+        "motivo": acesso.motivo, "criado_em": acesso.criado_em,
+    }) for acesso in ultimos]
+    return _serializar(resumo)
+
+
 def _assinatura_json(claims):
     """Assinatura WayGym da academia (aba Mais), so leitura."""
     academia = _academia(claims.get("academia_id"))
@@ -446,6 +466,7 @@ def inicio(request, claims):
             (tela.get("pagamentos_recentes") or [])[:20]
             if isinstance(pagamento, dict)],
         "financeiro": _financeiro_json(claims, request, mapa_alunos),
+        "acesso": _acesso_json(claims, request),
         "assinatura": _assinatura_json(claims),
         "vencimento_padrao_dia": tela.get("vencimento_padrao_dia"),
         "notificacoes": _notificacoes_json(notificacoes),
@@ -764,6 +785,82 @@ def _importacao(request, claims, acao):
         "ok": True,
         "mensagem": resultado.mensagem or "Importação concluída.",
     })
+
+
+@_com_admin
+def salvar_acesso(request, claims):
+    """Salvar acesso do modal (aba Mais): mesmo servico do web.
+
+    A chave nova volta uma unica vez na resposta para o admin
+    colar no conector; depois so o hash fica no servidor.
+    """
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    academia = _academia(claims.get("academia_id"))
+    if academia is None:
+        return _erro(
+            "Acesso disponível só para academia vinculada.",
+            status=403)
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    _contexto_admin(claims, request).exigir_escrita()
+    formulario = {
+        "ativo": bool(dados.get("ativo")),
+        "modo": str(dados.get("modo") or "rede"),
+        "catraca_host": str(dados.get("catraca_host") or ""),
+        "catraca_porta": str(dados.get("catraca_porta") or ""),
+        "rele_pulso_ms": str(dados.get("rele_pulso_ms") or "500"),
+        "rele_canal": str(dados.get("rele_canal") or "1"),
+        "sincronizacao_url": str(
+            dados.get("sincronizacao_url") or ""),
+        "bloquear_inadimplente": bool(
+            dados.get("bloquear_inadimplente")),
+        "carencia_dias": str(dados.get("carencia_dias") or "5"),
+        "permitir_experimental": bool(
+            dados.get("permitir_experimental")),
+        "anti_passback": bool(dados.get("anti_passback")),
+        "offline": str(dados.get("offline") or "ultima_lista"),
+        "gerar_chave": bool(dados.get("gerar_chave")),
+    }
+    try:
+        chave_nova = acesso_servicos.salvar_configuracao(
+            academia, formulario, _usuario_admin(claims))
+    except ErroDominio as erro:
+        return _erro(str(erro), status=erro.status)
+    return _resposta({
+        "ok": True,
+        "mensagem": "Configuração de acesso salva.",
+        "chave_nova": chave_nova,
+    })
+
+
+@_com_admin
+def simular_acesso(request, claims):
+    """Simular passagem do modal Acesso, com as regras salvas."""
+    recusa = _metodo(request, "POST")
+    if recusa:
+        return recusa
+    academia_id = claims.get("academia_id")
+    if not academia_id:
+        return _erro(
+            "Acesso disponível só para academia vinculada.",
+            status=403)
+    try:
+        dados = _corpo(request)
+    except ValueError:
+        return _erro("Dados inválidos.")
+    config = acesso_servicos.configuracao(academia_id)
+    if config is None:
+        return _erro(
+            "Salve o acesso primeiro para simular uma passagem.")
+    resultado = acesso_servicos.decidir(
+        config, dados.get("identificador", ""),
+        direcao=dados.get("direcao", "entrada"),
+        metodo="simulador", origem="simulador")
+    return _resposta({"ok": True, **resultado})
 
 
 @_com_admin

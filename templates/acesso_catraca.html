@@ -1,0 +1,167 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Acesso | {{ academia_nome }}</title>
+<link rel="stylesheet" href="{% static 'css/tailwind.css' %}?v=20261227a">
+<link rel="stylesheet" href="{% static 'css/identidade.css' %}?v=20261229b">
+</head>
+<body class="way-preview">
+<main class="erp-page" style="max-width:880px;margin:0 auto;padding:24px 16px 96px">
+  <p class="erp-eyebrow">{{ academia_nome }} · Acesso</p>
+  <h1 class="erp-title">Catraca e controle de acesso</h1>
+  <p class="erp-muted">A catraca identifica a pessoa; o WayGym decide se pode entrar, com o cadastro e a mensalidade que você já mantém aqui. Funciona com a catraca que a academia já tem: moderna por rede, antiga por relé, sincronizando com o sistema atual ou só com o QR do app na recepção.</p>
+  {% if resumo.aguarda_0025 %}<p class="erp-muted"><b>Aguarda a migration 0025</b> ser aplicada pelo ritual. Nada é liberado até lá.</p>{% endif %}
+  {% if chave_nova %}
+  <div class="erp-kpi-card" style="display:block">
+    <b>Chave do conector (mostrada uma única vez)</b>
+    <span class="erp-muted" style="display:block">Cole esta chave no conector instalado na recepção. Ela não volta para a tela; se perder, gere outra aqui.</span>
+    <div class="flex flex-wrap gap-3 my-3" style="align-items:center">
+      <input id="chave-nova" class="erp-input" style="flex:1;min-width:220px" readonly value="{{ chave_nova }}">
+      <button type="button" class="erp-btn erp-btn-ghost" data-copiar="chave-nova">Copiar</button>
+    </div>
+  </div>
+  {% endif %}
+  <form method="post" id="form-acesso" class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+    {% csrf_token %}
+    <label class="erp-kpi-card" style="display:block">
+      <input type="checkbox" name="ativo" {% if resumo.ativo %}checked{% endif %}>
+      <b>Controle de acesso ligado</b>
+      <span class="erp-muted" style="display:block">Desligado, nenhuma passagem é liberada pela catraca.</span>
+    </label>
+    <div><label class="erp-muted" for="modo">Como a academia controla a entrada</label>
+      <select id="modo" name="modo" class="erp-input">
+        {% for modo in resumo.modos %}
+        <option value="{{ modo.nome }}" {% if modo.atual %}selected{% endif %}>{{ modo.rotulo }}</option>
+        {% endfor %}
+      </select>
+      {% for modo in resumo.modos %}<span class="erp-muted" data-modo-descricao="{{ modo.nome }}" style="display:none">{{ modo.descricao }}</span>{% endfor %}
+    </div>
+    <div data-modo-campo="rede"><label class="erp-muted" for="catraca_host">Endereço da catraca na rede da academia</label>
+      <input id="catraca_host" name="catraca_host" class="erp-input" value="{{ resumo.catraca_host }}" placeholder="Ex.: 192.168.0.50">
+      <span class="erp-muted" style="display:block">Quem fala com esse endereço é o conector na recepção; não precisa abrir porta no roteador.</span></div>
+    <div data-modo-campo="rede"><label class="erp-muted" for="catraca_porta">Porta da catraca</label>
+      <input id="catraca_porta" name="catraca_porta" type="number" min="1" max="65535" class="erp-input" value="{{ resumo.catraca_porta }}" placeholder="Ex.: 80"></div>
+    <div data-modo-campo="rele"><label class="erp-muted" for="rele_pulso_ms">Pulso do relé (milissegundos)</label>
+      <input id="rele_pulso_ms" name="rele_pulso_ms" type="number" min="100" max="10000" class="erp-input" value="{{ resumo.rele_pulso_ms }}">
+      <span class="erp-muted" style="display:block">Tempo do pulso na botoeira que destrava um giro. 500 ms atende a maioria.</span></div>
+    <div data-modo-campo="rele"><label class="erp-muted" for="rele_canal">Canal do relé</label>
+      <input id="rele_canal" name="rele_canal" type="number" min="1" max="8" class="erp-input" value="{{ resumo.rele_canal }}"></div>
+    <div data-modo-campo="sincronizacao" class="md:col-span-2"><label class="erp-muted" for="sincronizacao_url">Endereço do sistema atual (opcional)</label>
+      <input id="sincronizacao_url" name="sincronizacao_url" class="erp-input" value="{{ resumo.sincronizacao_url }}" placeholder="Deixe vazio para o sistema atual consultar a lista aqui">
+      <span class="erp-muted" style="display:block">O conector entrega a lista de autorizados e traz as passagens de volta para o histórico.</span></div>
+    <div class="md:col-span-2">
+      <h2 class="erp-title">Endereço do conector</h2>
+      <p class="erp-muted">É para este endereço que o conector na recepção pergunta a decisão, sincroniza a lista e devolve passagens, sempre com a chave da academia. {% if resumo.conector_configurado %}Chave já gerada{% if resumo.conector_visto_em %}; conector visto em {{ resumo.conector_visto_em|date:"d/m/Y" }} às {{ resumo.conector_visto_em|time:"H:i" }}{% else %}; o conector ainda não chamou{% endif %}.{% else %}Salve para gerar a primeira chave.{% endif %}</p>
+      <div class="flex flex-wrap gap-3 my-3" style="align-items:center">
+        <input id="url-conector" class="erp-input" style="flex:1;min-width:220px" readonly value="{{ resumo.url_conector }}">
+        <button type="button" class="erp-btn erp-btn-ghost" data-copiar="url-conector">Copiar</button>
+      </div>
+      <label class="erp-muted"><input type="checkbox" name="gerar_chave"> Gerar uma chave nova ao salvar (a anterior para de valer)</label>
+    </div>
+    <fieldset class="md:col-span-2">
+      <legend class="erp-muted">Regras de entrada</legend>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">
+        <label class="erp-kpi-card" style="display:block">
+          <input type="checkbox" name="bloquear_inadimplente" {% if resumo.bloquear_inadimplente %}checked{% endif %}>
+          <b>Bloquear mensalidade vencida</b>
+          <span class="erp-muted" style="display:block">Depois da carência, a catraca bloqueia e manda procurar a recepção.</span>
+        </label>
+        <div><label class="erp-muted" for="carencia_dias">Dias de carência após o vencimento</label>
+          <input id="carencia_dias" name="carencia_dias" type="number" min="0" max="90" class="erp-input" value="{{ resumo.carencia_dias }}"></div>
+        <label class="erp-kpi-card" style="display:block">
+          <input type="checkbox" name="permitir_experimental" {% if resumo.permitir_experimental %}checked{% endif %}>
+          <b>Aula experimental libera</b>
+          <span class="erp-muted" style="display:block">Quem tem aula experimental hoje entra pela catraca.</span>
+        </label>
+        <label class="erp-kpi-card" style="display:block">
+          <input type="checkbox" name="anti_passback" {% if resumo.anti_passback %}checked{% endif %}>
+          <b>Anti-passback</b>
+          <span class="erp-muted" style="display:block">Bloqueia nova entrada sem uma saída registrada antes.</span>
+        </label>
+        <div><label class="erp-muted" for="offline">Se a internet cair</label>
+          <select id="offline" name="offline" class="erp-input">
+            <option value="ultima_lista" {% if resumo.offline == "ultima_lista" %}selected{% endif %}>Usar a última lista sincronizada</option>
+            <option value="liberar" {% if resumo.offline == "liberar" %}selected{% endif %}>Liberar todo mundo</option>
+            <option value="bloquear" {% if resumo.offline == "bloquear" %}selected{% endif %}>Bloquear todo mundo</option>
+          </select></div>
+      </div>
+      <p class="erp-muted">Aluno inativo e credencial não reconhecida sempre bloqueiam. Saída de quem foi identificado sempre libera: ninguém fica preso dentro.</p>
+    </fieldset>
+    <div class="flex flex-wrap gap-3 md:col-span-2">
+      <button type="submit" class="erp-btn">Salvar acesso</button>
+      <button type="submit" id="testar-conexao" name="acao" value="testar" class="erp-btn erp-btn-ghost">Testar conexão</button>
+      <a href="{% url 'dashboard' %}" class="erp-btn erp-btn-ghost">Voltar</a>
+    </div>
+  </form>
+  <h2 class="erp-title">Simular passagem</h2>
+  <p class="erp-muted">Teste a decisão com um aluno real da academia (código, CPF ou e-mail) sem ninguém precisar passar na catraca. A simulação fica registrada como origem simulador.</p>
+  <form method="post" class="flex flex-wrap gap-3 my-3" style="align-items:end">
+    {% csrf_token %}
+    <div style="flex:1;min-width:220px"><label class="erp-muted" for="sim-identificador">Código, CPF ou e-mail</label>
+      <input id="sim-identificador" name="identificador" class="erp-input" required></div>
+    <div><label class="erp-muted" for="sim-direcao">Direção</label>
+      <select id="sim-direcao" name="direcao" class="erp-input">
+        <option value="entrada">Entrada</option>
+        <option value="saida">Saída</option>
+      </select></div>
+    <button type="submit" name="acao" value="simular" class="erp-btn">Simular passagem</button>
+  </form>
+  {% if simulacao %}
+  <p class="erp-muted"><b>{% if simulacao.liberado %}Liberado{% else %}Bloqueado{% endif %}</b>{% if simulacao.nome %} · {{ simulacao.nome }}{% endif %} — {{ simulacao.motivo }}</p>
+  {% endif %}
+  <h2 class="erp-title">Últimos acessos</h2>
+  {% for acesso in resumo.ultimos_acessos %}
+  <p class="erp-muted">{{ acesso.criado_em|date:"d/m/Y" }} {{ acesso.criado_em|time:"H:i" }} · {{ acesso.nome|default:acesso.identificador }} · {{ acesso.get_direcao_display }} · {% if acesso.liberado %}liberado{% else %}bloqueado{% endif %} — {{ acesso.motivo }}</p>
+  {% empty %}<p class="erp-muted">Nenhuma passagem registrada ainda.</p>{% endfor %}
+  <script nonce="{{ csp_nonce }}">
+  var seletorModo = document.getElementById('modo');
+  function mostrarModo() {
+    document.querySelectorAll('[data-modo-campo]').forEach(function (campo) {
+      campo.style.display = campo.dataset.modoCampo === seletorModo.value ? '' : 'none';
+    });
+    document.querySelectorAll('[data-modo-descricao]').forEach(function (texto) {
+      texto.style.display = texto.dataset.modoDescricao === seletorModo.value ? 'block' : 'none';
+    });
+  }
+  seletorModo.addEventListener('change', mostrarModo);
+  mostrarModo();
+  var formAcesso = document.getElementById('form-acesso');
+  var botaoTestar = document.getElementById('testar-conexao');
+  function fotoDoFormulario() {
+    var foto = {};
+    formAcesso.querySelectorAll('input[name], select[name]').forEach(function (campo) {
+      foto[campo.name] = campo.type === 'checkbox' ? campo.checked : campo.value;
+    });
+    return foto;
+  }
+  var fotoInicial = fotoDoFormulario();
+  botaoTestar.addEventListener('click', function (evento) {
+    var fotoAtual = fotoDoFormulario();
+    var alterado = Object.keys(fotoInicial).some(function (nome) {
+      return fotoAtual[nome] !== fotoInicial[nome];
+    });
+    if (alterado) {
+      evento.preventDefault();
+      var aviso = 'Salve primeiro: toque em Salvar acesso e depois em Testar conexão, para o teste provar a configuração salva.';
+      if (window.erpToast) { window.erpToast(aviso, 'warning'); } else { window.alert(aviso); }
+    }
+  });
+  document.querySelectorAll('[data-copiar]').forEach(function (botao) {
+    botao.addEventListener('click', function () {
+      var campo = document.getElementById(botao.dataset.copiar);
+      campo.select();
+      function feito() { botao.textContent = 'Copiado'; setTimeout(function () { botao.textContent = 'Copiar'; }, 2000); }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(campo.value).then(feito, function () { document.execCommand('copy'); feito(); });
+      } else { document.execCommand('copy'); feito(); }
+    });
+  });
+  </script>
+  {% include "rodape.html" %}
+</main>
+{% include "feedback.html" %}
+</body>
+</html>

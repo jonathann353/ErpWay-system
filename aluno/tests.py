@@ -1675,6 +1675,11 @@ class PrepararMigrationsFase1Tests(SimpleTestCase):
         colunas.setdefault(
             "plataforma_aparelho_push", {})["token"] = None
         colunas.setdefault("aluno", {})["dia_vencimento"] = None
+        colunas.setdefault(
+            "plataforma_acesso_academia", {}
+        )["chave_conector_hash"] = None
+        colunas.setdefault(
+            "plataforma_registro_acesso", {})["liberado"] = None
         registros = set(internas) | {
             ("aluno", nome) for nome in MIGRATIONS_ALUNO}
         cenario, motivos = self._classificar(

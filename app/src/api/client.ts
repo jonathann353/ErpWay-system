@@ -1032,6 +1032,27 @@ export const api = {
     invalidarCache('admin-inicio', 'notificacoes');
     return resposta;
   },
+  // Salvar acesso/catraca do modal: mesmo servico da tela web;
+  // a chave nova volta uma unica vez para colar no conector.
+  adminSalvarAcesso: async (dados: Record<string, unknown>) => {
+    const resposta = await requisicao<{
+      ok: boolean; mensagem: string; chave_nova: string;
+    }>('/api/app/v1/admin/acesso/salvar/', {
+      method: 'POST', body: dados,
+    });
+    invalidarCache('admin-inicio', 'notificacoes');
+    return resposta;
+  },
+  adminSimularAcesso: async (dados: Record<string, unknown>) => {
+    const resposta = await requisicao<{
+      ok: boolean; liberado: boolean; nome: string;
+      motivo: string;
+    }>('/api/app/v1/admin/acesso/simular/', {
+      method: 'POST', body: dados,
+    });
+    invalidarCache('admin-inicio', 'notificacoes');
+    return resposta;
+  },
   adminImportacaoPrevia: (uri: string, nomeArquivo: string) =>
     requisicaoArquivo<PreviaImportacaoAdmin>(
       '/api/app/v1/admin/importacao/previa/',

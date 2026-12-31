@@ -1536,3 +1536,140 @@ class AparelhoPush(models.Model):
 
     def __str__(self):
         return f"Push {self.plataforma} {self.papel} {self.codigo}"
+
+
+class AcessoAcademia(models.Model):
+    """Controle de acesso/catraca da academia (migration 0025).
+
+    Um sistema so, variacao por configuracao: o modo diz como a
+    academia ja controla a entrada e manda nos campos da tela
+    Acesso (padrao do Financeiro). A chave do conector fica so
+    como hash; o valor cru aparece uma vez, ao gerar/trocar.
+    """
+
+    class Modo(models.TextChoices):
+        REDE = "rede", "Catraca moderna (rede/IP)"
+        RELE = "rele", "Catraca antiga (relé na botoeira)"
+        SINCRONIZACAO = (
+            "sincronizacao", "Sincronizar com o sistema atual")
+        RECEPCAO_QR = "recepcao_qr", "Recepção com QR do app"
+
+    class Offline(models.TextChoices):
+        ULTIMA_LISTA = (
+            "ultima_lista", "Usar a última lista sincronizada")
+        LIBERAR = "liberar", "Liberar todo mundo"
+        BLOQUEAR = "bloquear", "Bloquear todo mundo"
+
+    academia = models.OneToOneField(
+        Academia, on_delete=models.CASCADE,
+        related_name="acesso_catraca")
+    ativo = models.BooleanField(default=False)
+    modo = models.CharField(
+        max_length=20, choices=Modo.choices, default=Modo.REDE)
+    # Rede/IP: endereco da catraca na rede da academia; o
+    # conector local fala com ela, o servidor nunca alcanca o IP.
+    catraca_host = models.CharField(max_length=120, blank=True)
+    catraca_porta = models.PositiveIntegerField(
+        null=True, blank=True)
+    # Rele: pulso na botoeira (ms) e canal do rele de rede/USB.
+    rele_pulso_ms = models.PositiveIntegerField(default=500)
+    rele_canal = models.PositiveSmallIntegerField(default=1)
+    # Sincronizacao: para onde o conector empurra a lista de
+    # autorizados do sistema que a academia ja usa (opcional;
+    # sem URL, o sistema atual consulta a nossa lista).
+    sincronizacao_url = models.URLField(blank=True)
+    bloquear_inadimplente = models.BooleanField(default=True)
+    carencia_dias = models.PositiveSmallIntegerField(default=5)
+    permitir_experimental = models.BooleanField(default=True)
+    anti_passback = models.BooleanField(default=False)
+    offline = models.CharField(
+        max_length=20, choices=Offline.choices,
+        default=Offline.ULTIMA_LISTA)
+    chave_conector_hash = models.CharField(
+        max_length=64, blank=True)
+    conector_visto_em = models.DateTimeField(null=True, blank=True)
+    atualizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="acessos_atualizados")
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_acesso_academia"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(carencia_dias__lte=90),
+                name="acesso_carencia_ate_90"),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(catraca_porta__isnull=True)
+                    | models.Q(catraca_porta__gte=1,
+                               catraca_porta__lte=65535)),
+                name="acesso_porta_valida"),
+            models.CheckConstraint(
+                condition=models.Q(
+                    rele_pulso_ms__gte=100, rele_pulso_ms__lte=10000),
+                name="acesso_pulso_valido"),
+        ]
+
+    def __str__(self):
+        estado = "ativo" if self.ativo else "desligado"
+        return f"Acesso {self.modo} ({estado}) em {self.academia}"
+
+    @property
+    def conector_configurado(self):
+        return bool(self.chave_conector_hash)
+
+
+class RegistroAcesso(models.Model):
+    """Passagem decidida/registrada na catraca (migration 0025).
+
+    Uma linha por tentativa: liberada ou bloqueada, com o motivo
+    que a tela/conector mostrou. Alimenta anti-passback, ultimos
+    acessos do admin e a conferencia do dia.
+    """
+
+    class Direcao(models.TextChoices):
+        ENTRADA = "entrada", "Entrada"
+        SAIDA = "saida", "Saída"
+
+    academia = models.ForeignKey(
+        Academia, on_delete=models.CASCADE,
+        related_name="registros_acesso")
+    papel = models.CharField(max_length=20, blank=True)
+    codigo = models.BigIntegerField(null=True, blank=True)
+    nome = models.CharField(max_length=160, blank=True)
+    identificador = models.CharField(max_length=80, blank=True)
+    metodo = models.CharField(max_length=30, blank=True)
+    direcao = models.CharField(
+        max_length=10, choices=Direcao.choices,
+        default=Direcao.ENTRADA)
+    liberado = models.BooleanField(default=False)
+    motivo = models.CharField(max_length=200, blank=True)
+    origem = models.CharField(max_length=30, default="conector")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = DaAcademiaQuerySet.as_manager()
+
+    class Meta:
+        db_table = "plataforma_registro_acesso"
+        ordering = ["-criado_em", "-id"]
+        indexes = [
+            models.Index(
+                fields=["academia", "-criado_em"],
+                name="acesso_acad_data_idx"),
+            models.Index(
+                fields=["academia", "papel", "codigo", "-criado_em"],
+                name="acesso_pessoa_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    direcao__in=["entrada", "saida"]),
+                name="acesso_direcao_check"),
+        ]
+
+    def __str__(self):
+        estado = "liberado" if self.liberado else "bloqueado"
+        return f"Acesso {estado} {self.nome or self.identificador}"

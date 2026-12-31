@@ -87,7 +87,9 @@ class ResolverTests(SimpleTestCase):
 
 class Ritual0023Tests(SimpleTestCase):
     def _estado(self, registradas, colunas_aluno):
-        tabelas = set(TABELAS_PLATAFORMA) | {
+        tabelas = (set(TABELAS_PLATAFORMA)
+                   - {"plataforma_acesso_academia",
+                      "plataforma_registro_acesso"}) | {
             "aluno", "instrutor", "treino", "exercicio",
             "avaliacao_fisica", "planos", "pagamentos",
             "auth_user", "aulas_experimentais", "notificacoes",

@@ -1564,6 +1564,7 @@ export function AdminFinanceiroScreen() {
     );
   }
   const financeiro = dados.financeiro;
+  const acesso = dados.acesso;
   const kpis = dados.kpis;
 
   return (
@@ -2240,6 +2241,7 @@ type ModalMais =
   | 'relatorio'
   | 'importacao'
   | 'gateway'
+  | 'acesso'
   | 'assinatura'
   | 'privacidade'
   | 'configuracao'
@@ -2313,6 +2315,11 @@ export function AdminMaisScreen({
     useState<PreviaImportacaoAdmin | null>(null);
   const [conferindo, setConferindo] = useState(false);
   const [formGateway, setFormGateway] = useState<Formulario>({});
+  const [formAcesso, setFormAcesso] = useState<Formulario>({});
+  const [regrasAcesso, setRegrasAcesso] =
+    useState<Record<string, boolean>>({});
+  const [simIdentificador, setSimIdentificador] = useState('');
+  const [simResultado, setSimResultado] = useState('');
   const [metodosGateway, setMetodosGateway] =
     useState<Record<string, boolean>>({});
   const [biometria, setBiometria] = useState(false);
@@ -2366,6 +2373,7 @@ export function AdminMaisScreen({
   }
   const assinatura = dados.assinatura;
   const financeiro = dados.financeiro;
+  const acesso = dados.acesso;
   const kpis = dados.kpis;
   const academia = dados.admin.academia_nome || 'Sua academia';
   const gatewayAtual = formGateway.gateway || financeiro?.gateway || '';
@@ -2428,6 +2436,84 @@ export function AdminMaisScreen({
       return;
     }
     void executar(() => api.adminTestarConexaoGateway());
+  }
+
+  function abrirAcesso() {
+    setFormAcesso({
+      modo: acesso?.modo ?? 'rede',
+      catraca_host: acesso?.catraca_host ?? '',
+      catraca_porta: String(acesso?.catraca_porta ?? ''),
+      rele_pulso_ms: String(acesso?.rele_pulso_ms ?? 500),
+      rele_canal: String(acesso?.rele_canal ?? 1),
+      sincronizacao_url: acesso?.sincronizacao_url ?? '',
+      carencia_dias: String(acesso?.carencia_dias ?? 5),
+      offline: acesso?.offline ?? 'ultima_lista',
+    });
+    setRegrasAcesso({
+      ativo: Boolean(acesso?.ativo),
+      bloquear_inadimplente: acesso?.bloquear_inadimplente ?? true,
+      permitir_experimental: acesso?.permitir_experimental ?? true,
+      anti_passback: Boolean(acesso?.anti_passback),
+      gerar_chave: false,
+    });
+    setSimResultado('');
+    setModal('acesso');
+  }
+
+  function salvarAcesso() {
+    void (async () => {
+      let chaveNova = '';
+      const ok = await executar(
+        async () => {
+          const resposta = await api.adminSalvarAcesso({
+            ...formAcesso,
+            ...regrasAcesso,
+          });
+          chaveNova = resposta.chave_nova;
+          return resposta;
+        },
+        () => setModal(null),
+      );
+      if (ok && chaveNova) {
+        setDialogo({
+          titulo: 'Chave do conector',
+          mensagem:
+            'Mostrada uma única vez. Cole no conector da ' +
+            'recepção:\n\n' + chaveNova,
+          icone: '✓',
+          somenteOk: true,
+          textoConfirmar: 'Copiar e fechar',
+          aoConfirmar: () => {
+            void Clipboard.setStringAsync(chaveNova);
+            setDialogo(null);
+          },
+        });
+      }
+    })();
+  }
+
+  function simularAcesso() {
+    if (!simIdentificador.trim()) {
+      setSimResultado(
+        'Informe código, CPF ou e-mail para simular.');
+      return;
+    }
+    void (async () => {
+      try {
+        const resposta = await api.adminSimularAcesso({
+          identificador: simIdentificador.trim(),
+          direcao: 'entrada',
+        });
+        setSimResultado(
+          (resposta.liberado ? 'Liberado' : 'Bloqueado') +
+            (resposta.nome ? ` · ${resposta.nome}` : '') +
+            ` — ${resposta.motivo}`);
+        await recarregar(true);
+      } catch (e) {
+        setSimResultado(
+          e instanceof Error ? e.message : 'Tente de novo.');
+      }
+    })();
   }
 
   async function escolherArquivo() {
@@ -2535,6 +2621,17 @@ export function AdminMaisScreen({
             : 'Conectar a conta da academia para receber'
         }
         aoTocar={abrirGateway}
+      />
+      <View style={styles.divisor} />
+      <LinhaMenuAdmin
+        icone="⇥"
+        titulo="Acesso · catraca"
+        detalhe={
+          acesso?.ativo
+            ? 'Controle de acesso ligado'
+            : 'Catraca, relé ou QR da recepção'
+        }
+        aoTocar={abrirAcesso}
       />
     </Card>
   );
@@ -3023,6 +3120,189 @@ export function AdminMaisScreen({
           carregando={executando}
           aoTocar={testarGateway}
         />
+      </ModalGestao>
+
+
+      <ModalGestao
+        kicker={`${academia} · Acesso`}
+        titulo="Catraca e controle de acesso"
+        aberto={modal === 'acesso'}
+        aoFechar={() => setModal(null)}
+        aoSalvar={salvarAcesso}
+        salvando={executando}
+        textoSalvar="Salvar acesso"
+        textoCancelar="Fechar"
+      >
+        <Text style={ui.muted}>
+          A catraca identifica a pessoa; o WayGym decide se pode
+          entrar, com o cadastro e a mensalidade que você já
+          mantém aqui. Funciona com a catraca que a academia já
+          tem.
+        </Text>
+        {acesso?.aguarda_0025 ? (
+          <Text style={ui.muted}>
+            Aguarda a migration 0025 ser aplicada pelo ritual.
+            Nada é liberado até lá.
+          </Text>
+        ) : null}
+        <Dropdown
+          rotulo="Como a academia controla a entrada"
+          valor={formAcesso.modo || 'rede'}
+          aoMudar={(valor) =>
+            setFormAcesso({ ...formAcesso, modo: valor })}
+          opcoes={(acesso?.modos ?? []).map((modo) => ({
+            id: modo.nome,
+            rotulo: modo.rotulo,
+          }))}
+        />
+        <Text style={ui.muted}>
+          {(acesso?.modos ?? []).find(
+            (modo) => modo.nome === (formAcesso.modo || 'rede'),
+          )?.descricao ?? ''}
+        </Text>
+        {(formAcesso.modo || 'rede') === 'rede' ? (
+          <>
+            <Campo
+              rotulo="Endereço da catraca na rede da academia"
+              valor={formAcesso.catraca_host ?? ''}
+              placeholder="Ex.: 192.168.0.50"
+              aoMudar={(valor) =>
+                setFormAcesso({ ...formAcesso, catraca_host: valor })}
+            />
+            <Campo
+              rotulo="Porta da catraca"
+              valor={formAcesso.catraca_porta ?? ''}
+              placeholder="Ex.: 80"
+              aoMudar={(valor) =>
+                setFormAcesso({ ...formAcesso, catraca_porta: valor })}
+            />
+          </>
+        ) : null}
+        {(formAcesso.modo || 'rede') === 'rele' ? (
+          <>
+            <Campo
+              rotulo="Pulso do relé (milissegundos)"
+              valor={formAcesso.rele_pulso_ms ?? '500'}
+              aoMudar={(valor) =>
+                setFormAcesso({ ...formAcesso, rele_pulso_ms: valor })}
+            />
+            <Campo
+              rotulo="Canal do relé"
+              valor={formAcesso.rele_canal ?? '1'}
+              aoMudar={(valor) =>
+                setFormAcesso({ ...formAcesso, rele_canal: valor })}
+            />
+          </>
+        ) : null}
+        {(formAcesso.modo || 'rede') === 'sincronizacao' ? (
+          <Campo
+            rotulo="Endereço do sistema atual (opcional)"
+            valor={formAcesso.sincronizacao_url ?? ''}
+            placeholder="Vazio: o sistema atual consulta a lista aqui"
+            aoMudar={(valor) =>
+              setFormAcesso({
+                ...formAcesso, sincronizacao_url: valor })}
+          />
+        ) : null}
+        <Text style={styles.linhaTitulo}>Endereço do conector</Text>
+        <Text style={ui.muted}>
+          {acesso?.conector_configurado
+            ? acesso.conector_visto_em
+              ? `Conector visto em ${formatarData(acesso.conector_visto_em)}.`
+              : 'Chave já gerada; o conector ainda não chamou.'
+            : 'Salve para gerar a primeira chave.'}
+        </Text>
+        <View style={styles.campo}>
+          <Text style={ui.muted} selectable>
+            {acesso?.url_conector ?? ''}
+          </Text>
+          <Botao
+            texto="Copiar"
+            variante="secundario"
+            aoTocar={() =>
+              void Clipboard.setStringAsync(
+                acesso?.url_conector ?? '')}
+          />
+        </View>
+        <Text style={styles.linhaTitulo}>Regras de entrada</Text>
+        {([
+          ['ativo', 'Controle de acesso ligado',
+           'Desligado, nenhuma passagem é liberada.'],
+          ['bloquear_inadimplente', 'Bloquear mensalidade vencida',
+           'Depois da carência, bloqueia e manda à recepção.'],
+          ['permitir_experimental', 'Aula experimental libera',
+           'Quem tem aula experimental hoje entra.'],
+          ['anti_passback', 'Anti-passback',
+           'Nova entrada exige saída registrada antes.'],
+          ['gerar_chave', 'Gerar chave nova ao salvar',
+           'A chave anterior do conector para de valer.'],
+        ] as [string, string, string][]).map(
+          ([nome, rotulo, descricao]) => (
+          <View key={nome} style={styles.biometriaTopo}>
+            <View style={styles.linhaTexto}>
+              <Text style={styles.linhaTitulo}>{rotulo}</Text>
+              <Text style={ui.muted}>{descricao}</Text>
+            </View>
+            <Switch
+              value={Boolean(regrasAcesso[nome])}
+              onValueChange={(valor) =>
+                setRegrasAcesso({ ...regrasAcesso, [nome]: valor })}
+              trackColor={{
+                true: colors.accent,
+                false: colors.surfaceAlt,
+              }}
+              thumbColor={colors.text}
+            />
+          </View>
+        ))}
+        <Campo
+          rotulo="Dias de carência após o vencimento"
+          valor={formAcesso.carencia_dias ?? '5'}
+          aoMudar={(valor) =>
+            setFormAcesso({ ...formAcesso, carencia_dias: valor })}
+        />
+        <Dropdown
+          rotulo="Se a internet cair"
+          valor={formAcesso.offline || 'ultima_lista'}
+          aoMudar={(valor) =>
+            setFormAcesso({ ...formAcesso, offline: valor })}
+          opcoes={[
+            { id: 'ultima_lista',
+              rotulo: 'Usar a última lista sincronizada' },
+            { id: 'liberar', rotulo: 'Liberar todo mundo' },
+            { id: 'bloquear', rotulo: 'Bloquear todo mundo' },
+          ]}
+        />
+        <Text style={styles.linhaTitulo}>Simular passagem</Text>
+        <Campo
+          rotulo="Código, CPF ou e-mail"
+          valor={simIdentificador}
+          aoMudar={setSimIdentificador}
+        />
+        <Botao
+          texto="Simular passagem"
+          variante="secundario"
+          aoTocar={simularAcesso}
+        />
+        {simResultado ? (
+          <Text style={ui.muted}>{simResultado}</Text>
+        ) : null}
+        <Text style={styles.linhaTitulo}>Últimos acessos</Text>
+        {(acesso?.ultimos_acessos ?? []).length === 0 ? (
+          <Text style={ui.muted}>
+            Nenhuma passagem registrada ainda.
+          </Text>
+        ) : (
+          (acesso?.ultimos_acessos ?? []).slice(0, 10).map(
+            (item) => (
+              <Text key={item.id} style={ui.muted}>
+                {item.nome || item.identificador} ·{' '}
+                {item.direcao} ·{' '}
+                {item.liberado ? 'liberado' : 'bloqueado'} —{' '}
+                {item.motivo}
+              </Text>
+            ))
+        )}
       </ModalGestao>
 
       <ModalGestao
