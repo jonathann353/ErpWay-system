@@ -57,6 +57,7 @@ import {
   AdminInicioScreen,
   AdminMaisScreen,
   AdminMeusDadosScreen,
+  type AtalhoAdmin,
 } from './src/screens/AdminScreens';
 import { colors, glowAmarelo, radius, sombra, spacing } from './src/theme';
 import { aoTocarPush } from './src/lib/push';
@@ -375,6 +376,7 @@ function Conteudo() {
   const [avisoNovo, setAvisoNovo] = useState<string | null>(null);
   const [perfilAberto, setPerfilAberto] = useState(false);
   const [codAlunoInstrutor, setCodAlunoInstrutor] = useState<number | null>(null);
+  const [atalhoAdmin, setAtalhoAdmin] = useState<AtalhoAdmin | null>(null);
   const [resumo, setResumo] = useState<{
     planoNome: string | null;
     planoValor: string | null;
@@ -419,6 +421,19 @@ function Conteudo() {
   }
   const trocarRef = useRef(trocarAba);
   trocarRef.current = trocarAba;
+
+  // Atalho do Inicio do admin: vai para a tela dona do modal e
+  // ela abre o modal pedido uma unica vez.
+  function abrirAtalhoAdmin(atalho: AtalhoAdmin) {
+    setAtalhoAdmin(atalho);
+    trocarAba(
+      atalho === 'novo-aluno' || atalho === 'instrutor'
+        ? 'alunos'
+        : atalho === 'agendar'
+          ? 'agenda'
+          : 'mais',
+    );
+  }
 
   // Tocar no push (app fechado ou aberto) abre os Avisos.
   useEffect(() => {
@@ -892,18 +907,37 @@ function Conteudo() {
             aoAbrirAlunos={() => trocarAba('alunos')}
             aoAbrirFinanceiro={() => trocarAba('financeiro')}
             aoAbrirAgenda={() => trocarAba('agenda')}
-            aoAbrirMais={() => trocarAba('mais')}
+            aoAbrirAtalho={abrirAtalhoAdmin}
           />
         ) : ehAdmin && aba === 'alunos' ? (
-          <AdminAlunosScreen />
+          <AdminAlunosScreen
+            atalhoInicial={
+              atalhoAdmin === 'novo-aluno' || atalhoAdmin === 'instrutor'
+                ? atalhoAdmin
+                : null
+            }
+            aoConsumirAtalho={() => setAtalhoAdmin(null)}
+          />
         ) : ehAdmin && aba === 'financeiro' ? (
           <AdminFinanceiroScreen />
         ) : ehAdmin && aba === 'agenda' ? (
-          <AdminAgendaScreen />
+          <AdminAgendaScreen
+            atalhoInicial={atalhoAdmin === 'agendar' ? 'agendar' : null}
+            aoConsumirAtalho={() => setAtalhoAdmin(null)}
+          />
         ) : ehAdmin ? (
           <AdminMaisScreen
             aoAbrirMeusDados={() => setExtra('meusdados')}
             aoAbrirAvisos={() => setExtra('avisos')}
+            modalInicial={
+              atalhoAdmin === 'planos' ||
+              atalhoAdmin === 'relatorio' ||
+              atalhoAdmin === 'importacao' ||
+              atalhoAdmin === 'assinatura'
+                ? atalhoAdmin
+                : null
+            }
+            aoConsumirAtalho={() => setAtalhoAdmin(null)}
           />
         ) : ehInstrutor && aba === 'inicio' ? (
           <InstrutorInicioScreen

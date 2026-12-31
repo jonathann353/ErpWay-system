@@ -166,7 +166,7 @@ class AppLoginTests(AppApiBase):
             "assets": [],
             "metadata": {},
             "extra": {"waygym": {
-                "versao": "1.0.27", "notas": ["Ajuste de teste"]}},
+                "versao": "1.0.28", "notas": ["Ajuste de teste"]}},
         }
 
     def _pedir_ota(self, runtime="waygym-1", atual=None):
@@ -226,7 +226,7 @@ class AppLoginTests(AppApiBase):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as apk:
             apk.writestr("assets/app.config", json.dumps({
-                "version": "1.0.27",
+                "version": "1.0.28",
                 "runtimeVersion": "waygym-1",
             }))
             apk.writestr("assets/app.manifest", json.dumps({
@@ -250,7 +250,7 @@ class AppLoginTests(AppApiBase):
         bruto, chave_fonte = self._apk_sintetico()
         extraido = app_views._extrair_ota_do_apk(bruto)
         self.assertIsNotNone(extraido)
-        self.assertEqual(extraido["versao"], "1.0.27")
+        self.assertEqual(extraido["versao"], "1.0.28")
         self.assertTrue(extraido["notas"])
         with patch.object(app_views, "_buscar_manifesto_ota",
                           return_value=None), \
@@ -259,7 +259,7 @@ class AppLoginTests(AppApiBase):
             resposta = self._pedir_ota()
             self.assertEqual(resposta.status_code, 200)
             corpo = resposta.content.decode("utf-8")
-            self.assertIn('"versao": "1.0.27"', corpo)
+            self.assertIn('"versao": "1.0.28"', corpo)
             chave_bundle = hashlib.md5(
                 b"bundle-de-teste").hexdigest()
             self.assertIn(

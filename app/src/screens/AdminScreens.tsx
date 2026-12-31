@@ -151,6 +151,21 @@ function useAdminInicio() {
   return useDados(buscar);
 }
 
+/**
+ * Atalhos do Inicio (previa aprovada): sete abrem o modal
+ * centralizado da sua tela (Novo aluno e Instrutor em Alunos,
+ * Agendar aula na Agenda, Planos, Relatorio, Importacao e
+ * Assinatura no Mais); Faturamento troca para a aba Financeiro.
+ */
+export type AtalhoAdmin =
+  | 'novo-aluno'
+  | 'agendar'
+  | 'instrutor'
+  | 'planos'
+  | 'relatorio'
+  | 'importacao'
+  | 'assinatura';
+
 type Formulario = Record<string, string>;
 
 function Campo({
@@ -552,6 +567,34 @@ function Atalho({
   );
 }
 
+/** Card de "Precisa da sua atencao": resumo real, toque abre a tela. */
+function CardAtencao({
+  icone,
+  titulo,
+  detalhe,
+  aoTocar,
+}: {
+  icone: string;
+  titulo: string;
+  detalhe: string;
+  aoTocar: () => void;
+}) {
+  return (
+    <Pressionavel aoTocar={aoTocar} rotulo={titulo}>
+      <Card style={styles.linhaCard}>
+        <View style={styles.atencaoCirculo}>
+          <Text style={styles.atalhoIcone}>{icone}</Text>
+        </View>
+        <View style={styles.linhaTexto}>
+          <Text style={styles.linhaTitulo}>{titulo}</Text>
+          <Text style={ui.muted}>{detalhe}</Text>
+        </View>
+        <Text style={styles.atencaoSeta}>›</Text>
+      </Card>
+    </Pressionavel>
+  );
+}
+
 function GraficoAdmin({
   titulo,
   serie,
@@ -578,12 +621,12 @@ export function AdminInicioScreen({
   aoAbrirAlunos,
   aoAbrirFinanceiro,
   aoAbrirAgenda,
-  aoAbrirMais,
+  aoAbrirAtalho,
 }: {
   aoAbrirAlunos: () => void;
   aoAbrirFinanceiro: () => void;
   aoAbrirAgenda: () => void;
-  aoAbrirMais: () => void;
+  aoAbrirAtalho: (atalho: AtalhoAdmin) => void;
 }) {
   const { dados, carregando, erro, recarregar, atualizando } =
     useAdminInicio();
@@ -704,6 +747,84 @@ export function AdminInicioScreen({
           />
         </Entrada>
         <Entrada atraso={110}>
+          <Secao titulo="Atalhos" />
+          <View style={styles.atalhos}>
+            <Atalho
+              icone="👥"
+              rotulo="Novo aluno"
+              aoTocar={() => aoAbrirAtalho('novo-aluno')}
+            />
+            <Atalho
+              icone="📅"
+              rotulo="Agendar aula"
+              aoTocar={() => aoAbrirAtalho('agendar')}
+            />
+            <Atalho
+              icone="🏋️"
+              rotulo="Instrutor"
+              aoTocar={() => aoAbrirAtalho('instrutor')}
+            />
+            <Atalho
+              icone="▦"
+              rotulo="Planos"
+              aoTocar={() => aoAbrirAtalho('planos')}
+            />
+            <Atalho
+              icone="◆"
+              rotulo="Faturamento"
+              aoTocar={aoAbrirFinanceiro}
+            />
+            <Atalho
+              icone="▤"
+              rotulo="Relatório"
+              aoTocar={() => aoAbrirAtalho('relatorio')}
+            />
+            <Atalho
+              icone="⇩"
+              rotulo="Importação"
+              aoTocar={() => aoAbrirAtalho('importacao')}
+            />
+            <Atalho
+              icone="★"
+              rotulo="Assinatura"
+              aoTocar={() => aoAbrirAtalho('assinatura')}
+            />
+          </View>
+        </Entrada>
+        <Entrada atraso={140}>
+          <Secao titulo="Precisa da sua atenção" />
+          <View style={styles.atencao}>
+            <CardAtencao
+              icone="◆"
+              titulo="Mensalidades pendentes"
+              detalhe={
+                kpis.qtd_pendentes > 0
+                  ? `${comReais(kpis.mensalidades_pendentes_fmt)} em aberto · ${kpis.qtd_pendentes} mensalidade(s)`
+                  : 'Nenhuma mensalidade pendente'
+              }
+              aoTocar={aoAbrirFinanceiro}
+            />
+            <CardAtencao
+              icone="📅"
+              titulo="Aulas experimentais de hoje"
+              detalhe={
+                aulasHoje.length > 0
+                  ? aulasHoje
+                      .map((aula) => `${aula.nome} · ${aula.hora_curta}`)
+                      .join('  |  ')
+                  : 'Nenhuma aula experimental hoje'
+              }
+              aoTocar={aoAbrirAgenda}
+            />
+            <CardAtencao
+              icone="🏋️"
+              titulo="Treinos vencendo ou vencidos"
+              detalhe={`${kpis.kpi_validade.treinos.vencendo} vencendo · ${kpis.kpi_validade.treinos.vencido} vencido(s)`}
+              aoTocar={aoAbrirAlunos}
+            />
+          </View>
+        </Entrada>
+        <Entrada atraso={170}>
           <Secao titulo="Métricas" />
           <View style={styles.metricas}>
             <GraficoAdmin
@@ -714,18 +835,6 @@ export function AdminInicioScreen({
               titulo="Alunos por status"
               serie={dados.graficos?.alunos_status}
             />
-          </View>
-        </Entrada>
-        <Entrada atraso={140}>
-          <View style={styles.atalhos}>
-            <Atalho icone="👥" rotulo="Alunos" aoTocar={aoAbrirAlunos} />
-            <Atalho
-              icone="◆"
-              rotulo="Financeiro"
-              aoTocar={aoAbrirFinanceiro}
-            />
-            <Atalho icone="📅" rotulo="Agenda" aoTocar={aoAbrirAgenda} />
-            <Atalho icone="▦" rotulo="Mais" aoTocar={aoAbrirMais} />
           </View>
         </Entrada>
         <Entrada atraso={210}>
@@ -957,7 +1066,13 @@ function formularioInstrutor(
   };
 }
 
-export function AdminAlunosScreen() {
+export function AdminAlunosScreen({
+  atalhoInicial = null,
+  aoConsumirAtalho,
+}: {
+  atalhoInicial?: 'novo-aluno' | 'instrutor' | null;
+  aoConsumirAtalho?: () => void;
+} = {}) {
   const { dados, carregando, erro, recarregar, atualizando } =
     useAdminInicio();
   const { dialogo, setDialogo, executando, executar } =
@@ -979,6 +1094,27 @@ export function AdminAlunosScreen() {
   } | null>(null);
   const [confirmacao, setConfirmacao] =
     useState<DialogoDados | null>(null);
+
+  // Atalho do Inicio: abre o modal de cadastro uma unica vez.
+  useEffect(() => {
+    if (!dados || !atalhoInicial) return;
+    if (atalhoInicial === 'novo-aluno') {
+      setSegmento('alunos');
+      setModalAluno({
+        aluno: null,
+        form: formularioAluno(null, dados.vencimento_padrao_dia),
+        erros: [],
+      });
+    } else {
+      setSegmento('instrutores');
+      setModalInstrutor({
+        instrutor: null,
+        form: formularioInstrutor(null),
+        erros: [],
+      });
+    }
+    aoConsumirAtalho?.();
+  }, [dados, atalhoInicial, aoConsumirAtalho]);
 
   if (carregando && !dados) return <Carregando />;
   if (!dados) {
@@ -1650,7 +1786,13 @@ function diasDaSemana(): { iso: string; rotulo: string; dia: number }[] {
   });
 }
 
-export function AdminAgendaScreen() {
+export function AdminAgendaScreen({
+  atalhoInicial = null,
+  aoConsumirAtalho,
+}: {
+  atalhoInicial?: 'agendar' | null;
+  aoConsumirAtalho?: () => void;
+} = {}) {
   const { dados, carregando, erro, recarregar, atualizando } =
     useAdminInicio();
   const { dialogo, setDialogo, executando, executar } =
@@ -1668,6 +1810,27 @@ export function AdminAgendaScreen() {
     form: Formulario;
     erros: string[];
   } | null>(null);
+
+  // Atalho do Inicio: abre o modal de agendar uma unica vez.
+  useEffect(() => {
+    if (!dados || atalhoInicial !== 'agendar') return;
+    setModalAula({
+      erros: [],
+      form: {
+        nome: '',
+        telefone: '',
+        email: '',
+        tipo: 'experimental',
+        cod_instrutor: '',
+        cod_plano_interesse: '',
+        data_aula: dataISOParaBR(hojeIso),
+        hora_aula: '',
+        objetivo: '',
+        observacoes: '',
+      },
+    });
+    aoConsumirAtalho?.();
+  }, [dados, atalhoInicial, aoConsumirAtalho, hojeIso]);
 
   if (carregando && !dados) return <Carregando />;
   if (!dados) {
@@ -2112,9 +2275,13 @@ function LinhaValor({
 export function AdminMaisScreen({
   aoAbrirMeusDados,
   aoAbrirAvisos,
+  modalInicial = null,
+  aoConsumirAtalho,
 }: {
   aoAbrirMeusDados: () => void;
   aoAbrirAvisos: () => void;
+  modalInicial?: 'planos' | 'relatorio' | 'importacao' | 'assinatura' | null;
+  aoConsumirAtalho?: () => void;
 }) {
   const { dados, carregando, erro, recarregar, atualizando } =
     useAdminInicio();
@@ -2122,6 +2289,14 @@ export function AdminMaisScreen({
   const { dialogo, setDialogo, executando, executar } =
     useAcaoAdmin(recarregar);
   const [modal, setModal] = useState<ModalMais>(null);
+
+  // Atalho do Inicio: abre o modal pedido uma unica vez.
+  useEffect(() => {
+    if (!dados || !modalInicial) return;
+    setModal(modalInicial);
+    aoConsumirAtalho?.();
+  }, [dados, modalInicial, aoConsumirAtalho]);
+
   const [modalPlano, setModalPlano] = useState<{
     plano: PlanoAdmin | null;
     form: Formulario;
@@ -3390,10 +3565,22 @@ const styles = StyleSheet.create({
   metricas: { gap: spacing.md },
   atalhos: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.xs,
+    flexWrap: 'wrap',
+    rowGap: spacing.md,
   },
-  atalho: { alignItems: 'center', gap: 6, minWidth: 68 },
+  atalho: { alignItems: 'center', gap: 6, width: '25%' },
+  atencao: { gap: spacing.sm },
+  atencaoCirculo: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atencaoSeta: { color: colors.muted, fontSize: 24, fontWeight: '800' },
   atalhoCirculo: {
     width: 60,
     height: 60,
@@ -3405,7 +3592,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   atalhoIcone: { color: colors.accent, fontSize: 24, fontWeight: '900' },
-  atalhoRotulo: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  atalhoRotulo: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingHorizontal: 2,
+  },
   linhaCard: {
     flexDirection: 'row',
     alignItems: 'center',
