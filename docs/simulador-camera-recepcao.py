@@ -142,18 +142,32 @@ def chamar_decidir(servidor, chave, payload, abrir=None):
         method="POST")
     try:
         with abrir(pedido, timeout=10) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            corpo = resp.read().decode("utf-8", "replace")
+            status = getattr(resp, "status", None) or getattr(
+                resp, "code", "?")
     except urllib.error.HTTPError as erro:
-        try:
-            return json.loads(erro.read().decode("utf-8"))
-        except (ValueError, OSError):
-            return {"liberado": False,
-                    "motivo": f"WayGym respondeu {erro.code}."}
-    except (OSError, urllib.error.URLError, ValueError):
+        corpo = erro.read().decode("utf-8", "replace")
+        status = erro.code
+    except (OSError, urllib.error.URLError):
         return {"liberado": False,
                 "motivo": "Sem conexao com o WayGym: confira o "
                           "endereco do servidor e se ele esta "
                           "no ar. Nada foi marcado."}
+    try:
+        dados = json.loads(corpo)
+    except ValueError:
+        dados = None
+    if not isinstance(dados, dict):
+        # Resposta HTML (ex.: redirect de login de uma versao
+        # antiga do servidor) nao e falta de conexao: dizer o
+        # erro real para nao mandar conferir o que esta certo.
+        return {"liberado": False,
+                "motivo": f"WayGym respondeu HTTP {status} sem "
+                          "JSON: confira se o endereco e o do "
+                          "WayGym e se o servidor esta atualizado "
+                          "(git pull e reiniciar). Nada foi "
+                          "marcado."}
+    return dados
 
 
 def registrar_passagem(servidor, chave, identificador,

@@ -158,12 +158,15 @@ class SimpleUserMiddleware:
         if caminho.startswith('/plataforma/') or caminho == '/plataforma':
             return HttpResponseNotFound('Pagina nao encontrada.')
 
-        if caminho.startswith('/api/app/'):
-            # API do aplicativo: sem sessao de navegador. A view
-            # autentica pelo token Bearer, abre o escopo de
-            # tenant do token e revalida aluno/academia. Sessao
-            # web aberta no mesmo aparelho nao entra nem vaza
-            # para o app (e vice-versa).
+        if caminho.startswith(('/api/app/', '/api/acesso/')):
+            # APIs sem sessao de navegador: a do aplicativo
+            # autentica pelo token Bearer e abre o escopo de
+            # tenant do token; a de acesso (catraca/camera)
+            # autentica pela chave do conector da academia.
+            # Sessao web aberta no mesmo aparelho nao entra
+            # nem vaza para elas (e vice-versa). Sem esta
+            # isencao, o conector caia no redirect de login e
+            # recebia HTML em vez do JSON da decisao.
             request.user = SimpleNamespace(is_authenticated=False)
             resposta = self.get_response(request)
             resposta.headers.setdefault(

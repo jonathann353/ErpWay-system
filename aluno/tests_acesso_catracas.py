@@ -184,6 +184,61 @@ class AcessoCatracasTests(TransactionTestCase):
             HTTP_AUTHORIZATION="Bearer chave-errada")
         self.assertEqual(views.api_decidir(pedido).status_code, 401)
 
+    def test_api_sem_sessao_pelo_middleware_completo(self):
+        # Caminho real do conector/simulador: sem sessao de
+        # navegador, atravessando o SimpleUserMiddleware.
+        # Chamar a view direto nao prova isto: sem a isencao
+        # de /api/acesso/, a resposta era redirect de login
+        # (HTML), nao o JSON da decisao.
+        cab = {"HTTP_AUTHORIZATION": f"Bearer {self.chave}"}
+        resposta = self.client.post(
+            "/api/acesso/v1/decidir/",
+            data=json.dumps({
+                "identificador": str(self.aluno.cod_aluno),
+                "metodo": "camera_recepcao"}),
+            content_type="application/json", **cab)
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(resposta.json()["liberado"])
+        registro = RegistroAcesso.objects.get()
+        self.assertEqual(registro.metodo, "camera_recepcao")
+
+        resposta = self.client.get(
+            "/api/acesso/v1/sincronizar/", **cab)
+        self.assertEqual(resposta.status_code, 200)
+        nomes = [p["nome"] for p in resposta.json()["pessoas"]]
+        self.assertIn("Maria Silva", nomes)
+
+        resposta = self.client.post(
+            "/api/acesso/v1/eventos/",
+            data=json.dumps({
+                "identificador": str(self.aluno.cod_aluno),
+                "liberado": True, "motivo": "Sistema atual"}),
+            content_type="application/json", **cab)
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(resposta.json()["registrado"])
+
+    def test_api_chave_errada_401_json_sem_redirect(self):
+        cab = {"HTTP_AUTHORIZATION": "Bearer <redacted>"}
+        for metodo, url in (
+                ("post", "/api/acesso/v1/decidir/"),
+                ("get", "/api/acesso/v1/sincronizar/"),
+                ("post", "/api/acesso/v1/eventos/")):
+            with self.subTest(url=url):
+                if metodo == "post":
+                    resposta = self.client.post(
+                        url, data="{}",
+                        content_type="application/json", **cab)
+                else:
+                    resposta = self.client.get(url, **cab)
+                self.assertEqual(resposta.status_code, 401)
+                self.assertFalse(resposta.json()["liberado"])
+        # Sem chave nenhuma tambem e 401 JSON, nao login.
+        resposta = self.client.post(
+            "/api/acesso/v1/decidir/", data="{}",
+            content_type="application/json")
+        self.assertEqual(resposta.status_code, 401)
+        self.assertFalse(resposta.json()["liberado"])
+
     def test_sincronizar_lista_sem_inadimplente(self):
         self._cobranca_vencida(12)
         lista = servicos.lista_autorizados(self.config)

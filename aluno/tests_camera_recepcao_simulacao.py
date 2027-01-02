@@ -133,6 +133,20 @@ class ApiSimuladorTests(SimpleTestCase):
         self.assertFalse(resultado["liberado"])
         self.assertIn("Sem conexao", resultado["motivo"])
 
+    def test_resposta_html_nao_vira_sem_conexao(self):
+        # Servidor antigo redirecionando para o login devolve
+        # HTML: o motivo tem que dizer isso, nao mandar
+        # conferir servidor que esta no ar.
+        def abrir(pedido, timeout=None):
+            return io.BytesIO(b"<html>login</html>")
+
+        resultado = sim.registrar_passagem(
+            "http://127.0.0.1:8000", "wg_chave", "123",
+            abrir=abrir)
+        self.assertFalse(resultado["liberado"])
+        self.assertIn("sem JSON", resultado["motivo"])
+        self.assertNotIn("Sem conexao", resultado["motivo"])
+
     def test_dry_run_nao_envia(self):
         resultado = sim.registrar_passagem(
             "http://127.0.0.1:8000", "", "123", dry_run=True)
