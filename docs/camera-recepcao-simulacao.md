@@ -11,18 +11,27 @@ bloqueado com o motivo, igual à catraca. A mesma pessoa
 parada na área não marca de novo: precisa sair da área e
 respeitar o cooldown anti-duplicidade (60 s por padrão).
 
-## Limite honesto desta simulação
+## Dois modos: presença e facial
 
-Isto **não é reconhecimento facial**: nenhuma imagem sai do
-PC, nenhum quadro é salvo e nenhum modelo de rosto é criado.
-A câmera detecta *presença* na área; a identificação vem do
-código do aluno de teste informado no comando, ou de um QR
-lido pela câmera (`--qr`). Identificar pelo rosto de verdade
-é o passo de bancada seguinte, com consentimento do aluno
-(LGPD — rosto é dado sensível), foto boa de cadastro, limite
-de confiança com confirmação da recepção abaixo dele e a
-biblioteca/fornecedor escolhidos com o equipamento. Quem não
-consentir entra por QR, CPF ou catraca.
+- **Modo presença** (padrão, código/QR): **não é
+  reconhecimento facial**. A câmera detecta *presença* na
+  área e qualquer rosto dispara o código informado no
+  comando (ou o QR lido, `--qr`). Prova o caminho, não serve
+  como controle de acesso.
+- **Modo facial** (`--facial`): reconhecimento real. O rosto
+  é cadastrado localmente com consentimento explícito, a
+  assinatura (embedding SFace) é comparada 1:N com limite de
+  confiança (0,40) e margem sobre o segundo colocado (0,08).
+  **Desconhecido ou ambíguo bloqueia sem chamar a API e sem
+  marcar presença de ninguém.** Identificado, chama a mesma
+  API com o código daquele aluno e o WayGym decide pela
+  mensalidade. Prova de vida básica: exige movimento do
+  rosto ou aproximação — foto parada não passa; foto
+  movimentada à mão pode enganar (não é anti-spoof
+  certificado). Nenhuma imagem sai do PC e nenhum quadro é
+  salvo; assinaturas ficam em `~/.waygym-facial/rostos.json`,
+  fora do repositório, e saem com `--excluir-rosto CODIGO`.
+  Quem não consentir entra por QR, CPF ou catraca.
 
 ## Antes de começar (uma vez)
 
@@ -33,7 +42,8 @@ consentir entra por QR, CPF ou catraca.
    tela Acesso avisa que aguarda o ritual e a API recusa sem
    fingir liberação.
 3. Instale a biblioteca da câmera no PC (uma vez):
-   `pip install opencv-python`
+   `pip install "opencv-python<5"`
+   (a versão 5 removeu APIs que o simulador usa)
 4. Instale um aplicativo de webcam no celular e o cliente
    dele no PC (DroidCam ou Iriun, por exemplo) e conecte o
    celular por USB ou Wi-Fi. Para o PC ele vira uma câmera
@@ -125,13 +135,49 @@ para a câmera um QR contendo o código/CPF/e-mail do aluno.
   nova na tela Acesso (Salvar acesso) e use a nova no
   comando; a antiga deixa de valer.
 
+## Modo facial: cadastrar e provar
+
+1. Baixe e confira os modelos gratuitos YuNet/SFace (OpenCV
+   Zoo, uma vez, ~38 MB, SHA-256 conferido):
+
+   ```
+   python docs/simulador-camera-recepcao.py --baixar-modelos
+   ```
+
+2. Cadastre o seu rosto mapeado para o aluno de teste
+   (troque câmera e código). Ele pede o consentimento
+   digitado (`AUTORIZO`) e captura 8 amostras — olhe para a
+   câmera e mova o rosto devagar:
+
+   ```
+   python docs/simulador-camera-recepcao.py --cadastrar-rosto --camera 0 --identificador CODIGO_DO_ALUNO
+   ```
+
+3. Rode o modo facial (sem `--identificador`: quem
+   identifica é o rosto):
+
+   ```
+   python docs/simulador-camera-recepcao.py --facial --camera 0 --servidor http://127.0.0.1:8000 --chave wg_COLE_A_CHAVE
+   ```
+
+4. Passe pela área movendo o rosto ou aproximando-se:
+   esperado `Liberado: Nome do aluno` e presença em
+   **Acesso → últimos acessos**.
+5. **Prova do desconhecido:** outra pessoa passa pela área
+   (ou mostre uma foto parada de outro rosto): esperado
+   `Bloqueado: desconhecido` e **nenhuma** presença nova no
+   histórico. Foto sua parada também não passa na prova de
+   vida; mova o rosto de verdade.
+6. Conferir/excluir cadastros:
+   `--listar-rostos` e `--excluir-rosto CODIGO`.
+
 ## Da simulação para a academia
 
 O desenho é o mesmo: troca-se o celular pela câmera IP da
 recepção e o simulador pelo conector local definitivo, que
 continua perguntando a decisão ao WayGym e marcando a
 presença com a mesma regra das catracas. O que falta decidir
-na bancada: identificação facial de verdade (consentimento,
-foto de cadastro, confiança mínima, confirmação da recepção)
-ou QR do app como identificação, e a câmera/posição final na
-recepção.
+na bancada: câmera/posição final na recepção, prova de vida
+de terminal facial de mercado (se a academia comprar um, ele
+identifica e o conector pergunta ao WayGym) e a política de
+confirmação da recepção para rosto abaixo do limite.

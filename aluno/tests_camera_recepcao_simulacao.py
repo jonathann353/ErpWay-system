@@ -4,8 +4,9 @@ O script roda no PC da recepcao (celular como webcam); aqui
 provamos a logica pura dele: area demarcada, confirmacao da
 passagem uma unica vez com anti-duplicidade, payload para a
 API de acesso das catracas e recusa honesta sem conexao.
-Reconhecimento facial nao entra: a camera detecta presenca e
-a identificacao vem do codigo/QR, sem imagem saindo do PC.
+Modo presenca identifica por codigo/QR; modo facial compara
+assinatura SFace 1:N com limiar e margem, e desconhecido nao
+chama a API. Nenhuma imagem sai do PC.
 """
 
 import importlib.util
@@ -174,7 +175,9 @@ class ContratoSimuladorTests(SimpleTestCase):
         self.assertIn("celular como webcam", roteiro)
         self.assertIn("--listar-cameras", roteiro)
         self.assertIn("0025_acesso_catracas", roteiro)
-        self.assertIn("não é reconhecimento facial", roteiro)
+        self.assertIn("não é\n  reconhecimento facial", roteiro)
+        self.assertIn("--cadastrar-rosto", roteiro)
+        self.assertIn("--facial", roteiro)
         script = (BASE / "docs" / "simulador-camera-recepcao.py"
                   ).read_text(encoding="utf-8")
         self.assertIn("/api/acesso/v1/decidir/", script)
@@ -183,3 +186,130 @@ class ContratoSimuladorTests(SimpleTestCase):
         # nem salva arquivo de imagem.
         self.assertNotIn("imwrite", script)
         self.assertNotIn("base64", script)
+
+
+def _vetor(*valores):
+    return list(valores)
+
+
+class FacialMatchTests(SimpleTestCase):
+    """Qualquer rosto NAO libera: so o cadastrado e reconhecido."""
+
+    def _cadastros(self):
+        cadastros = {}
+        sim.registrar_cadastro(
+            cadastros, "1",
+            [_vetor(1, 0, 0), _vetor(0.99, 0.1, 0),
+             _vetor(0.98, -0.1, 0)], consentiu=True)
+        sim.registrar_cadastro(
+            cadastros, "2",
+            [_vetor(0, 1, 0), _vetor(0.1, 0.99, 0),
+             _vetor(-0.1, 0.98, 0)], consentiu=True)
+        return cadastros
+
+    def test_reconhece_o_cadastrado(self):
+        quem = sim.identificar_rosto(
+            _vetor(0.97, 0.05, 0), self._cadastros())
+        self.assertTrue(quem["identificado"])
+        self.assertEqual(quem["codigo"], "1")
+        self.assertGreaterEqual(quem["confianca"], 0.40)
+
+    def test_desconhecido_abaixo_do_limiar(self):
+        quem = sim.identificar_rosto(
+            _vetor(0, 0, 1), self._cadastros())
+        self.assertFalse(quem["identificado"])
+        self.assertIsNone(quem["codigo"])
+
+    def test_ambiguo_sem_margem_nao_identifica(self):
+        # Rosto no meio dos dois cadastros: confianca alta nos
+        # dois, margem zero -- nao pode escolher um.
+        quem = sim.identificar_rosto(
+            _vetor(0.7071, 0.7071, 0), self._cadastros())
+        self.assertFalse(quem["identificado"])
+        self.assertIn("ambiguo", quem["motivo"])
+
+    def test_desconhecido_nao_chama_api_nem_marca(self):
+        chamadas = []
+
+        def chamar(*args, **kwargs):
+            chamadas.append(args)
+            return {"liberado": True}
+
+        resultado = sim.processar_rosto(
+            _vetor(0, 0, 1), self._cadastros(),
+            "http://127.0.0.1:8000", "wg_chave", chamar=chamar)
+        self.assertFalse(resultado["liberado"])
+        self.assertFalse(resultado["identificado"])
+        self.assertEqual(chamadas, [])
+        self.assertIn("Nada foi marcado", resultado["motivo"])
+
+    def test_identificado_chama_api_com_codigo_dele(self):
+        chamadas = []
+
+        def chamar(servidor, chave, codigo, direcao="entrada",
+                   dry_run=False):
+            chamadas.append(codigo)
+            return {"liberado": True, "nome": "Aluno Um",
+                    "motivo": "Acesso liberado."}
+
+        resultado = sim.processar_rosto(
+            _vetor(0.97, 0.05, 0), self._cadastros(),
+            "http://127.0.0.1:8000", "wg_chave", chamar=chamar)
+        self.assertTrue(resultado["liberado"])
+        self.assertEqual(chamadas, ["1"])
+        self.assertEqual(resultado["codigo"], "1")
+
+
+class FacialCadastroTests(SimpleTestCase):
+    def test_sem_consentimento_nao_cadastra(self):
+        with self.assertRaises(ValueError):
+            sim.registrar_cadastro(
+                {}, "1", [_vetor(1, 0), _vetor(1, 0),
+                         _vetor(1, 0)], consentiu=False)
+
+    def test_amostras_insuficientes_recusa(self):
+        with self.assertRaises(ValueError):
+            sim.registrar_cadastro(
+                {}, "1", [_vetor(1, 0)], consentiu=True)
+
+    def test_salvar_carregar_e_excluir_fora_do_repo(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = Path(pasta) / "rostos.json"
+            cadastros = {}
+            sim.registrar_cadastro(
+                cadastros, "7",
+                [_vetor(1, 0), _vetor(0.99, 0.1),
+                 _vetor(0.98, -0.1)], consentiu=True)
+            sim.salvar_cadastros(caminho, cadastros)
+            lidos = sim.carregar_cadastros(caminho)
+            self.assertIn("7", lidos)
+            self.assertIn("consentimento_em", lidos["7"])
+            self.assertTrue(sim.excluir_cadastro(lidos, "7"))
+            self.assertFalse(sim.excluir_cadastro(lidos, "7"))
+
+    def test_arquivo_padrao_fora_do_repositorio(self):
+        self.assertNotIn(
+            str(BASE), str(sim.arquivo_rostos_padrao()))
+
+    def test_modelo_com_hash_errado_e_recusado(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as pasta:
+            def baixar_falso(url, destino):
+                Path(destino).write_bytes(b"modelo trocado")
+
+            with self.assertRaises(RuntimeError):
+                sim.garantir_modelos(pasta, baixar=baixar_falso)
+
+
+class ProvaVidaTests(SimpleTestCase):
+    def test_foto_parada_nao_passa(self):
+        prova = sim.ProvaVidaMovimento()
+        resultados = [prova.observar(0.5, 0.2) for _ in range(10)]
+        self.assertFalse(any(resultados))
+
+    def test_movimento_ou_aproximacao_passa(self):
+        prova = sim.ProvaVidaMovimento()
+        self.assertFalse(prova.observar(0.45, 0.20))
+        self.assertFalse(prova.observar(0.48, 0.21))
+        self.assertTrue(prova.observar(0.52, 0.23))
